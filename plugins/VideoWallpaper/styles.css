@@ -61,9 +61,21 @@
     max-height: 216px;
     border-radius: 14px;
     overflow: hidden;
-    background: rgba(0, 0, 0, 0.35);
+    background: radial-gradient(circle at center, rgba(32, 42, 68, 0.45), rgba(8, 12, 22, 0.72));
     border: 1px solid var(--dp-hairline, var(--border-subtle, rgba(255, 255, 255, 0.14)));
     transition: border-color 150ms ease, box-shadow 150ms ease;
+    contain: layout paint;
+}
+
+.vc-vw-preview-bg {
+    position: absolute;
+    inset: -12px;
+    width: calc(100% + 24px);
+    height: calc(100% + 24px);
+    object-fit: cover;
+    filter: blur(22px) saturate(1.25) brightness(0.75);
+    opacity: 0.9;
+    pointer-events: none;
 }
 
 .vc-vw-preview-box[data-dragging="true"] {
@@ -72,6 +84,8 @@
 }
 
 .vc-vw-preview-video {
+    position: relative;
+    z-index: 1;
     display: block;
     width: 100%;
     height: 100%;
@@ -80,12 +94,14 @@
 .vc-vw-preview-scrim {
     position: absolute;
     inset: 0;
+    z-index: 2;
     pointer-events: none;
 }
 
 .vc-vw-preview-drop-hint {
     position: absolute;
     inset: 0;
+    z-index: 3;
     display: grid;
     place-items: center;
     font-size: 13px;
@@ -98,6 +114,7 @@
 
 .vc-vw-preview-meta {
     position: absolute;
+    z-index: 3;
     left: 10px;
     right: 10px;
     bottom: 10px;
@@ -317,6 +334,8 @@
     cursor: pointer;
     text-align: left;
     padding: 0;
+    content-visibility: auto;
+    contain-intrinsic-size: 140px;
     transition: transform var(--dp-snap-t, 140ms) var(--dp-snap, ease), border-color var(--dp-snap-t, 140ms) var(--dp-snap, ease);
 }
 

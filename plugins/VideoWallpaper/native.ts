@@ -151,6 +151,20 @@ async function ensureStreamServer(): Promise<number> {
                 const ext = path.extname(targetPath).toLowerCase();
                 const contentType = MIME_TYPES[ext] || "application/octet-stream";
                 const total = stat.size;
+                const etag = `W/"${total.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
+                const isImage = IMAGE_EXTS.has(ext);
+                const cacheControl = isImage ? "public, max-age=600" : "private, max-age=60";
+
+                if (req.headers["if-none-match"] === etag && !req.headers.range) {
+                    res.writeHead(304, {
+                        "ETag": etag,
+                        "Cache-Control": cacheControl,
+                        "Access-Control-Allow-Origin": "*"
+                    });
+                    res.end();
+                    return;
+                }
+
                 const range = req.headers.range;
 
                 if (range) {
@@ -173,14 +187,15 @@ async function ensureStreamServer(): Promise<number> {
                         "Accept-Ranges": "bytes",
                         "Content-Length": end - start + 1,
                         "Content-Type": contentType,
-                        "Cache-Control": "no-store",
+                        "ETag": etag,
+                        "Cache-Control": cacheControl,
                         "Access-Control-Allow-Origin": "*"
                     });
                     if (req.method === "HEAD") {
                         res.end();
                         return;
                     }
-                    fs.createReadStream(targetPath, { start, end }).pipe(res);
+                    fs.createReadStream(targetPath, { start, end, highWaterMark: 256 * 1024 }).pipe(res);
                     return;
                 }
 
@@ -188,14 +203,15 @@ async function ensureStreamServer(): Promise<number> {
                     "Accept-Ranges": "bytes",
                     "Content-Length": total,
                     "Content-Type": contentType,
-                    "Cache-Control": "no-store",
+                    "ETag": etag,
+                    "Cache-Control": cacheControl,
                     "Access-Control-Allow-Origin": "*"
                 });
                 if (req.method === "HEAD") {
                     res.end();
                     return;
                 }
-                fs.createReadStream(targetPath).pipe(res);
+                fs.createReadStream(targetPath, { highWaterMark: 256 * 1024 }).pipe(res);
             } catch {
                 if (!res.headersSent) res.writeHead(500);
                 res.end();
@@ -561,23 +577,25 @@ export async function listWallpaperEngineLibrary(
         );
 
         const seenFolders = new Set<string>();
-        const items: WallpaperEngineItem[] = [];
+        const candidateFolders: Array<{ folder: string; id: string; }> = [];
 
         for (const root of discovered.projectDirs) {
             if (!fs.existsSync(root)) continue;
-            for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+            const entries = await fs.promises.readdir(root, { withFileTypes: true });
+            for (const entry of entries) {
                 if (!entry.isDirectory()) continue;
                 const folder = path.join(root, entry.name);
                 const key = path.resolve(folder).toLowerCase();
                 if (seenFolders.has(key)) continue;
                 seenFolders.add(key);
-
-                const item = resolveWallpaperItem(port, folder, activeDirs, entry.name);
-                if (item && item.mediaKind !== "unsupported") {
-                    items.push(item);
-                }
+                candidateFolders.push({ folder, id: entry.name });
             }
         }
+
+        const resolved = await Promise.all(
+            candidateFolders.map(async ({ folder, id }) => resolveWallpaperItem(port, folder, activeDirs, id))
+        );
+        const items = resolved.filter((item): item is WallpaperEngineItem => Boolean(item && item.mediaKind !== "unsupported"));
 
         items.sort((a, b) => {
             if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;

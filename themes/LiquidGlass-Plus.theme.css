@@ -1094,6 +1094,18 @@ html.theme-light :is([class^="markup_"], [class*=" markup_"]) a {
   }
 }
 
+html:not(.app-focused) :is([class^="modeSelected_"], [class*=" modeSelected_"]) :is([class^="link_"], [class*=" link_"]),
+html:not(.app-focused) :is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="unread_"], [class*=" unread_"]),
+html:not(.app-focused) :is([class^="avatarSpeakingOutline_"], [class*=" avatarSpeakingOutline_"]),
+html:not(.app-focused) form.form :is([class^="channelTextArea_"], [class*=" channelTextArea_"]):focus-within {
+  animation-play-state: paused !important;
+}
+
+[data-list-id="chat-messages"],
+[data-list-id="guildsnav"] {
+  contain: style;
+}
+
 html:not(.full-motion) * {
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
