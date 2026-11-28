@@ -39,19 +39,29 @@ const MIME_TYPES: Record<string, string> = {
     ".jpeg": "image/jpeg"
 };
 
+export interface WePropertyOption {
+    label: string;
+    value: boolean | number | string;
+}
+
+export interface WePropertyDescriptor {
+    key: string;
+    type: "bool" | "slider" | "combo" | "color" | "textinput";
+    label: string;
+    value: boolean | number | string;
+    defaultValue: boolean | number | string;
+    order: number;
+    min?: number;
+    max?: number;
+    step?: number;
+    precision?: number;
+    options?: WePropertyOption[];
+}
+
 export interface WallpaperEngineImportedSettings {
-    playbackRate?: number;
-    fitMode?: "cover" | "contain" | "fill";
-    objectPosition?: "center" | "top" | "bottom" | "left" | "right";
-    mirror?: boolean;
-    brightness?: number;
-    contrast?: number;
-    saturate?: number;
-    hueRotate?: number;
-    blur?: number;
     schemeColor?: string;
     rawProperties?: Record<string, boolean | number | string>;
-    summary: string[];
+    propertiesSchema?: WePropertyDescriptor[];
 }
 
 export interface WallpaperEngineItem {
@@ -1434,90 +1444,152 @@ function parseRgbFloatTripletToHex(val: unknown): string | undefined {
     return `#${hex}`;
 }
 
+function stripHtmlLabel(raw: unknown): string {
+    if (typeof raw !== "string" || !raw) return "";
+    return raw
+        .replace(/<br\s*\/?>/gi, " ")
+        .replace(/<[^>]*>/g, "")
+        .replace(/&nbsp;/gi, " ")
+        .replace(/&amp;/gi, "&")
+        .replace(/&lt;/gi, "<")
+        .replace(/&gt;/gi, ">")
+        .replace(/&quot;/gi, "\"")
+        .replace(/&#0?39;|&apos;/gi, "'")
+        .replace(/\s+/g, " ")
+        .trim();
+}
+
+function resolveWePropLabel(proj: Record<string, any>, rawText: unknown, key: string): string {
+    if (key.toLowerCase() === "schemecolor" || rawText === "ui_browse_properties_scheme_color") {
+        return "Scheme Color";
+    }
+    const loc = proj.general?.localization;
+    let localized: unknown;
+    if (loc && typeof loc === "object") {
+        const byLang: Record<string, Record<string, unknown>> = {};
+        for (const [lang, entries] of Object.entries<any>(loc)) {
+            if (entries && typeof entries === "object") byLang[lang.toLowerCase()] = entries;
+        }
+        const preferred = byLang["en-us"] || byLang["en"] || Object.values(byLang)[0];
+        if (preferred && typeof rawText === "string" && typeof preferred[rawText] === "string") {
+            localized = preferred[rawText];
+        } else if (preferred && typeof preferred[key] === "string") {
+            localized = preferred[key];
+        }
+    }
+    const clean = stripHtmlLabel(localized ?? rawText);
+    return clean || key;
+}
+
 function extractImportedWeSettings(
     proj: Record<string, any>,
     wpropsForDir: Record<string, Record<string, any>> | undefined,
     monitor: string
 ): WallpaperEngineImportedSettings {
-    const merged: Record<string, any> = {};
     const rawProperties: Record<string, boolean | number | string> = {};
     const setRaw = (key: string, val: unknown) => {
         if (typeof val === "boolean" || typeof val === "string" || (typeof val === "number" && Number.isFinite(val))) {
             rawProperties[key] = val;
         }
     };
+
     const projProps = proj.general?.properties;
-    if (projProps && typeof projProps === "object") {
-        for (const [k, def] of Object.entries<any>(projProps)) {
-            if (def && typeof def === "object" && "value" in def) {
-                merged[k.toLowerCase()] = def.value;
-                setRaw(k, def.value);
+    const monProps = (monitor && wpropsForDir?.[monitor])
+        || wpropsForDir?.Monitor0
+        || (wpropsForDir ? Object.values(wpropsForDir)[0] : undefined);
+
+    const monOverrideByLower = new Map<string, boolean | number | string>();
+    if (monProps && typeof monProps === "object") {
+        for (const [k, v] of Object.entries(monProps)) {
+            if (typeof v === "boolean" || typeof v === "string" || (typeof v === "number" && Number.isFinite(v))) {
+                monOverrideByLower.set(k.toLowerCase(), v);
+                setRaw(k, v);
             }
         }
     }
 
-    const monProps = (monitor && wpropsForDir?.[monitor])
-        || wpropsForDir?.Monitor0
-        || (wpropsForDir ? Object.values(wpropsForDir)[0] : undefined);
-    if (monProps && typeof monProps === "object") {
-        for (const [k, v] of Object.entries(monProps)) {
-            merged[k.toLowerCase()] = v;
-            setRaw(k, v);
+    const schema: WePropertyDescriptor[] = [];
+    if (projProps && typeof projProps === "object") {
+        const entries = Object.entries<any>(projProps).filter(([, def]) => def && typeof def === "object" && typeof def.type === "string");
+        entries.sort((a, b) => {
+            const oa = Number.isFinite(Number(a[1].order)) ? Number(a[1].order) : 0;
+            const ob = Number.isFinite(Number(b[1].order)) ? Number(b[1].order) : 0;
+            if (oa !== ob) return oa - ob;
+            return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0;
+        });
+
+        for (const [key, def] of entries) {
+            const propType = String(def.type).toLowerCase();
+            let defaultVal: boolean | number | string | undefined;
+            if (propType === "slider") {
+                const n = Number(def.value);
+                if (Number.isFinite(n)) defaultVal = n;
+            } else if (propType === "bool") {
+                if (typeof def.value === "boolean") defaultVal = def.value;
+            } else if (propType === "combo") {
+                if (typeof def.value === "boolean" || typeof def.value === "string" || (typeof def.value === "number" && Number.isFinite(def.value))) {
+                    defaultVal = def.value;
+                }
+            } else if (typeof def.value === "boolean" || typeof def.value === "string" || (typeof def.value === "number" && Number.isFinite(def.value))) {
+                defaultVal = def.value;
+            }
+
+            const monOv = monOverrideByLower.get(key.toLowerCase());
+            const effectiveVal = monOv !== undefined ? monOv : defaultVal;
+            if (effectiveVal !== undefined) {
+                setRaw(key, effectiveVal);
+            }
+
+            if (def.editable === false) continue;
+            if (propType !== "bool" && propType !== "slider" && propType !== "combo" && propType !== "color" && propType !== "textinput") {
+                continue;
+            }
+            if (effectiveVal === undefined && defaultVal === undefined) continue;
+
+            const desc: WePropertyDescriptor = {
+                key,
+                type: propType,
+                label: resolveWePropLabel(proj, def.text, key),
+                value: effectiveVal ?? defaultVal!,
+                defaultValue: defaultVal ?? effectiveVal!,
+                order: Number.isFinite(Number(def.order)) ? Number(def.order) : 0
+            };
+
+            if (propType === "slider") {
+                if (Number.isFinite(Number(def.min))) desc.min = Number(def.min);
+                if (Number.isFinite(Number(def.max))) desc.max = Number(def.max);
+                if (Number.isFinite(Number(def.step))) desc.step = Number(def.step);
+                else desc.step = def.fraction ? 0.01 : 1;
+                if (Number.isFinite(Number(def.precision))) desc.precision = Number(def.precision);
+            } else if (propType === "combo" && Array.isArray(def.options)) {
+                const opts: WePropertyOption[] = [];
+                for (const opt of def.options) {
+                    if (!opt || typeof opt !== "object" || !("value" in opt)) continue;
+                    const ov = opt.value;
+                    if (typeof ov !== "boolean" && typeof ov !== "string" && (typeof ov !== "number" || !Number.isFinite(ov))) continue;
+                    const lbl = resolveWePropLabel(proj, opt.label ?? String(ov), String(ov));
+                    opts.push({ label: lbl, value: ov });
+                }
+                if (opts.length > 0) desc.options = opts;
+            }
+
+            schema.push(desc);
         }
     }
 
-    const out: WallpaperEngineImportedSettings = { summary: [] };
+    const out: WallpaperEngineImportedSettings = {};
     if (Object.keys(rawProperties).length > 0) {
         out.rawProperties = rawProperties;
     }
+    if (schema.length > 0) {
+        out.propertiesSchema = schema;
+    }
 
-    const schemeColor = parseRgbFloatTripletToHex(merged.schemecolor);
+    const rawScheme = monOverrideByLower.get("schemecolor") ?? rawProperties.schemecolor ?? rawProperties.schemeColor;
+    const schemeColor = parseRgbFloatTripletToHex(rawScheme);
     if (schemeColor) {
         out.schemeColor = schemeColor;
-        out.summary.push(`Accent ${schemeColor.toUpperCase()}`);
     }
-
-    const rateRaw = Number(merged.playbackrate ?? merged.speed ?? merged.rate);
-    if (Number.isFinite(rateRaw) && rateRaw >= 0.2 && rateRaw <= 2.5) {
-        out.playbackRate = Math.round(rateRaw * 100) / 100;
-        out.summary.push(`Speed ${out.playbackRate}x`);
-    }
-
-    const align = String(merged.alignment || "").toLowerCase();
-    if (align === "cover" || align === "fill") {
-        out.fitMode = "cover";
-        out.summary.push("Fit Cover");
-    } else if (align === "center" || align === "contain" || align === "fit") {
-        out.fitMode = "contain";
-        out.summary.push("Fit Contain");
-    } else if (align === "stretch") {
-        out.fitMode = "fill";
-        out.summary.push("Fit Stretch");
-    }
-
-    const pos = String(merged.alignmentposition || "").toLowerCase();
-    if (pos === "top" || pos === "bottom" || pos === "left" || pos === "right" || pos === "center") {
-        out.objectPosition = pos;
-    }
-
-    if (typeof merged.mirror === "boolean") out.mirror = merged.mirror;
-    else if (typeof merged.flip === "boolean") out.mirror = merged.flip;
-
-    const mapNum = (v: unknown, min: number, max: number) => {
-        const n = Number(v);
-        return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : undefined;
-    };
-
-    const br = mapNum(merged.brightness, 0.25, 1.3);
-    if (br !== undefined) out.brightness = br;
-    const ct = mapNum(merged.contrast, 0.7, 1.5);
-    if (ct !== undefined) out.contrast = ct;
-    const sat = mapNum(merged.saturation ?? merged.saturate, 0, 1.8);
-    if (sat !== undefined) out.saturate = sat;
-    const hue = mapNum(merged.hue ?? merged.huerotate, 0, 360);
-    if (hue !== undefined) out.hueRotate = hue;
-    const bl = mapNum(merged.blur, 0, 20);
-    if (bl !== undefined) out.blur = bl;
 
     return out;
 }

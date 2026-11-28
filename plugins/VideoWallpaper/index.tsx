@@ -38,7 +38,7 @@ const ACCENT_STYLE_ID = "equicord-video-wallpaper-accent";
 const LOCAL_VIDEO_KEY = "VideoWallpaper_localVideo";
 const LIBRARY_KEY = "VideoWallpaper_library";
 const WE_SYNC_KEY = "VideoWallpaper_weOverride";
-const WE_PROFILES_KEY = "VideoWallpaper_perWallpaperProfiles";
+const WE_PROP_OVERRIDES_KEY = "VideoWallpaper_wePropertyOverrides";
 const DEFAULT_VIDEO_URL = "https://v1.pinimg.com/videos/iht/expMp4/45/da/55/45da55b6bb1e2758e51fb1c9446d8a8e_720w.mp4";
 
 type FitMode = "cover" | "contain" | "fill";
@@ -106,14 +106,6 @@ interface StoredWeOverride {
     importedSettings?: WallpaperEngineImportedSettings;
 }
 
-interface PerWallpaperProfile {
-    title: string;
-    filters: FilterSnapshot;
-    accentColor?: string;
-    importedSummary?: string[];
-    updatedAt: number;
-}
-
 interface WeStatusInfo {
     found: boolean;
     monitor: string;
@@ -129,10 +121,8 @@ interface StatusSnapshot {
     localMeta: { name: string; size: number; } | null;
     weOverride: StoredWeOverride | null;
     weStatus: WeStatusInfo;
-    activeProfileKey: string;
-    activeProfileTitle: string;
     activeAccentColor: string | null;
-    activeImportedSummary: string[];
+    activePropOverrides: Record<string, boolean | number | string>;
     activeSource: string;
     activeMediaKind: StageKind;
     errorMessage: string | null;
@@ -223,13 +213,9 @@ let activeWeStreamUrl = "";
 let weLastMtime = 0;
 let weStatusInfo: WeStatusInfo = { found: false, monitor: "", monitors: [], activeTitle: "", activeType: "" };
 let weWatchTimer: number | null = null;
-let perWallpaperProfiles: Record<string, PerWallpaperProfile> = {};
-let activeProfileKey = "";
-let activeProfileTitle = "";
+let wePropOverrides: Record<string, Record<string, boolean | number | string>> = {};
+let wePropsSaveTimer: number | null = null;
 let activeAccentColor: string | null = null;
-let activeImportedSummary: string[] = [];
-let profileSaveTimer: number | null = null;
-let isRestoringProfile = false;
 let isLivingDriftActive = false;
 let reducedMotionQuery: MediaQueryList | null = null;
 let ambientTimer: number | null = null;
@@ -263,16 +249,15 @@ function notifyUi() {
 }
 
 function getSnapshot(): StatusSnapshot {
+    const folderKey = activeWeOverride?.folderPath?.toLowerCase() || "";
     return {
         status: currentStatus,
         detail: currentDetail,
         localMeta,
         weOverride: activeWeOverride,
         weStatus: weStatusInfo,
-        activeProfileKey,
-        activeProfileTitle,
         activeAccentColor,
-        activeImportedSummary,
+        activePropOverrides: folderKey && wePropOverrides[folderKey] ? wePropOverrides[folderKey] : {},
         activeSource: currentActiveSource,
         activeMediaKind: currentActiveKind,
         errorMessage: currentError,
@@ -310,27 +295,54 @@ function captureFilters(): FilterSnapshot {
 }
 
 function applyFilterValues(partial: Partial<FilterSnapshot>) {
-    isRestoringProfile = true;
-    try {
-        if (partial.brightness !== undefined) settings.store.brightness = partial.brightness;
-        if (partial.contrast !== undefined) settings.store.contrast = partial.contrast;
-        if (partial.saturate !== undefined) settings.store.saturate = partial.saturate;
-        if (partial.blur !== undefined) settings.store.blur = partial.blur;
-        if (partial.tintOpacity !== undefined) settings.store.tintOpacity = partial.tintOpacity;
-        if (partial.vignette !== undefined) settings.store.vignette = partial.vignette;
-        if (partial.hueRotate !== undefined) settings.store.hueRotate = partial.hueRotate;
-        if (partial.videoOpacity !== undefined) settings.store.videoOpacity = partial.videoOpacity;
-        if (partial.playbackRate !== undefined) settings.store.playbackRate = partial.playbackRate;
-        if (partial.scale !== undefined) settings.store.scale = partial.scale;
-        if (partial.mirror !== undefined) settings.store.mirror = partial.mirror;
-        if (partial.fitMode !== undefined) settings.store.fitMode = partial.fitMode;
-        if (partial.objectPosition !== undefined) settings.store.objectPosition = partial.objectPosition;
-    } finally {
-        isRestoringProfile = false;
-    }
+    if (partial.brightness !== undefined) settings.store.brightness = partial.brightness;
+    if (partial.contrast !== undefined) settings.store.contrast = partial.contrast;
+    if (partial.saturate !== undefined) settings.store.saturate = partial.saturate;
+    if (partial.blur !== undefined) settings.store.blur = partial.blur;
+    if (partial.tintOpacity !== undefined) settings.store.tintOpacity = partial.tintOpacity;
+    if (partial.vignette !== undefined) settings.store.vignette = partial.vignette;
+    if (partial.hueRotate !== undefined) settings.store.hueRotate = partial.hueRotate;
+    if (partial.videoOpacity !== undefined) settings.store.videoOpacity = partial.videoOpacity;
+    if (partial.playbackRate !== undefined) settings.store.playbackRate = partial.playbackRate;
+    if (partial.scale !== undefined) settings.store.scale = partial.scale;
+    if (partial.mirror !== undefined) settings.store.mirror = partial.mirror;
+    if (partial.fitMode !== undefined) settings.store.fitMode = partial.fitMode;
+    if (partial.objectPosition !== undefined) settings.store.objectPosition = partial.objectPosition;
+}
+
+function rgbTripletToHex(val: unknown): string {
+    if (typeof val !== "string") return "#000000";
+    const parts = val.trim().split(/\s+/).map(Number);
+    if (parts.length !== 3 || parts.some(n => !Number.isFinite(n))) return "#000000";
+    return "#" + parts
+        .map(n => Math.max(0, Math.min(255, Math.round(n <= 1 ? n * 255 : n))).toString(16).padStart(2, "0"))
+        .join("");
+}
+
+function hexToRgbTriplet(hex: string): string {
+    const clean = hex.replace(/^#/, "");
+    if (!/^[0-9a-fA-F]{6}$/.test(clean)) return "0 0 0";
+    const r = (Number.parseInt(clean.slice(0, 2), 16) / 255).toFixed(3);
+    const g = (Number.parseInt(clean.slice(2, 4), 16) / 255).toFixed(3);
+    const b = (Number.parseInt(clean.slice(4, 6), 16) / 255).toFixed(3);
+    return `${r} ${g} ${b}`;
+}
+
+function getEffectiveWeRawProperties(override: StoredWeOverride | null = activeWeOverride): Record<string, boolean | number | string> | undefined {
+    const base = override?.importedSettings?.rawProperties;
+    const folderKey = override?.folderPath?.toLowerCase() || "";
+    const userOv = folderKey ? wePropOverrides[folderKey] : undefined;
+    if (!base && !userOv) return undefined;
+    return { ...(base || {}), ...(userOv || {}) };
 }
 
 function syncDynamicAccent() {
+    const rawProps = getEffectiveWeRawProperties();
+    const rawScheme = rawProps?.schemecolor ?? rawProps?.schemeColor;
+    activeAccentColor = rawScheme !== undefined
+        ? rgbTripletToHex(rawScheme)
+        : (activeWeOverride?.importedSettings?.schemeColor || null);
+
     const existing = document.getElementById(ACCENT_STYLE_ID) as HTMLStyleElement | null;
     if (!isPluginRunning || !settings.store.weSyncAccentColor || !activeAccentColor) {
         existing?.remove();
@@ -346,118 +358,47 @@ function syncDynamicAccent() {
     if (styleEl.textContent !== css) styleEl.textContent = css;
 }
 
-function getActiveProfileIdentity(): { key: string; title: string; } {
-    if (activeWeOverride) {
-        return {
-            key: `we:${(activeWeOverride.folderPath || activeWeOverride.mediaPath).toLowerCase()}`,
-            title: activeWeOverride.title
-        };
-    }
-    if (localMeta) {
-        return { key: `local:${localMeta.name}`, title: localMeta.name };
-    }
-    const url = (isLightTheme() && settings.store.lightVideoUrl?.trim()) || settings.store.videoUrl?.trim() || DEFAULT_VIDEO_URL;
-    return { key: `url:${url}`, title: "Remote Video URL" };
-}
-
-function scheduleSaveCurrentProfile() {
-    if (!isPluginRunning || isRestoringProfile || !settings.store.perWallpaperSettings) return;
-    const { key, title } = getActiveProfileIdentity();
-    if (!key) return;
-    activeProfileKey = key;
-    activeProfileTitle = title;
-    const existing = perWallpaperProfiles[key];
-    perWallpaperProfiles[key] = {
-        title,
-        filters: captureFilters(),
-        accentColor: activeAccentColor ?? existing?.accentColor,
-        importedSummary: activeImportedSummary.length ? activeImportedSummary : existing?.importedSummary,
-        updatedAt: Date.now()
-    };
-
-    if (profileSaveTimer !== null) window.clearTimeout(profileSaveTimer);
-    profileSaveTimer = window.setTimeout(() => {
-        profileSaveTimer = null;
-        void DataStore.set(WE_PROFILES_KEY, perWallpaperProfiles);
-    }, 300);
-}
-
 function handleVisualSettingChange() {
     apply();
-    scheduleSaveCurrentProfile();
 }
 
-function activateWallpaperProfile(
-    profileKey: string,
-    title: string,
-    weImported?: WallpaperEngineImportedSettings,
-    forceReimportWe = false
-) {
-    activeProfileKey = profileKey;
-    activeProfileTitle = title;
-
-    if (!settings.store.perWallpaperSettings) {
-        activeAccentColor = weImported?.schemeColor || null;
-        activeImportedSummary = weImported?.summary || [];
-        syncDynamicAccent();
-        return;
-    }
-
-    const saved = !forceReimportWe ? perWallpaperProfiles[profileKey] : undefined;
-    if (saved) {
-        applyFilterValues(saved.filters);
-        activeAccentColor = saved.accentColor || weImported?.schemeColor || null;
-        activeImportedSummary = saved.importedSummary || weImported?.summary || [];
-        syncDynamicAccent();
-        notifyUi();
-        return;
-    }
-
-    const initialFilters: FilterSnapshot = {
-        ...DEFAULT_FILTERS,
-        ...(weImported?.playbackRate !== undefined ? { playbackRate: weImported.playbackRate } : {}),
-        ...(weImported?.fitMode !== undefined ? { fitMode: weImported.fitMode } : {}),
-        ...(weImported?.objectPosition !== undefined ? { objectPosition: weImported.objectPosition } : {}),
-        ...(weImported?.mirror !== undefined ? { mirror: weImported.mirror } : {}),
-        ...(weImported?.brightness !== undefined ? { brightness: weImported.brightness } : {}),
-        ...(weImported?.contrast !== undefined ? { contrast: weImported.contrast } : {}),
-        ...(weImported?.saturate !== undefined ? { saturate: weImported.saturate } : {}),
-        ...(weImported?.hueRotate !== undefined ? { hueRotate: weImported.hueRotate } : {}),
-        ...(weImported?.blur !== undefined ? { blur: weImported.blur } : {})
+function updateWePropertyValue(propKey: string, value: boolean | number | string) {
+    if (!activeWeOverride) return;
+    const folderKey = activeWeOverride.folderPath.toLowerCase();
+    wePropOverrides[folderKey] = {
+        ...(wePropOverrides[folderKey] || {}),
+        [propKey]: value
     };
 
-    applyFilterValues(initialFilters);
-    activeAccentColor = weImported?.schemeColor || null;
-    activeImportedSummary = weImported?.summary || [];
-    perWallpaperProfiles[profileKey] = {
-        title,
-        filters: captureFilters(),
-        accentColor: activeAccentColor || undefined,
-        importedSummary: activeImportedSummary,
-        updatedAt: Date.now()
-    };
-    void DataStore.set(WE_PROFILES_KEY, perWallpaperProfiles);
-    syncDynamicAccent();
+    if (wePropsSaveTimer !== null) window.clearTimeout(wePropsSaveTimer);
+    wePropsSaveTimer = window.setTimeout(() => {
+        wePropsSaveTimer = null;
+        void DataStore.set(WE_PROP_OVERRIDES_KEY, wePropOverrides);
+    }, 220);
+
+    const merged = getEffectiveWeRawProperties();
+    if (merged) {
+        postToWebFrame({ type: "vw:props", properties: merged });
+    }
+    if (propKey.toLowerCase() === "schemecolor") {
+        syncDynamicAccent();
+    }
     notifyUi();
 }
 
-async function resetCurrentWallpaperProfile(reimportFromWe = false) {
-    const { key, title } = getActiveProfileIdentity();
-    delete perWallpaperProfiles[key];
-    if (reimportFromWe && activeWeOverride?.importedSettings) {
-        activateWallpaperProfile(key, title, activeWeOverride.importedSettings, true);
-        apply();
-        showToast({ text: `Re-imported Wallpaper Engine settings for ${title}`, variant: "success" });
-        return;
+async function resetWePropertyOverrides() {
+    if (!activeWeOverride) return;
+    const folderKey = activeWeOverride.folderPath.toLowerCase();
+    delete wePropOverrides[folderKey];
+    if (wePropsSaveTimer !== null) {
+        window.clearTimeout(wePropsSaveTimer);
+        wePropsSaveTimer = null;
     }
-    applyFilterValues(DEFAULT_FILTERS);
-    activeAccentColor = null;
-    activeImportedSummary = [];
-    perWallpaperProfiles[key] = { title, filters: captureFilters(), updatedAt: Date.now() };
-    await DataStore.set(WE_PROFILES_KEY, perWallpaperProfiles);
+    await DataStore.set(WE_PROP_OVERRIDES_KEY, wePropOverrides);
+    postToWebFrame({ type: "vw:props", properties: activeWeOverride.importedSettings?.rawProperties || {} });
     syncDynamicAccent();
-    apply();
-    showToast({ text: `Reset profile for ${title}`, variant: "success" });
+    notifyUi();
+    showToast({ text: `Restored WE properties for ${activeWeOverride.title}`, variant: "success" });
 }
 
 function resolveTargetMedia(): { url: string; kind: StageKind; livingDrift?: boolean; } {
@@ -689,7 +630,7 @@ function syncSceneFrameState(overridePause?: boolean) {
         paused,
         fit: getWebWallGlFit(),
         fps: 60,
-        properties: activeWeOverride.importedSettings?.rawProperties
+        properties: getEffectiveWeRawProperties()
     });
 }
 
@@ -1177,13 +1118,9 @@ async function clearWeOverride(silent = true) {
     activeWeStreamUrl = "";
     activeSceneItemCache = null;
     activeSceneLoadId = "";
-    activeAccentColor = null;
-    activeImportedSummary = [];
     syncDynamicAccent();
     await DataStore.del(WE_SYNC_KEY);
     if (!silent) {
-        const id = getActiveProfileIdentity();
-        activateWallpaperProfile(id.key, id.title);
         apply();
         showToast({ text: "Cleared Wallpaper Engine sync override", variant: "default" });
     }
@@ -1196,9 +1133,13 @@ function buildSceneLiveFrameUrl(item: WallpaperEngineItem): string {
     const paused = shouldPause().paused ? "1" : "0";
     const loadId = item.id || item.folderPath.toLowerCase();
     let url = `${item.sceneLiveUrl}&fit=${fit}&fps=60&paused=${paused}&loadId=${encodeURIComponent(loadId)}`;
-    const rawProps = item.importedSettings?.rawProperties;
-    if (rawProps && Object.keys(rawProps).length > 0) {
-        const serialized = JSON.stringify(rawProps);
+    const folderKey = item.folderPath.toLowerCase();
+    const mergedProps = {
+        ...(item.importedSettings?.rawProperties || {}),
+        ...(wePropOverrides[folderKey] || {})
+    };
+    if (Object.keys(mergedProps).length > 0) {
+        const serialized = JSON.stringify(mergedProps);
         if (serialized.length <= 1600) {
             url += `&props=${encodeURIComponent(serialized)}`;
         }
@@ -1308,9 +1249,9 @@ async function applyWallpaperEngineItem(item: WallpaperEngineItem, silent = fals
     activeWeStreamUrl = chosen.url;
     activePresetId = null;
 
-    const profileKey = `we:${item.folderPath.toLowerCase()}`;
-    activateWallpaperProfile(profileKey, item.title, item.importedSettings, false);
+    syncDynamicAccent();
     apply();
+    notifyUi();
 
     if (!silent) {
         showToast({ text: `Synced WE: ${item.title} (${chosen.modeTag})`, variant: "success" });
@@ -1413,10 +1354,11 @@ async function syncFromWallpaperEngine(opts?: { silent?: boolean; forceRefresh?:
                 }
                 await DataStore.set(WE_SYNC_KEY, activeWeOverride);
                 if (propsChanged) {
-                    activateWallpaperProfile(`we:${item.folderPath.toLowerCase()}`, item.title, item.importedSettings, true);
+                    syncDynamicAccent();
                 }
                 apply();
                 syncSceneFrameState();
+                notifyUi();
                 if (!silent) showToast({ text: `Updated WE wallpaper: ${item.title}`, variant: "success" });
                 return true;
             }
@@ -1458,11 +1400,11 @@ function syncWeAutoWatcher() {
 async function loadStoredData() {
     const gen = ++loadGeneration;
     try {
-        const [stored, lib, weStored, profiles] = await Promise.all([
+        const [stored, lib, weStored, propOverrides] = await Promise.all([
             DataStore.get<StoredLocalVideo>(LOCAL_VIDEO_KEY),
             DataStore.get<LibraryPreset[]>(LIBRARY_KEY),
             DataStore.get<StoredWeOverride>(WE_SYNC_KEY),
-            DataStore.get<Record<string, PerWallpaperProfile>>(WE_PROFILES_KEY)
+            DataStore.get<Record<string, Record<string, boolean | number | string>>>(WE_PROP_OVERRIDES_KEY)
         ]);
         if (!isPluginRunning || gen !== loadGeneration) return;
 
@@ -1479,7 +1421,7 @@ async function loadStoredData() {
         }
 
         libraryPresets = Array.isArray(lib) ? lib : [];
-        perWallpaperProfiles = profiles && typeof profiles === "object" ? profiles : {};
+        wePropOverrides = propOverrides && typeof propOverrides === "object" ? propOverrides : {};
 
         if ((weStored?.folderPath || weStored?.mediaPath) && Native?.resolveWallpaperEngineMediaUrl) {
             const resolved = await Native.resolveWallpaperEngineMediaUrl(
@@ -1510,31 +1452,17 @@ async function loadStoredData() {
                         importedSettings: resolved.item.importedSettings
                     };
                     activeWeStreamUrl = chosen.url;
-                    activateWallpaperProfile(
-                        `we:${resolved.item.folderPath.toLowerCase()}`,
-                        resolved.item.title,
-                        resolved.item.importedSettings,
-                        false
-                    );
                 }
             } else if (resolved.ok && resolved.streamUrl) {
                 activeWeOverride = weStored;
                 activeWeStreamUrl = resolved.streamUrl;
-                activateWallpaperProfile(
-                    `we:${(weStored.folderPath || weStored.mediaPath).toLowerCase()}`,
-                    weStored.title,
-                    weStored.importedSettings,
-                    false
-                );
             }
-        } else {
-            const id = getActiveProfileIdentity();
-            activateWallpaperProfile(id.key, id.title);
         }
+        syncDynamicAccent();
     } catch {
         localMeta = null;
         libraryPresets = [];
-        perWallpaperProfiles = {};
+        wePropOverrides = {};
     }
 
     apply();
@@ -1579,7 +1507,6 @@ async function saveLocalVideo(file: File) {
     localBlobUrl = URL.createObjectURL(file);
     localMeta = { name: file.name, size: file.size };
     activePresetId = null;
-    activateWallpaperProfile(`local:${file.name}`, file.name);
     apply();
     showToast({ text: `Loaded local video: ${file.name}`, variant: "success" });
 }
@@ -1818,9 +1745,9 @@ function cleanup() {
         ambientTimer = null;
     }
 
-    if (profileSaveTimer !== null) {
-        window.clearTimeout(profileSaveTimer);
-        profileSaveTimer = null;
+    if (wePropsSaveTimer !== null) {
+        window.clearTimeout(wePropsSaveTimer);
+        wePropsSaveTimer = null;
     }
 
     document.getElementById(VIDEO_ID)?.remove();
@@ -1840,6 +1767,7 @@ function VideoWallpaperControlDeck() {
     const [presetName, setPresetName] = React.useState("");
     const [isDragging, setIsDragging] = React.useState(false);
     const [showWeBrowser, setShowWeBrowser] = React.useState(false);
+    const [showWeProps, setShowWeProps] = React.useState(true);
     const [weLoading, setWeLoading] = React.useState(false);
     const [weItems, setWeItems] = React.useState<WallpaperEngineItem[]>([]);
     const [weFilter, setWeFilter] = React.useState<"all" | "animated" | "video">("all");
@@ -1866,7 +1794,6 @@ function VideoWallpaperControlDeck() {
         "weAutoSync",
         "weAllowScenePreview",
         "weSceneMode",
-        "perWallpaperSettings",
         "weSyncAccentColor",
         "weMonitor",
         "weCustomPath"
@@ -2191,33 +2118,148 @@ function VideoWallpaperControlDeck() {
                     </div>
                 </div>
 
-                {s.perWallpaperSettings && (
-                    <div className="vc-vw-profile-bar">
-                        <div className="vc-vw-we-status">
-                            <span className="vc-vw-we-title" style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                                {snap.activeAccentColor && (
-                                    <span className="vc-vw-accent-dot" style={{ background: snap.activeAccentColor }} title={`Wallpaper Accent: ${snap.activeAccentColor}`} />
-                                )}
-                                Per-Wallpaper Profile: {snap.activeProfileTitle || "Default"}
-                            </span>
-                            <span className="vc-vw-we-sub">
-                                {snap.activeImportedSummary.length > 0
-                                    ? `WE Settings: ${snap.activeImportedSummary.join(" | ")}`
-                                    : "Independent brightness, fit mode, speed & zoom auto-saved per wallpaper"}
-                            </span>
-                        </div>
-                        <div className="vc-vw-we-controls">
-                            {snap.weOverride?.importedSettings && (
-                                <Button variant="secondary" size="xs" onClick={() => void resetCurrentWallpaperProfile(true)}>
-                                    Re-import WE
-                                </Button>
+                {snap.weOverride?.importedSettings?.propertiesSchema && snap.weOverride.importedSettings.propertiesSchema.length > 0 && (() => {
+                    const schema = snap.weOverride.importedSettings.propertiesSchema;
+                    const overrides = snap.activePropOverrides || {};
+                    const hasOverrides = Object.keys(overrides).length > 0;
+                    const folderKey = snap.weOverride.folderPath.toLowerCase();
+
+                    return (
+                        <div className="vc-vw-props-box">
+                            <div className="vc-vw-we-head">
+                                <div className="vc-vw-we-status">
+                                    <span className="vc-vw-we-title" style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                                        {snap.activeAccentColor && (
+                                            <span
+                                                className="vc-vw-accent-dot"
+                                                style={{ background: snap.activeAccentColor }}
+                                                title={`Scheme Color: ${snap.activeAccentColor}`}
+                                            />
+                                        )}
+                                        Wallpaper Properties ({schema.length})
+                                    </span>
+                                    <span className="vc-vw-we-sub">
+                                        {snap.weOverride.title} - Live Wallpaper Engine Properties
+                                    </span>
+                                </div>
+                                <div className="vc-vw-we-controls">
+                                    {hasOverrides && (
+                                        <Button variant="secondary" size="xs" onClick={() => void resetWePropertyOverrides()}>
+                                            Reset WE Props
+                                        </Button>
+                                    )}
+                                    <Button variant="secondary" size="xs" onClick={() => setShowWeProps(v => !v)}>
+                                        {showWeProps ? "Collapse" : "Expand"}
+                                    </Button>
+                                </div>
+                            </div>
+
+                            {showWeProps && (
+                                <div className="vc-vw-props-grid">
+                                    {schema.map(prop => {
+                                        const curVal = prop.key in overrides ? overrides[prop.key] : prop.value;
+
+                                        if (prop.type === "bool") {
+                                            const checked = Boolean(curVal);
+                                            return (
+                                                <label key={`${folderKey}:${prop.key}`} className="vc-vw-prop-row">
+                                                    <span className="vc-vw-prop-label" title={prop.label}>{prop.label}</span>
+                                                    <button
+                                                        type="button"
+                                                        className="vc-vw-prop-switch"
+                                                        data-checked={checked}
+                                                        aria-pressed={checked}
+                                                        onClick={() => updateWePropertyValue(prop.key, !checked)}
+                                                    >
+                                                        {checked ? "ON" : "OFF"}
+                                                    </button>
+                                                </label>
+                                            );
+                                        }
+
+                                        if (prop.type === "slider") {
+                                            const num = Number.isFinite(Number(curVal)) ? Number(curVal) : 0;
+                                            const min = prop.min ?? 0;
+                                            const max = prop.max ?? Math.max(100, num);
+                                            const step = prop.step && prop.step > 0 ? prop.step : 0.01;
+                                            const decimals = step < 1 ? (prop.precision ?? 2) : 0;
+                                            return (
+                                                <div key={`${folderKey}:${prop.key}`} className="vc-vw-prop-row vc-vw-prop-row-col">
+                                                    <div className="vc-vw-prop-head">
+                                                        <span className="vc-vw-prop-label" title={prop.label}>{prop.label}</span>
+                                                        <span className="vc-vw-prop-val">{num.toFixed(decimals)}</span>
+                                                    </div>
+                                                    <input
+                                                        className="vc-vw-prop-range"
+                                                        type="range"
+                                                        min={min}
+                                                        max={max}
+                                                        step={step}
+                                                        value={num}
+                                                        onChange={e => updateWePropertyValue(prop.key, Number(e.target.value))}
+                                                    />
+                                                </div>
+                                            );
+                                        }
+
+                                        if (prop.type === "color") {
+                                            const hex = rgbTripletToHex(curVal);
+                                            return (
+                                                <label key={`${folderKey}:${prop.key}`} className="vc-vw-prop-row">
+                                                    <span className="vc-vw-prop-label" title={prop.label}>{prop.label}</span>
+                                                    <span className="vc-vw-prop-color-wrap">
+                                                        <span className="vc-vw-prop-val">{hex.toUpperCase()}</span>
+                                                        <input
+                                                            className="vc-vw-prop-color"
+                                                            type="color"
+                                                            value={hex}
+                                                            onChange={e => updateWePropertyValue(prop.key, hexToRgbTriplet(e.target.value))}
+                                                        />
+                                                    </span>
+                                                </label>
+                                            );
+                                        }
+
+                                        if (prop.type === "combo" && prop.options && prop.options.length > 0) {
+                                            const selectedIdx = Math.max(0, prop.options.findIndex(opt => opt.value === curVal || String(opt.value) === String(curVal)));
+                                            return (
+                                                <label key={`${folderKey}:${prop.key}`} className="vc-vw-prop-row vc-vw-prop-row-col">
+                                                    <span className="vc-vw-prop-label" title={prop.label}>{prop.label}</span>
+                                                    <select
+                                                        className="vc-vw-prop-select"
+                                                        value={String(selectedIdx)}
+                                                        onChange={e => {
+                                                            const opt = prop.options?.[Number(e.target.value)];
+                                                            if (opt) updateWePropertyValue(prop.key, opt.value);
+                                                        }}
+                                                    >
+                                                        {prop.options.map((opt, idx) => (
+                                                            <option key={`${idx}:${opt.label}`} value={String(idx)}>
+                                                                {opt.label}
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                </label>
+                                            );
+                                        }
+
+                                        return (
+                                            <label key={`${folderKey}:${prop.key}`} className="vc-vw-prop-row vc-vw-prop-row-col">
+                                                <span className="vc-vw-prop-label" title={prop.label}>{prop.label}</span>
+                                                <input
+                                                    className="vc-vw-prop-input"
+                                                    type="text"
+                                                    value={String(curVal ?? "")}
+                                                    onChange={e => updateWePropertyValue(prop.key, e.target.value)}
+                                                />
+                                            </label>
+                                        );
+                                    })}
+                                </div>
                             )}
-                            <Button variant="secondary" size="xs" onClick={() => void resetCurrentWallpaperProfile(false)}>
-                                Reset Profile
-                            </Button>
                         </div>
-                    </div>
-                )}
+                    );
+                })()}
 
                 {snap.weStatus.monitors.length > 1 && (
                     <div className="vc-vw-we-toolbar">
@@ -2596,16 +2638,6 @@ const settings = definePluginSettings({
         ],
         onChange: () => {
             if (activeWeOverride) void syncFromWallpaperEngine({ silent: true, forceRefresh: true });
-        }
-    },
-    perWallpaperSettings: {
-        type: OptionType.BOOLEAN,
-        description: "Save & restore independent fit mode, optical filters, speed, and WE properties per wallpaper",
-        default: true,
-        onChange: () => {
-            const id = getActiveProfileIdentity();
-            activateWallpaperProfile(id.key, id.title, activeWeOverride?.importedSettings, false);
-            apply();
         }
     },
     weSyncAccentColor: {

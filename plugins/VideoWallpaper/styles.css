@@ -395,16 +395,119 @@
     padding: 6px 8px;
 }
 
-.vc-vw-profile-bar {
+.vc-vw-props-box {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
+    flex-direction: column;
     gap: 8px;
     padding: 8px 10px;
     border-radius: var(--dp-r-row, 12px);
     background: var(--dp-fill-4, var(--background-mod-subtle, rgba(120, 120, 128, 0.12)));
     border: 1px solid var(--dp-hairline, var(--border-subtle, rgba(255, 255, 255, 0.12)));
+}
+
+.vc-vw-props-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 8px;
+    max-height: 240px;
+    overflow-y: auto;
+    padding-right: 4px;
+}
+
+.vc-vw-prop-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 9px;
+    border-radius: 10px;
+    background: var(--background-mod-subtle, rgba(120, 120, 128, 0.14));
+    border: 1px solid var(--dp-hairline, var(--border-subtle, rgba(255, 255, 255, 0.1)));
+    min-width: 0;
+}
+
+.vc-vw-prop-row-col {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+}
+
+.vc-vw-prop-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.vc-vw-prop-label {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-default);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.vc-vw-prop-val {
+    font-size: 11px;
+    font-family: var(--font-code, monospace);
+    color: var(--text-muted);
+    flex-shrink: 0;
+}
+
+.vc-vw-prop-switch {
+    flex-shrink: 0;
+    min-width: 42px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: rgba(120, 120, 128, 0.25);
+    color: var(--text-muted);
+    font-size: 10px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.vc-vw-prop-switch[data-checked="true"] {
+    background: color-mix(in srgb, var(--status-positive, #30d158) 78%, rgba(0, 0, 0, 0.2));
+    border-color: rgba(255, 255, 255, 0.3);
+    color: #fff;
+}
+
+.vc-vw-prop-range {
+    width: 100%;
+    accent-color: var(--text-link, #0a84ff);
+    cursor: pointer;
+}
+
+.vc-vw-prop-color-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.vc-vw-prop-color {
+    width: 24px;
+    height: 20px;
+    padding: 0;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    border-radius: 6px;
+    background: transparent;
+    cursor: pointer;
+}
+
+.vc-vw-prop-select,
+.vc-vw-prop-input {
+    width: 100%;
+    padding: 4px 8px;
+    border-radius: 8px;
+    border: 1px solid var(--dp-hairline, var(--border-subtle, rgba(255, 255, 255, 0.16)));
+    background: rgba(12, 16, 28, 0.55);
+    color: var(--text-default);
+    font-size: 11px;
+    outline: none;
 }
 
 .vc-vw-accent-dot {
