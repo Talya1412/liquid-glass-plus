@@ -23,6 +23,7 @@ import {
 } from "@webpack/common";
 
 const VIDEO_ID = "equicord-video-wallpaper";
+const BACKDROP_ID = "equicord-video-wallpaper-backdrop";
 const SCRIM_ID = "equicord-video-wallpaper-scrim";
 const STYLE_ID = "equicord-video-wallpaper-style";
 const LOCAL_VIDEO_KEY = "VideoWallpaper_localVideo";
@@ -164,6 +165,7 @@ let currentResolution: string | null = null;
 let activePresetId: string | null = null;
 let libraryPresets: LibraryPreset[] = [];
 let reducedMotionQuery: MediaQueryList | null = null;
+let ambientTimer: number | null = null;
 
 const statusListeners = new Set<() => void>();
 
@@ -247,10 +249,12 @@ function buildFilterCss(): string {
 }
 
 function buildTransformCss(): string {
-    const { scale, mirror } = settings.store;
+    const { scale, mirror, blur, fitMode } = settings.store;
+    const minBlurScale = blur > 0 && fitMode !== "contain" ? 1 + blur * 0.004 : 1;
+    const effectiveScale = Math.max(scale, minBlurScale);
     const ops: string[] = [];
     if (mirror) ops.push("scaleX(-1)");
-    if (scale > 1) ops.push(`scale(${scale})`);
+    if (effectiveScale > 1.001) ops.push(`scale(${effectiveScale.toFixed(3)})`);
     return ops.length ? ops.join(" ") : "none";
 }
 
@@ -294,6 +298,48 @@ function syncRootAttributes(paused: boolean) {
     }
 }
 
+function paintAmbientFrame() {
+    const backdrop = document.getElementById(BACKDROP_ID) as HTMLCanvasElement | null;
+    const video = document.getElementById(VIDEO_ID) as HTMLVideoElement | null;
+    if (!backdrop || !video || video.readyState < 2 || currentError || settings.store.fitMode !== "contain") {
+        return;
+    }
+    const ctx = backdrop.getContext("2d");
+    if (!ctx) return;
+    try {
+        ctx.drawImage(video, 0, 0, backdrop.width, backdrop.height);
+    } catch {
+        // Fallback solid backdrop color remains visible if drawing fails
+    }
+}
+
+function syncAmbientLoop(paused: boolean) {
+    const backdrop = document.getElementById(BACKDROP_ID) as HTMLCanvasElement | null;
+    const useAmbient = Boolean(
+        isPluginRunning
+        && settings.store.fitMode === "contain"
+        && currentActiveSource
+        && !currentError
+    );
+
+    if (backdrop) {
+        backdrop.style.opacity = useAmbient ? String(settings.store.videoOpacity) : "0";
+        backdrop.style.background = isLightTheme() ? "#dfe7f5" : "#0b0e18";
+    }
+
+    if (ambientTimer !== null) {
+        window.clearInterval(ambientTimer);
+        ambientTimer = null;
+    }
+
+    if (useAmbient) {
+        paintAmbientFrame();
+        if (!paused) {
+            ambientTimer = window.setInterval(paintAmbientFrame, 160);
+        }
+    }
+}
+
 function updatePlaybackState() {
     const video = document.getElementById(VIDEO_ID) as HTMLVideoElement | null;
     if (!video) return;
@@ -304,6 +350,7 @@ function updatePlaybackState() {
         currentStatus = "error";
         currentDetail = "Load failed";
         syncRootAttributes(true);
+        syncAmbientLoop(true);
         notifyUi();
         return;
     }
@@ -321,15 +368,38 @@ function updatePlaybackState() {
         currentDetail = video.readyState >= 2 ? "Playing" : "Buffering...";
     }
     syncRootAttributes(paused);
+    syncAmbientLoop(paused);
     notifyUi();
 }
 
-function ensureDomElements(): { video: HTMLVideoElement; scrim: HTMLDivElement; } {
+function ensureDomElements(): { backdrop: HTMLCanvasElement; video: HTMLVideoElement; scrim: HTMLDivElement; } {
     if (!document.getElementById(STYLE_ID)) {
         const style = document.createElement("style");
         style.id = STYLE_ID;
         style.textContent = "#app-mount { position: relative; z-index: 1; }";
         document.head.appendChild(style);
+    }
+
+    let backdrop = document.getElementById(BACKDROP_ID) as HTMLCanvasElement | null;
+    if (!backdrop) {
+        backdrop = document.createElement("canvas");
+        backdrop.id = BACKDROP_ID;
+        backdrop.width = 64;
+        backdrop.height = 36;
+        backdrop.setAttribute("aria-hidden", "true");
+        Object.assign(backdrop.style, {
+            position: "fixed",
+            inset: "0",
+            width: "100vw",
+            height: "100vh",
+            zIndex: "0",
+            pointerEvents: "none",
+            opacity: "0",
+            filter: "blur(44px) saturate(1.35) brightness(0.62)",
+            transform: "scale(1.16)",
+            transition: "opacity 450ms ease"
+        });
+        document.body.appendChild(backdrop);
     }
 
     let video = document.getElementById(VIDEO_ID) as HTMLVideoElement | null;
@@ -407,15 +477,16 @@ function ensureDomElements(): { video: HTMLVideoElement; scrim: HTMLDivElement; 
         document.body.appendChild(scrim);
     }
 
-    return { video, scrim };
+    return { backdrop, video, scrim };
 }
 
 function apply() {
     if (!isPluginRunning || !document.body) return;
 
-    const { video, scrim } = ensureDomElements();
+    const { backdrop, video, scrim } = ensureDomElements();
     const targetSrc = resolveTargetSource();
 
+    backdrop.style.transform = settings.store.mirror ? "scaleX(-1) scale(1.16)" : "scale(1.16)";
     video.style.objectFit = settings.store.fitMode;
     video.style.objectPosition = settings.store.objectPosition;
     video.style.filter = buildFilterCss();
@@ -710,7 +781,13 @@ function cleanup() {
     currentError = null;
     syncRootAttributes(true);
 
+    if (ambientTimer !== null) {
+        window.clearInterval(ambientTimer);
+        ambientTimer = null;
+    }
+
     document.getElementById(VIDEO_ID)?.remove();
+    document.getElementById(BACKDROP_ID)?.remove();
     document.getElementById(SCRIM_ID)?.remove();
     document.getElementById(STYLE_ID)?.remove();
 }
@@ -1094,9 +1171,9 @@ const settings = definePluginSettings({
         type: OptionType.SELECT,
         description: "How the video fills the Discord window",
         options: [
-            { label: "Cover (fill screen, crop edges)", value: "cover", default: true },
-            { label: "Contain (fit whole video)", value: "contain" },
-            { label: "Stretch (fill exact bounds)", value: "fill" }
+            { label: "Cover - Full Screen (Recommended)", value: "cover", default: true },
+            { label: "Contain - Fit Inside (Ambient Glow)", value: "contain" },
+            { label: "Stretch - Fill Exact Bounds", value: "fill" }
         ],
         onChange: apply
     },
