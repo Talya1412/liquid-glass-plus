@@ -97,6 +97,8 @@ interface StoredWeOverride {
     mediaPath: string;
     folderPath: string;
     fileSize: number;
+    previewUrl?: string;
+    isWebWallGl?: boolean;
     livingDrift?: boolean;
     hasAnimatedPreview?: boolean;
     hasEmbeddedMp4?: boolean;
@@ -232,6 +234,11 @@ let isLivingDriftActive = false;
 let reducedMotionQuery: MediaQueryList | null = null;
 let ambientTimer: number | null = null;
 let isContainGapVisible = false;
+const failedWebglFolders = new Set<string>();
+let activeSceneItemCache: WallpaperEngineItem | null = null;
+let activeSceneLoadId = "";
+let pointerRafId: number | null = null;
+let pendingPointerCoords: { u: number; v: number; buttons: number; } | null = null;
 
 const DEFAULT_FILTERS: FilterSnapshot = {
     brightness: 0.7,
@@ -656,6 +663,113 @@ function syncContainLayout(mediaEl: HTMLElement, intrinsicWidth: number, intrins
     }
 }
 
+function postToWebFrame(payload: Record<string, unknown>) {
+    const web = document.getElementById(WEB_ID) as HTMLIFrameElement | null;
+    if (!web?.contentWindow || currentActiveKind !== "web" || !currentActiveSource) return;
+    try {
+        const origin = new URL(currentActiveSource, location.href).origin;
+        web.contentWindow.postMessage(payload, origin);
+    } catch {
+        // ignore invalid origin
+    }
+}
+
+function getWebWallGlFit(): "cover" | "contain" | "stretch" {
+    const mode = settings.store.fitMode;
+    if (mode === "contain") return "contain";
+    if (mode === "fill") return "stretch";
+    return "cover";
+}
+
+function syncSceneFrameState(overridePause?: boolean) {
+    if (!activeWeOverride?.isWebWallGl || currentActiveKind !== "web") return;
+    const paused = overridePause ?? shouldPause().paused;
+    postToWebFrame({
+        type: "vw:state",
+        paused,
+        fit: getWebWallGlFit(),
+        fps: 60,
+        properties: activeWeOverride.importedSettings?.rawProperties
+    });
+}
+
+function handlePointerMoveForScene(e: MouseEvent) {
+    if (!isPluginRunning || currentActiveKind !== "web" || !activeWeOverride?.isWebWallGl) return;
+    if (shouldPause().paused) return;
+    const vw = window.innerWidth || 1;
+    const vh = window.innerHeight || 1;
+    pendingPointerCoords = {
+        u: Math.max(0, Math.min(1, e.clientX / vw)),
+        v: Math.max(0, Math.min(1, e.clientY / vh)),
+        buttons: e.buttons || 0
+    };
+    if (pointerRafId !== null) return;
+    pointerRafId = window.requestAnimationFrame(() => {
+        pointerRafId = null;
+        if (!pendingPointerCoords) return;
+        postToWebFrame({
+            type: "vw:pointer",
+            u: pendingPointerCoords.u,
+            v: pendingPointerCoords.v,
+            buttons: pendingPointerCoords.buttons
+        });
+    });
+}
+
+function handlePointerLeaveForScene() {
+    if (!isPluginRunning || currentActiveKind !== "web" || !activeWeOverride?.isWebWallGl) return;
+    postToWebFrame({ type: "vw:pointer-leave" });
+}
+
+function handleWebFrameMessage(ev: MessageEvent) {
+    if (!isPluginRunning || typeof ev.origin !== "string" || !ev.origin.startsWith("http://127.0.0.1:")) return;
+    const data = ev.data;
+    if (!data || typeof data !== "object" || data.type !== "vw:scene-event") return;
+    if (activeSceneLoadId && data.loadId !== activeSceneLoadId) return;
+
+    const web = document.getElementById(WEB_ID) as HTMLIFrameElement | null;
+    if (data.status === "ready") {
+        if (currentActiveKind !== "web") return;
+        currentError = null;
+        const w = Number(data.width) || 0;
+        const h = Number(data.height) || 0;
+        currentResolution = w > 0 && h > 0 ? `${w}x${h} WebGL` : "Live WebGL";
+        if (web) web.style.opacity = String(settings.store.videoOpacity);
+        syncSceneFrameState();
+        updatePlaybackState();
+        return;
+    }
+
+    if (data.status === "error" && activeWeOverride?.isWebWallGl) {
+        const folderKey = activeWeOverride.folderPath.toLowerCase();
+        failedWebglFolders.add(folderKey);
+        const item = activeSceneItemCache;
+        if (item && item.folderPath.toLowerCase() === folderKey) {
+            const fallback = resolveWeMediaSelection(item, true);
+            if (fallback) {
+                activeWeOverride = {
+                    ...activeWeOverride,
+                    mediaKind: fallback.kind,
+                    isWebWallGl: false,
+                    livingDrift: fallback.livingDrift
+                };
+                activeWeStreamUrl = fallback.url;
+                void DataStore.set(WE_SYNC_KEY, activeWeOverride);
+                apply();
+                showToast({
+                    text: `WebGL fallback for "${item.title}": switched to ${fallback.modeTag}`,
+                    variant: "default"
+                });
+                return;
+            }
+        }
+        currentStatus = "error";
+        currentDetail = "WebGL Error";
+        currentError = typeof data.detail === "string" ? data.detail : "WebGL scene failed to load";
+        notifyUi();
+    }
+}
+
 function handleWindowResize() {
     if (currentActiveKind === "image") {
         const img = document.getElementById(IMAGE_ID) as HTMLImageElement | null;
@@ -687,8 +801,10 @@ function updatePlaybackState() {
 
     if (currentActiveKind === "web") {
         if (!video.paused) video.pause();
+        const isWebGl = Boolean(activeWeOverride?.isWebWallGl);
+        syncSceneFrameState(paused);
         currentStatus = paused ? "paused" : "playing";
-        currentDetail = paused ? reason : "WE Web Live";
+        currentDetail = paused ? reason : isWebGl ? "WE Live WebGL" : "WE Web Live";
         syncRootAttributes(paused);
         syncAmbientLoop(true);
         notifyUi();
@@ -902,8 +1018,12 @@ function ensureDomElements(): { backdrop: HTMLCanvasElement; video: HTMLVideoEle
         });
         web.addEventListener("load", () => {
             if (currentActiveKind !== "web") return;
+            if (activeWeOverride?.isWebWallGl) {
+                syncSceneFrameState();
+                return;
+            }
             currentError = null;
-            currentResolution = "Live WebGL/HTML";
+            currentResolution = "Live HTML/WebGL";
             web!.style.opacity = String(settings.store.videoOpacity);
             updatePlaybackState();
         });
@@ -977,13 +1097,15 @@ function apply() {
         if (target.url !== currentActiveSource) {
             currentActiveSource = target.url;
             currentError = null;
-            currentResolution = "Live WebGL/HTML";
+            const isWebGl = Boolean(activeWeOverride?.isWebWallGl);
+            currentResolution = isWebGl ? null : "Live HTML/WebGL";
             web.style.opacity = settings.store.fadeTransition ? "0" : String(settings.store.videoOpacity);
             currentStatus = "loading";
-            currentDetail = "Loading WE Web...";
+            currentDetail = isWebGl ? "Loading WebGL Scene..." : "Loading WE Web...";
             web.src = target.url;
         } else {
             web.style.opacity = String(settings.store.videoOpacity);
+            syncSceneFrameState();
         }
         updatePlaybackState();
         return;
@@ -1053,6 +1175,8 @@ function apply() {
 async function clearWeOverride(silent = true) {
     activeWeOverride = null;
     activeWeStreamUrl = "";
+    activeSceneItemCache = null;
+    activeSceneLoadId = "";
     activeAccentColor = null;
     activeImportedSummary = [];
     syncDynamicAccent();
@@ -1066,29 +1190,60 @@ async function clearWeOverride(silent = true) {
     notifyUi();
 }
 
-function resolveWeMediaSelection(item: WallpaperEngineItem): { url: string; kind: StageKind; livingDrift: boolean; modeTag: string; } | null {
-    const sceneMode = (settings.store.weSceneMode || "living") as "living" | "animated" | "static";
+function buildSceneLiveFrameUrl(item: WallpaperEngineItem): string {
+    if (!item.sceneLiveUrl) return "";
+    const fit = getWebWallGlFit();
+    const paused = shouldPause().paused ? "1" : "0";
+    const loadId = item.id || item.folderPath.toLowerCase();
+    let url = `${item.sceneLiveUrl}&fit=${fit}&fps=60&paused=${paused}&loadId=${encodeURIComponent(loadId)}`;
+    const rawProps = item.importedSettings?.rawProperties;
+    if (rawProps && Object.keys(rawProps).length > 0) {
+        const serialized = JSON.stringify(rawProps);
+        if (serialized.length <= 1600) {
+            url += `&props=${encodeURIComponent(serialized)}`;
+        }
+    }
+    return url;
+}
 
-    if (item.mediaKind === "web" && item.webUrl) {
-        return { url: item.webUrl, kind: "web", livingDrift: false, modeTag: "Live WebGL/HTML" };
+function resolveWeMediaSelection(
+    item: WallpaperEngineItem,
+    skipWebgl = false
+): { url: string; kind: StageKind; livingDrift: boolean; isWebWallGl?: boolean; modeTag: string; } | null {
+    const sceneMode = (settings.store.weSceneMode || "webgl") as "webgl" | "living" | "animated" | "static";
+    const folderKey = item.folderPath.toLowerCase();
+
+    if (item.weType === "web" && item.webUrl) {
+        return { url: item.webUrl, kind: "web", livingDrift: false, isWebWallGl: false, modeTag: "Live HTML/WebGL" };
     }
 
     if (item.weType === "video" && item.streamUrl) {
-        return { url: item.streamUrl, kind: "video", livingDrift: false, modeTag: "HD Video" };
+        return { url: item.streamUrl, kind: "video", livingDrift: false, isWebWallGl: false, modeTag: "HD Video" };
     }
 
     if (item.weType === "scene") {
+        if (!skipWebgl && sceneMode === "webgl" && item.sceneLiveUrl && !failedWebglFolders.has(folderKey)) {
+            return {
+                url: buildSceneLiveFrameUrl(item),
+                kind: "web",
+                livingDrift: false,
+                isWebWallGl: true,
+                modeTag: "Live WebGL"
+            };
+        }
+
         if (item.hasEmbeddedMp4 && item.sceneFullUrl) {
             return {
                 url: item.sceneFullUrl,
                 kind: "video",
                 livingDrift: false,
+                isWebWallGl: false,
                 modeTag: `Scene MP4 ${item.sceneResolution || ""}`.trim()
             };
         }
 
         if (sceneMode === "animated" && item.hasAnimatedPreview && item.previewUrl) {
-            return { url: item.previewUrl, kind: "image", livingDrift: false, modeTag: "Animated GIF Preview" };
+            return { url: item.previewUrl, kind: "image", livingDrift: false, isWebWallGl: false, modeTag: "Animated GIF Preview" };
         }
 
         const fullUrl = item.sceneFullUrl || item.streamUrl || item.previewUrl;
@@ -1098,6 +1253,7 @@ function resolveWeMediaSelection(item: WallpaperEngineItem): { url: string; kind
                 url: fullUrl,
                 kind: "image",
                 livingDrift: useDrift,
+                isWebWallGl: false,
                 modeTag: useDrift
                     ? `Scene ${item.sceneResolution || "Artwork"} + Living Motion`
                     : `Scene ${item.sceneResolution || "Artwork"}`
@@ -1110,6 +1266,7 @@ function resolveWeMediaSelection(item: WallpaperEngineItem): { url: string; kind
             url: item.streamUrl,
             kind: item.mediaKind,
             livingDrift: item.mediaKind === "image" && !item.hasAnimatedPreview && sceneMode === "living",
+            isWebWallGl: false,
             modeTag: item.hasAnimatedPreview ? "Animated GIF" : `${item.weType.toUpperCase()} Preview`
         };
     }
@@ -1126,6 +1283,9 @@ async function applyWallpaperEngineItem(item: WallpaperEngineItem, silent = fals
         return false;
     }
 
+    activeSceneItemCache = item;
+    activeSceneLoadId = chosen.isWebWallGl ? (item.id || item.folderPath.toLowerCase()) : "";
+
     const override: StoredWeOverride = {
         itemId: item.id,
         title: item.title,
@@ -1134,6 +1294,8 @@ async function applyWallpaperEngineItem(item: WallpaperEngineItem, silent = fals
         mediaPath: item.mediaPath,
         folderPath: item.folderPath,
         fileSize: item.fileSize,
+        previewUrl: item.previewUrl || item.sceneFullUrl || undefined,
+        isWebWallGl: Boolean(chosen.isWebWallGl),
         livingDrift: chosen.livingDrift,
         hasAnimatedPreview: item.hasAnimatedPreview,
         hasEmbeddedMp4: item.hasEmbeddedMp4,
@@ -1223,23 +1385,38 @@ async function syncFromWallpaperEngine(opts?: { silent?: boolean; forceRefresh?:
         }
 
         if (activeWeOverride?.folderPath?.toLowerCase() === item.folderPath.toLowerCase() && activeWeStreamUrl) {
+            activeSceneItemCache = item;
             const chosen = resolveWeMediaSelection(item);
             const propsChanged = JSON.stringify(activeWeOverride.importedSettings || {}) !== JSON.stringify(item.importedSettings || {});
-            if (chosen && (chosen.url !== activeWeStreamUrl || chosen.kind !== activeWeOverride.mediaKind || Boolean(chosen.livingDrift) !== Boolean(activeWeOverride.livingDrift) || propsChanged)) {
+            const stripTransientParams = (u: string) => u.replace(/&(fit|paused|props)=[^&]*/g, "");
+            const sourceChanged = chosen
+                ? (chosen.kind !== activeWeOverride.mediaKind
+                    || Boolean(chosen.isWebWallGl) !== Boolean(activeWeOverride.isWebWallGl)
+                    || Boolean(chosen.livingDrift) !== Boolean(activeWeOverride.livingDrift)
+                    || stripTransientParams(chosen.url) !== stripTransientParams(activeWeStreamUrl))
+                : false;
+
+            if (chosen && (sourceChanged || propsChanged)) {
+                activeSceneLoadId = chosen.isWebWallGl ? (item.id || item.folderPath.toLowerCase()) : "";
                 activeWeOverride = {
                     ...activeWeOverride,
                     mediaKind: chosen.kind,
+                    previewUrl: item.previewUrl || item.sceneFullUrl || activeWeOverride.previewUrl,
+                    isWebWallGl: Boolean(chosen.isWebWallGl),
                     livingDrift: chosen.livingDrift,
                     hasAnimatedPreview: item.hasAnimatedPreview,
                     hasEmbeddedMp4: item.hasEmbeddedMp4,
                     importedSettings: item.importedSettings
                 };
-                activeWeStreamUrl = chosen.url;
+                if (sourceChanged) {
+                    activeWeStreamUrl = chosen.url;
+                }
                 await DataStore.set(WE_SYNC_KEY, activeWeOverride);
                 if (propsChanged) {
                     activateWallpaperProfile(`we:${item.folderPath.toLowerCase()}`, item.title, item.importedSettings, true);
                 }
                 apply();
+                syncSceneFrameState();
                 if (!silent) showToast({ text: `Updated WE wallpaper: ${item.title}`, variant: "success" });
                 return true;
             }
@@ -1314,6 +1491,8 @@ async function loadStoredData() {
             if (resolved.item) {
                 const chosen = resolveWeMediaSelection(resolved.item);
                 if (chosen) {
+                    activeSceneItemCache = resolved.item;
+                    activeSceneLoadId = chosen.isWebWallGl ? (resolved.item.id || resolved.item.folderPath.toLowerCase()) : "";
                     activeWeOverride = {
                         itemId: resolved.item.id,
                         title: resolved.item.title,
@@ -1322,6 +1501,8 @@ async function loadStoredData() {
                         mediaPath: resolved.item.mediaPath,
                         folderPath: resolved.item.folderPath,
                         fileSize: resolved.item.fileSize,
+                        previewUrl: resolved.item.previewUrl || resolved.item.sceneFullUrl || undefined,
+                        isWebWallGl: Boolean(chosen.isWebWallGl),
                         livingDrift: chosen.livingDrift,
                         hasAnimatedPreview: resolved.item.hasAnimatedPreview,
                         hasEmbeddedMp4: resolved.item.hasEmbeddedMp4,
@@ -1596,8 +1777,20 @@ function cleanup() {
     document.removeEventListener("visibilitychange", handleVisibilityOrFocusSync);
     document.removeEventListener("fullscreenchange", updatePlaybackState);
     window.removeEventListener("resize", handleWindowResize);
+    window.removeEventListener("message", handleWebFrameMessage);
+    window.removeEventListener("mousemove", handlePointerMoveForScene);
+    document.removeEventListener("mouseleave", handlePointerLeaveForScene);
     reducedMotionQuery?.removeEventListener("change", updatePlaybackState);
     reducedMotionQuery = null;
+
+    if (pointerRafId !== null) {
+        window.cancelAnimationFrame(pointerRafId);
+        pointerRafId = null;
+    }
+    pendingPointerCoords = null;
+    activeSceneItemCache = null;
+    activeSceneLoadId = "";
+    failedWebglFolders.clear();
 
     if (localBlobUrl) {
         URL.revokeObjectURL(localBlobUrl);
@@ -1770,7 +1963,7 @@ function VideoWallpaperControlDeck() {
         : `${s.playbackRate}x`;
 
     const filteredWeItems = weItems.filter(item => {
-        const isNative60 = item.weType === "video" || item.hasEmbeddedMp4 || item.mediaKind === "web";
+        const isNative60 = item.weType === "video" || item.hasEmbeddedMp4 || item.mediaKind === "web" || Boolean(item.sceneLiveUrl);
         const isAnyAnimated = isNative60 || item.hasAnimatedPreview;
         if (weFilter === "video" && !isNative60) return false;
         if (weFilter === "animated" && !isAnyAnimated) return false;
@@ -1781,8 +1974,8 @@ function VideoWallpaperControlDeck() {
         return true;
     });
 
-    const weVideoCount = weItems.filter(i => i.weType === "video" || i.hasEmbeddedMp4 || i.mediaKind === "web").length;
-    const weAnimCount = weItems.filter(i => i.weType === "video" || i.hasEmbeddedMp4 || i.mediaKind === "web" || i.hasAnimatedPreview).length;
+    const weVideoCount = weItems.filter(i => i.weType === "video" || i.hasEmbeddedMp4 || i.mediaKind === "web" || Boolean(i.sceneLiveUrl)).length;
+    const weAnimCount = weItems.filter(i => i.weType === "video" || i.hasEmbeddedMp4 || i.mediaKind === "web" || Boolean(i.sceneLiveUrl) || i.hasAnimatedPreview).length;
 
     return (
         <div className="vc-vw-panel">
@@ -1828,17 +2021,32 @@ function VideoWallpaperControlDeck() {
                     />
                 )}
                 {previewSrc && previewKind === "web" && (
-                    <iframe
-                        className="vc-vw-preview-video"
-                        src={previewSrc}
-                        sandbox="allow-scripts allow-same-origin"
-                        style={{
-                            border: 0,
-                            opacity: s.videoOpacity,
-                            filter: buildFilterCss(),
-                            transform: buildTransformCss()
-                        }}
-                    />
+                    snap.weOverride?.isWebWallGl && snap.weOverride?.previewUrl ? (
+                        <img
+                            className="vc-vw-preview-video"
+                            src={snap.weOverride.previewUrl}
+                            alt=""
+                            style={{
+                                objectFit: s.fitMode as FitMode,
+                                objectPosition: s.objectPosition as FocalPosition,
+                                opacity: s.videoOpacity,
+                                filter: buildFilterCss(),
+                                transform: buildTransformCss()
+                            }}
+                        />
+                    ) : (
+                        <iframe
+                            className="vc-vw-preview-video"
+                            src={previewSrc}
+                            sandbox="allow-scripts allow-same-origin"
+                            style={{
+                                border: 0,
+                                opacity: s.videoOpacity,
+                                filter: buildFilterCss(),
+                                transform: buildTransformCss()
+                            }}
+                        />
+                    )
                 )}
                 {previewSrc && previewKind === "image" && (
                     <>
@@ -1949,19 +2157,21 @@ function VideoWallpaperControlDeck() {
                             variant="secondary"
                             size="xs"
                             onClick={() => {
-                                const order = ["living", "animated", "static"] as const;
-                                const nextIdx = (order.indexOf((s.weSceneMode as any) || "living") + 1) % order.length;
+                                const order = ["webgl", "living", "animated", "static"] as const;
+                                const nextIdx = (order.indexOf((s.weSceneMode as any) || "webgl") + 1) % order.length;
                                 settings.store.weSceneMode = order[nextIdx];
                                 if (activeWeOverride) {
                                     void syncFromWallpaperEngine({ silent: false, forceRefresh: true });
                                 }
                             }}
                         >
-                            {s.weSceneMode === "animated"
-                                ? "Scene: Animated GIF"
-                                : s.weSceneMode === "static"
-                                    ? "Scene: Still Only"
-                                    : "Scene: Living 4K"}
+                            {s.weSceneMode === "living"
+                                ? "Scene: Living 4K"
+                                : s.weSceneMode === "animated"
+                                    ? "Scene: Animated GIF"
+                                    : s.weSceneMode === "static"
+                                        ? "Scene: Still Only"
+                                        : "Scene: Live WebGL"}
                         </Button>
                         <Button
                             variant="secondary"
@@ -2372,16 +2582,17 @@ const settings = definePluginSettings({
     },
     weAllowScenePreview: {
         type: OptionType.BOOLEAN,
-        description: "Allow syncing Scene / Web Wallpaper Engine wallpapers (uses full scene.pkg artwork/MP4 or preview)",
+        description: "Allow syncing Scene / Web Wallpaper Engine wallpapers (real-time WebGL engine or preview fallback)",
         default: true
     },
     weSceneMode: {
         type: OptionType.SELECT,
-        description: "How DirectX Shader Scene wallpapers are rendered inside Discord",
+        description: "How Shader / Interactive Scene wallpapers are rendered inside Discord",
         options: [
-            { label: "Living 4K - Full Artwork + Ambient Motion (Embedded MP4/Web run natively)", value: "living", default: true },
-            { label: "Animated Loop - Use preview.gif animation on Shader Scenes", value: "animated" },
-            { label: "Static 4K - Full-Res Artwork only (No Motion)", value: "static" }
+            { label: "Live WebGL - Interactive Shaders & Motion (Recommended)", value: "webgl", default: true },
+            { label: "Living 4K - Low-CPU Embedded MP4 / Artwork Motion", value: "living" },
+            { label: "Animated Loop - preview.gif Animation", value: "animated" },
+            { label: "Static 4K - Full-Res Artwork Only", value: "static" }
         ],
         onChange: () => {
             if (activeWeOverride) void syncFromWallpaperEngine({ silent: true, forceRefresh: true });
@@ -2491,6 +2702,9 @@ export default definePlugin({
         document.addEventListener("visibilitychange", handleVisibilityOrFocusSync);
         document.addEventListener("fullscreenchange", updatePlaybackState);
         window.addEventListener("resize", handleWindowResize);
+        window.addEventListener("message", handleWebFrameMessage);
+        window.addEventListener("mousemove", handlePointerMoveForScene, { passive: true });
+        document.addEventListener("mouseleave", handlePointerLeaveForScene);
 
         const init = () => {
             if (!isPluginRunning) return;

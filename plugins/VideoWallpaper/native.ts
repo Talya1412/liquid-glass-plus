@@ -13,6 +13,9 @@ import path from "node:path";
 import { promisify } from "node:util";
 import zlib from "node:zlib";
 import type { IpcMainInvokeEvent } from "electron";
+import sceneLiveHtml from "file://./sceneLive.html?minify";
+import sceneRunnerJs from "file://./sceneRunner.js?minify";
+import webwallglBundleJs from "file://./webwallgl.global.min.js";
 
 // Allow local loopback streaming for Wallpaper Engine MP4/WebM/PNG/GIF videos, images, and Web HTML frames.
 CspPolicies["http://127.0.0.1:*"] = [...ImageMediaAndCssSrc, "frame-src"];
@@ -47,6 +50,7 @@ export interface WallpaperEngineImportedSettings {
     hueRotate?: number;
     blur?: number;
     schemeColor?: string;
+    rawProperties?: Record<string, boolean | number | string>;
     summary: string[];
 }
 
@@ -62,6 +66,7 @@ export interface WallpaperEngineItem {
     hasAnimatedPreview: boolean;
     hasEmbeddedMp4: boolean;
     webUrl?: string;
+    sceneLiveUrl?: string;
     sceneFullKind?: "video" | "image";
     sceneFullUrl?: string;
     sceneResolution?: string;
@@ -141,9 +146,18 @@ let serverStartPromise: Promise<number> | null = null;
 let cachedDiscovery: { key: string; at: number; paths: DiscoveredPaths | null; } | null = null;
 const allowedRootsRegistry = new Set<string>();
 const webFolderRegistry = new Map<string, string>();
+const sceneFolderRegistry = new Map<string, string>();
 const animatedGifCache = new Map<string, boolean>();
 const decodedPngCache = new Map<string, Buffer>();
 const sceneAssetCache = new Map<string, { mtimeMs: number; asset: SceneFullAsset | null; }>();
+let activeWeAssetsDir: string | null = null;
+let weAssetsNamesCache: { dir: string; at: number; names: string[]; } | null = null;
+
+const SCENE_LIVE_HTML_BUF = Buffer.from(sceneLiveHtml, "utf8");
+const SCENE_RUNNER_JS_BUF = Buffer.from(sceneRunnerJs, "utf8");
+const WEBWALLGL_BUNDLE_BUF = Buffer.from(webwallglBundleJs, "utf8");
+const SCENE_RUNNER_ETAG = `W/"vw-sr-${SCENE_RUNNER_JS_BUF.length.toString(16)}"`;
+const WEBWALLGL_ETAG = `W/"vw-wwgl-${WEBWALLGL_BUNDLE_BUF.length.toString(16)}"`;
 
 const WEB_MIME_TYPES: Record<string, string> = {
     ...MIME_TYPES,
@@ -162,9 +176,12 @@ const WEB_MIME_TYPES: Record<string, string> = {
     ".ogg": "audio/ogg",
     ".wav": "audio/wav",
     ".wasm": "application/wasm",
+    ".pkg": "application/octet-stream",
+    ".tex": "application/octet-stream",
     ".glsl": "text/plain; charset=utf-8",
     ".frag": "text/plain; charset=utf-8",
-    ".vert": "text/plain; charset=utf-8"
+    ".vert": "text/plain; charset=utf-8",
+    ".h": "text/plain; charset=utf-8"
 };
 
 const CRC_TABLE = (() => {
@@ -819,14 +836,231 @@ function serveByteRangeFromFile(
     }).pipe(res);
 }
 
+function resolveActiveWeAssetsDir(): string | null {
+    if (!activeWeAssetsDir) return null;
+    try {
+        if (fs.existsSync(path.join(activeWeAssetsDir, "materials"))) {
+            return activeWeAssetsDir;
+        }
+    } catch {
+        // ignore fs error
+    }
+    return null;
+}
+
+function adoptWeAssetsFromInstallDir(installDir?: string) {
+    if (!installDir) return;
+    const candidate = path.join(installDir, "assets");
+    try {
+        if (fs.existsSync(path.join(candidate, "materials")) && fs.statSync(path.join(candidate, "materials")).isDirectory()) {
+            activeWeAssetsDir = path.resolve(candidate);
+            if (weAssetsNamesCache && weAssetsNamesCache.dir !== activeWeAssetsDir) {
+                weAssetsNamesCache = null;
+            }
+        }
+    } catch {
+        // ignore missing assets directory
+    }
+}
+
+async function listWeAssetNames(assetsDir: string): Promise<string[]> {
+    const resolved = path.resolve(assetsDir);
+    if (weAssetsNamesCache && weAssetsNamesCache.dir === resolved && Date.now() - weAssetsNamesCache.at < 60_000) {
+        return weAssetsNamesCache.names;
+    }
+    const names: string[] = [];
+    const walk = async (dir: string, prefix: string) => {
+        let entries: fs.Dirent[];
+        try {
+            entries = await fs.promises.readdir(dir, { withFileTypes: true });
+        } catch {
+            return;
+        }
+        for (const entry of entries) {
+            const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+            if (entry.isDirectory()) {
+                await walk(path.join(dir, entry.name), rel);
+            } else if (entry.isFile() && entry.name.toLowerCase().endsWith(".tex")) {
+                names.push(rel.slice(0, -4));
+            }
+        }
+    };
+    await walk(path.join(resolved, "materials"), "");
+    names.sort();
+    weAssetsNamesCache = { dir: resolved, at: Date.now(), names };
+    return names;
+}
+
+function serveBufferAsset(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    buf: Buffer,
+    contentType: string,
+    etag: string | null,
+    cacheControl: string
+) {
+    if (etag && req.headers["if-none-match"] === etag) {
+        res.writeHead(304, {
+            "ETag": etag,
+            "Cache-Control": cacheControl,
+            "Access-Control-Allow-Origin": "*"
+        });
+        res.end();
+        return;
+    }
+    const headers: Record<string, string | number> = {
+        "Content-Length": buf.length,
+        "Content-Type": contentType,
+        "Cache-Control": cacheControl,
+        "Access-Control-Allow-Origin": "*"
+    };
+    if (etag) headers.ETag = etag;
+    res.writeHead(200, headers);
+    if (req.method === "HEAD") res.end();
+    else res.end(buf);
+}
+
+function serveFolderAsset(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    baseDir: string,
+    relRaw: string,
+    etagPrefix: string,
+    cacheControl: string
+) {
+    const baseResolved = path.resolve(baseDir);
+    const cleanRel = relRaw.replace(/^\/+/, "");
+    const fileResolved = path.resolve(baseResolved, cleanRel);
+    const basePrefix = baseResolved.endsWith(path.sep) ? baseResolved : baseResolved + path.sep;
+    if (!fileResolved.toLowerCase().startsWith(basePrefix.toLowerCase()) || !fs.existsSync(fileResolved)) {
+        res.writeHead(404, { "Access-Control-Allow-Origin": "*" });
+        res.end("Asset not found");
+        return;
+    }
+    const fStat = fs.statSync(fileResolved);
+    if (!fStat.isFile()) {
+        res.writeHead(404, { "Access-Control-Allow-Origin": "*" });
+        res.end("Not a file");
+        return;
+    }
+    const ext = path.extname(fileResolved).toLowerCase();
+    const contentType = WEB_MIME_TYPES[ext] || "application/octet-stream";
+    const etag = `W/"${etagPrefix}-${fStat.size.toString(16)}-${Math.floor(fStat.mtimeMs).toString(16)}"`;
+    if (fStat.size === 0) {
+        res.writeHead(200, {
+            "Content-Length": 0,
+            "Content-Type": contentType,
+            "ETag": etag,
+            "Cache-Control": cacheControl,
+            "Access-Control-Allow-Origin": "*"
+        });
+        res.end();
+        return;
+    }
+    serveByteRangeFromFile(req, res, fileResolved, 0, fStat.size - 1, contentType, etag, cacheControl);
+}
+
 async function ensureStreamServer(): Promise<number> {
     if (serverPort !== null) return serverPort;
     if (serverStartPromise) return serverStartPromise;
 
     serverStartPromise = new Promise<number>((resolve, reject) => {
-        const server = http.createServer((req, res) => {
+        const server = http.createServer(async (req, res) => {
             try {
+                const method = (req.method || "GET").toUpperCase();
+                if (method === "OPTIONS") {
+                    res.writeHead(204, {
+                        "Access-Control-Allow-Origin": "*",
+                        "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+                        "Access-Control-Allow-Headers": "*"
+                    });
+                    res.end();
+                    return;
+                }
+                if (method !== "GET" && method !== "HEAD") {
+                    res.writeHead(405, { "Allow": "GET, HEAD, OPTIONS" });
+                    res.end("Method not allowed");
+                    return;
+                }
+
                 const reqUrl = new URL(req.url || "/", "http://127.0.0.1");
+
+                // /scene-live/<token>/... serves the bundled WebWallGL host page and runtime
+                const sceneLivePrefix = `/scene-live/${SERVER_TOKEN}/`;
+                if (reqUrl.pathname.startsWith(sceneLivePrefix)) {
+                    const assetName = decodeURIComponent(reqUrl.pathname.slice(sceneLivePrefix.length)).replace(/^\/+/, "") || "index.html";
+                    if (assetName === "index.html") {
+                        serveBufferAsset(req, res, SCENE_LIVE_HTML_BUF, "text/html; charset=utf-8", null, "no-store");
+                        return;
+                    }
+                    if (assetName === "sceneRunner.js") {
+                        serveBufferAsset(req, res, SCENE_RUNNER_JS_BUF, "application/javascript; charset=utf-8", SCENE_RUNNER_ETAG, "public, max-age=86400");
+                        return;
+                    }
+                    if (assetName === "webwallgl.global.min.js") {
+                        serveBufferAsset(req, res, WEBWALLGL_BUNDLE_BUF, "application/javascript; charset=utf-8", WEBWALLGL_ETAG, "public, max-age=86400");
+                        return;
+                    }
+                    res.writeHead(404);
+                    res.end("Not found");
+                    return;
+                }
+
+                // /scene-files/<token>/<slug>/<relative-asset-path> for WebWallGL httpSource()
+                const sceneFilesPrefix = `/scene-files/${SERVER_TOKEN}/`;
+                if (reqUrl.pathname.startsWith(sceneFilesPrefix)) {
+                    const rest = reqUrl.pathname.slice(sceneFilesPrefix.length);
+                    const slashIdx = rest.indexOf("/");
+                    if (slashIdx === -1) {
+                        res.writeHead(404, { "Access-Control-Allow-Origin": "*" });
+                        res.end("Not found");
+                        return;
+                    }
+                    const slug = decodeURIComponent(rest.slice(0, slashIdx));
+                    const relRaw = decodeURIComponent(rest.slice(slashIdx + 1)) || "project.json";
+                    const baseDir = sceneFolderRegistry.get(slug);
+                    if (!baseDir) {
+                        res.writeHead(404, { "Access-Control-Allow-Origin": "*" });
+                        res.end("Unknown scene wallpaper");
+                        return;
+                    }
+                    serveFolderAsset(req, res, baseDir, relRaw, "sc", "private, max-age=180");
+                    return;
+                }
+
+                // /api/local-assets contract used by WebWallGL for shared WE <installDir>/assets textures & fonts
+                if (reqUrl.pathname === "/api/local-assets" || reqUrl.pathname.startsWith("/api/local-assets/")) {
+                    const assetsDir = resolveActiveWeAssetsDir();
+                    const rest = reqUrl.pathname.slice("/api/local-assets".length);
+                    if (rest === "" || rest === "/") {
+                        const body = JSON.stringify({
+                            ok: Boolean(assetsDir),
+                            roots: assetsDir ? [{ id: "local", dir: assetsDir }] : []
+                        });
+                        serveBufferAsset(req, res, Buffer.from(body, "utf8"), "application/json; charset=utf-8", null, "no-store");
+                        return;
+                    }
+                    if (!assetsDir) {
+                        res.writeHead(404, { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*" });
+                        res.end(JSON.stringify({ ok: false, error: "assets-unavailable" }));
+                        return;
+                    }
+                    const segs = rest.replace(/^\/+/, "").split("/").filter(Boolean).map(decodeURIComponent);
+                    const rootId = segs.shift() || "";
+                    if (rootId !== "local" || segs.length === 0) {
+                        res.writeHead(404, { "Access-Control-Allow-Origin": "*" });
+                        res.end("Not found");
+                        return;
+                    }
+                    const rel = segs.join("/");
+                    if (rel === "materials/index.json") {
+                        const names = await listWeAssetNames(assetsDir);
+                        serveBufferAsset(req, res, Buffer.from(JSON.stringify({ names }), "utf8"), "application/json; charset=utf-8", null, "public, max-age=60");
+                        return;
+                    }
+                    serveFolderAsset(req, res, assetsDir, rel, "wa", "public, max-age=1800");
+                    return;
+                }
 
                 // /web/<token>/<slug>/<relative-asset-path> for local HTML/WebGL Wallpaper Engine projects
                 const webPrefix = `/web/${SERVER_TOKEN}/`;
@@ -846,24 +1080,7 @@ async function ensureStreamServer(): Promise<number> {
                         res.end("Unknown web wallpaper");
                         return;
                     }
-                    const baseResolved = path.resolve(baseDir);
-                    const fileResolved = path.resolve(baseResolved, relRaw.replace(/^\/+/, ""));
-                    const basePrefix = baseResolved.endsWith(path.sep) ? baseResolved : baseResolved + path.sep;
-                    if (!fileResolved.toLowerCase().startsWith(basePrefix.toLowerCase()) || !fs.existsSync(fileResolved)) {
-                        res.writeHead(404);
-                        res.end("Asset not found");
-                        return;
-                    }
-                    const fStat = fs.statSync(fileResolved);
-                    if (!fStat.isFile()) {
-                        res.writeHead(404);
-                        res.end("Not a file");
-                        return;
-                    }
-                    const ext = path.extname(fileResolved).toLowerCase();
-                    const contentType = WEB_MIME_TYPES[ext] || "application/octet-stream";
-                    const etag = `W/"web-${fStat.size.toString(16)}-${Math.floor(fStat.mtimeMs).toString(16)}"`;
-                    serveByteRangeFromFile(req, res, fileResolved, 0, fStat.size - 1, contentType, etag, "private, max-age=120");
+                    serveFolderAsset(req, res, baseDir, relRaw, "web", "private, max-age=120");
                     return;
                 }
 
@@ -996,6 +1213,15 @@ function buildWebEntryUrl(port: number, folderPath: string, entryRelPath: string
     webFolderRegistry.set(slug, path.resolve(folderPath));
     const cleanRel = entryRelPath.replace(/\\/g, "/").replace(/^\/+/, "");
     return `http://127.0.0.1:${port}/web/${SERVER_TOKEN}/${encodeURIComponent(slug)}/${cleanRel}`;
+}
+
+function buildSceneLiveUrl(port: number, folderPath: string): string {
+    const resolved = path.resolve(folderPath);
+    const slug = Buffer.from(resolved.toLowerCase()).toString("base64url");
+    sceneFolderRegistry.set(slug, resolved);
+    const mediaBase = `http://127.0.0.1:${port}/scene-files/${SERVER_TOKEN}`;
+    const hasAssets = resolveActiveWeAssetsDir() !== null;
+    return `http://127.0.0.1:${port}/scene-live/${SERVER_TOKEN}/index.html?src=${encodeURIComponent(slug)}&mediaBase=${encodeURIComponent(mediaBase)}&localAssets=${hasAssets ? "1" : "0"}`;
 }
 
 function checkAnimatedGif(filePath: string): boolean {
@@ -1145,7 +1371,10 @@ async function discoverPaths(customPath?: string): Promise<DiscoveredPaths | nul
     }
 
     const allowedRoots = [...projectDirs];
-    if (installDir) allowedRoots.push(installDir);
+    if (installDir) {
+        allowedRoots.push(installDir);
+        adoptWeAssetsFromInstallDir(installDir);
+    }
     if (workshopDir) allowedRoots.push(workshopDir);
     registerAllowedRoots(allowedRoots);
 
@@ -1211,11 +1440,18 @@ function extractImportedWeSettings(
     monitor: string
 ): WallpaperEngineImportedSettings {
     const merged: Record<string, any> = {};
+    const rawProperties: Record<string, boolean | number | string> = {};
+    const setRaw = (key: string, val: unknown) => {
+        if (typeof val === "boolean" || typeof val === "string" || (typeof val === "number" && Number.isFinite(val))) {
+            rawProperties[key] = val;
+        }
+    };
     const projProps = proj.general?.properties;
     if (projProps && typeof projProps === "object") {
         for (const [k, def] of Object.entries<any>(projProps)) {
             if (def && typeof def === "object" && "value" in def) {
                 merged[k.toLowerCase()] = def.value;
+                setRaw(k, def.value);
             }
         }
     }
@@ -1226,10 +1462,14 @@ function extractImportedWeSettings(
     if (monProps && typeof monProps === "object") {
         for (const [k, v] of Object.entries(monProps)) {
             merged[k.toLowerCase()] = v;
+            setRaw(k, v);
         }
     }
 
     const out: WallpaperEngineImportedSettings = { summary: [] };
+    if (Object.keys(rawProperties).length > 0) {
+        out.rawProperties = rawProperties;
+    }
 
     const schemeColor = parseRgbFloatTripletToHex(merged.schemecolor);
     if (schemeColor) {
@@ -1379,6 +1619,7 @@ function resolveWallpaperItem(
         fileSize = fs.statSync(previewPath).size;
     }
 
+    let sceneLiveUrl: string | undefined;
     let sceneFullKind: "video" | "image" | undefined;
     let sceneFullUrl: string | undefined;
     let sceneResolution: string | undefined;
@@ -1386,7 +1627,24 @@ function resolveWallpaperItem(
 
     if (weType === "scene") {
         const pkgPath = path.join(itemDir, "scene.pkg");
-        if (fs.existsSync(pkgPath)) {
+        const sceneJsonRel = typeof proj.file === "string" && proj.file.toLowerCase().endsWith(".json")
+            ? proj.file
+            : "scene.json";
+        const sceneJsonPath = path.resolve(itemDir, sceneJsonRel);
+        const hasPkg = fs.existsSync(pkgPath);
+        const hasLooseScene = fs.existsSync(sceneJsonPath) && fs.statSync(sceneJsonPath).isFile();
+
+        if (hasPkg || hasLooseScene) {
+            registerAllowedRoots([itemDir]);
+            sceneLiveUrl = buildSceneLiveUrl(port, itemDir);
+            if (mediaKind === "unsupported") {
+                mediaKind = "web";
+                mediaPath = hasPkg ? pkgPath : sceneJsonPath;
+                if (fs.existsSync(mediaPath)) fileSize = fs.statSync(mediaPath).size;
+            }
+        }
+
+        if (hasPkg) {
             const fullAsset = resolvePrimarySceneAsset(pkgPath);
             if (fullAsset) {
                 registerAllowedRoots([itemDir]);
@@ -1414,7 +1672,7 @@ function resolveWallpaperItem(
         mediaKind,
         mediaPath,
         streamUrl: mediaKind === "web"
-            ? (webUrl || "")
+            ? (webUrl || sceneLiveUrl || "")
             : mediaPath.endsWith(".pkg")
                 ? (sceneFullUrl || "")
                 : (mediaPath ? buildStreamUrl(port, mediaPath) : ""),
@@ -1423,6 +1681,7 @@ function resolveWallpaperItem(
         hasAnimatedPreview,
         hasEmbeddedMp4,
         webUrl,
+        sceneLiveUrl,
         sceneFullKind,
         sceneFullUrl,
         sceneResolution,

@@ -27,3 +27,7 @@ Additional Component License Notice:
 - plugins/VideoWallpaper/
   Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later)
   to match Equicord / Vencord plugin licensing (see SPDX headers in source files).
+
+- plugins/VideoWallpaper/webwallgl.global.min.js
+  Bundled WebWallGL runtime (v3.1.1, MIT License, Copyright (c) 2026 oneincase).
+  See plugins/VideoWallpaper/webwallgl.LICENSE.txt.
