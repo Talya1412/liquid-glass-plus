@@ -26,3 +26,5 @@ dist/
 *.webp
 !docs/*.png
 !docs/*.webp
+!docs/*.jpg
+!docs/*.jpeg

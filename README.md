@@ -12,6 +12,25 @@
 
 ---
 
+## Preview
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/preview-home-glass.jpg" alt="Liquid Glass+ v2.0 Home & Ambient Video Backdrop" />
+      <br />
+      <sub><b>Liquid Glass+ v2.0</b> — Optical SVG refraction, specular rims &amp; seamless ambient video backdrop</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/preview-videowallpaper-deck.jpg" alt="VideoWallpaper Control Deck & Synced Author" />
+      <br />
+      <sub><b>VideoWallpaper Control Deck</b> — Presets, local library, JSON backup &amp; live playback</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## Highlights
 
 ### 1. `Liquid Glass+` v2.0 (`themes/`)
