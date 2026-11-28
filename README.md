@@ -48,7 +48,9 @@ Tuned for deep transparency, curved optical SVG refraction, specular edge highli
 ### 2. `VideoWallpaper` Equicord Userplugin (`plugins/VideoWallpaper/`)
 100% English-localized Equicord / Vencord userplugin rendering a hardware-accelerated `<video>` background behind Discord's translucent glass shell:
 
-- **Multi-Source Engine**: Supports direct video URLs (`https://...mp4`, `.webm`, `.mov`), local files via file picker or drag-and-drop, and persistent IndexedDB storage via `@api/DataStore`.
+- **Multi-Source Engine**: Supports direct video URLs (`https://...mp4`, `.webm`, `.mov`), local files via file picker or drag-and-drop, persistent IndexedDB storage via `@api/DataStore`, and **Wallpaper Engine Sync**.
+- **Wallpaper Engine Integration (`native.ts`)**: Auto-detects Steam / Wallpaper Engine (`config.json` + Workshop `431960` + `projects`), streams local HD video wallpapers (`206 Partial Content` loopback range stream with zero RAM bloat), supports animated previews (`preview.gif` / `preview.jpg`) for `Scene` / `Web` wallpapers, includes an in-UI **WE Library Browser**, and optionally **Auto-Syncs** live whenever you change wallpapers in Wallpaper Engine.
+- **Seamless `Contain` Ambient Melt**: Automatically matches aspect ratio and feathers `contain` edges smoothly into a live-sampled Ambient Glow `<canvas>` backdrop — zero black pillarbox bars or hard edge seams.
 - **Saved Wallpaper Library**: Save, switch, preview, and manage multiple wallpapers right inside Discord plugin settings.
 - **Look Presets**: One-click visual presets — `Crystal Clear`, `Cinematic Frosted`, `Ambient Slow-Mo`, and `Night Focus`.
 - **Fine-Grained Visual & Framing Controls**: Adjust `videoOpacity`, playback speed, blur, brightness, contrast, saturation, grayscale, hue rotation, horizontal `mirror`, `objectPosition` (`center` / `top` / `bottom` / `left` / `right`), and fit mode.
@@ -63,8 +65,9 @@ Tuned for deep transparency, curved optical SVG refraction, specular edge highli
 liquid-glass-plus/
 ├── plugins/
 │   └── VideoWallpaper/
-│       ├── index.tsx                      # Equicord userplugin source (English UI)
-│       └── styles.css                     # Plugin settings panel & video stage styles
+│       ├── index.tsx                      # Equicord userplugin frontend & Control Deck
+│       ├── native.ts                      # Main-process Wallpaper Engine bridge & range streamer
+│       └── styles.css                     # Plugin settings panel & gallery styles
 ├── themes/
 │   ├── LiquidGlass-Plus.theme.css         # Standalone Theme Link / Online Theme layer
 │   └── QuickCSS-Snippet.css               # Raw QuickCSS paste-in snippet

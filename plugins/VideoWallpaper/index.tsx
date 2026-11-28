@@ -12,7 +12,7 @@ import { Button } from "@components/Button";
 import { Heading } from "@components/Heading";
 import { Notice } from "@components/Notice";
 import { Paragraph } from "@components/Paragraph";
-import definePlugin, { OptionType } from "@utils/types";
+import definePlugin, { OptionType, PluginNative } from "@utils/types";
 import {
     AccessibilityStore,
     Menu,
@@ -22,12 +22,20 @@ import {
     WindowStore
 } from "@webpack/common";
 
+import type { WallpaperEngineItem } from "./native";
+
+const Native = typeof VencordNative !== "undefined"
+    ? (VencordNative?.pluginHelpers?.VideoWallpaper as PluginNative<typeof import("./native")> | undefined)
+    : undefined;
+
 const VIDEO_ID = "equicord-video-wallpaper";
+const IMAGE_ID = "equicord-video-wallpaper-image";
 const BACKDROP_ID = "equicord-video-wallpaper-backdrop";
 const SCRIM_ID = "equicord-video-wallpaper-scrim";
 const STYLE_ID = "equicord-video-wallpaper-style";
 const LOCAL_VIDEO_KEY = "VideoWallpaper_localVideo";
 const LIBRARY_KEY = "VideoWallpaper_library";
+const WE_SYNC_KEY = "VideoWallpaper_weOverride";
 const DEFAULT_VIDEO_URL = "https://v1.pinimg.com/videos/iht/expMp4/45/da/55/45da55b6bb1e2758e51fb1c9446d8a8e_720w.mp4";
 
 type FitMode = "cover" | "contain" | "fill";
@@ -77,11 +85,31 @@ interface ExportablePreset {
     filters: Partial<FilterSnapshot>;
 }
 
+interface StoredWeOverride {
+    itemId: string;
+    title: string;
+    weType: string;
+    mediaKind: "video" | "image";
+    mediaPath: string;
+    fileSize: number;
+}
+
+interface WeStatusInfo {
+    found: boolean;
+    monitor: string;
+    activeTitle: string;
+    activeType: string;
+    error?: string;
+}
+
 interface StatusSnapshot {
     status: PlaybackStatus;
     detail: string;
     localMeta: { name: string; size: number; } | null;
+    weOverride: StoredWeOverride | null;
+    weStatus: WeStatusInfo;
     activeSource: string;
+    activeMediaKind: "video" | "image";
     errorMessage: string | null;
     resolution: string | null;
     activePresetId: string | null;
@@ -161,9 +189,15 @@ let currentStatus: PlaybackStatus = "loading";
 let currentDetail = "Initializing";
 let currentError: string | null = null;
 let currentActiveSource = "";
+let currentActiveKind: "video" | "image" = "video";
 let currentResolution: string | null = null;
 let activePresetId: string | null = null;
 let libraryPresets: LibraryPreset[] = [];
+let activeWeOverride: StoredWeOverride | null = null;
+let activeWeStreamUrl = "";
+let weLastMtime = 0;
+let weStatusInfo: WeStatusInfo = { found: false, monitor: "", activeTitle: "", activeType: "" };
+let weWatchTimer: number | null = null;
 let reducedMotionQuery: MediaQueryList | null = null;
 let ambientTimer: number | null = null;
 
@@ -178,7 +212,10 @@ function getSnapshot(): StatusSnapshot {
         status: currentStatus,
         detail: currentDetail,
         localMeta,
+        weOverride: activeWeOverride,
+        weStatus: weStatusInfo,
         activeSource: currentActiveSource,
+        activeMediaKind: currentActiveKind,
         errorMessage: currentError,
         resolution: currentResolution,
         activePresetId,
@@ -229,11 +266,18 @@ function applyFilterValues(partial: Partial<FilterSnapshot>) {
     if (partial.objectPosition !== undefined) settings.store.objectPosition = partial.objectPosition;
 }
 
-function resolveTargetSource(): string {
-    if (localBlobUrl) return localBlobUrl;
+function resolveTargetMedia(): { url: string; kind: "video" | "image"; } {
+    if (activeWeOverride && activeWeStreamUrl) {
+        return { url: activeWeStreamUrl, kind: activeWeOverride.mediaKind };
+    }
+    if (localBlobUrl) return { url: localBlobUrl, kind: "video" };
     const lightUrl = settings.store.lightVideoUrl?.trim();
-    if (isLightTheme() && lightUrl) return lightUrl;
-    return settings.store.videoUrl?.trim() || "";
+    if (isLightTheme() && lightUrl) return { url: lightUrl, kind: "video" };
+    return { url: settings.store.videoUrl?.trim() || "", kind: "video" };
+}
+
+function resolveTargetSource(): string {
+    return resolveTargetMedia().url;
 }
 
 function buildFilterCss(): string {
@@ -300,14 +344,23 @@ function syncRootAttributes(paused: boolean) {
 
 function paintAmbientFrame() {
     const backdrop = document.getElementById(BACKDROP_ID) as HTMLCanvasElement | null;
-    const video = document.getElementById(VIDEO_ID) as HTMLVideoElement | null;
-    if (!backdrop || !video || video.readyState < 2 || currentError || settings.store.fitMode !== "contain") {
+    if (!backdrop || currentError || settings.store.fitMode !== "contain") {
         return;
     }
     const ctx = backdrop.getContext("2d");
     if (!ctx) return;
     try {
-        ctx.drawImage(video, 0, 0, backdrop.width, backdrop.height);
+        if (currentActiveKind === "image") {
+            const img = document.getElementById(IMAGE_ID) as HTMLImageElement | null;
+            if (img && img.complete && img.naturalWidth > 0) {
+                ctx.drawImage(img, 0, 0, backdrop.width, backdrop.height);
+            }
+            return;
+        }
+        const video = document.getElementById(VIDEO_ID) as HTMLVideoElement | null;
+        if (video && video.readyState >= 2) {
+            ctx.drawImage(video, 0, 0, backdrop.width, backdrop.height);
+        }
     } catch {
         // Fallback solid backdrop color remains visible if drawing fails
     }
@@ -335,7 +388,7 @@ function syncAmbientLoop(paused: boolean) {
     if (useAmbient) {
         paintAmbientFrame();
         if (!paused) {
-            ambientTimer = window.setInterval(paintAmbientFrame, 160);
+            ambientTimer = window.setInterval(paintAmbientFrame, currentActiveKind === "image" ? 350 : 160);
         }
     }
 }
@@ -352,56 +405,62 @@ function buildBackdropFilterCss(): string {
     return parts.join(" ");
 }
 
-function syncContainLayout(video: HTMLVideoElement) {
+function syncContainLayout(mediaEl: HTMLElement, intrinsicWidth: number, intrinsicHeight: number) {
     const mode = settings.store.fitMode as FitMode;
     const vw = window.innerWidth || 1;
     const vh = window.innerHeight || 1;
 
-    if (mode === "contain" && video.videoWidth > 0 && video.videoHeight > 0) {
-        const videoRatio = video.videoWidth / video.videoHeight;
+    if (mode === "contain" && intrinsicWidth > 0 && intrinsicHeight > 0) {
+        const videoRatio = intrinsicWidth / intrinsicHeight;
         const winRatio = vw / vh;
 
         if (videoRatio < winRatio - 0.015) {
             const targetWidth = Math.min(vw, Math.ceil(vh * videoRatio));
-            video.style.width = `${targetWidth}px`;
-            video.style.height = "100vh";
-            video.style.margin = "auto";
-            video.style.objectFit = "fill";
+            mediaEl.style.width = `${targetWidth}px`;
+            mediaEl.style.height = "100vh";
+            mediaEl.style.margin = "auto";
+            mediaEl.style.objectFit = "fill";
             const mask = "linear-gradient(to right, transparent 0%, #000 11%, #000 89%, transparent 100%)";
-            video.style.maskImage = mask;
-            video.style.webkitMaskImage = mask;
+            mediaEl.style.maskImage = mask;
+            mediaEl.style.webkitMaskImage = mask;
             return;
         }
 
         if (videoRatio > winRatio + 0.015) {
             const targetHeight = Math.min(vh, Math.ceil(vw / videoRatio));
-            video.style.width = "100vw";
-            video.style.height = `${targetHeight}px`;
-            video.style.margin = "auto";
-            video.style.objectFit = "fill";
+            mediaEl.style.width = "100vw";
+            mediaEl.style.height = `${targetHeight}px`;
+            mediaEl.style.margin = "auto";
+            mediaEl.style.objectFit = "fill";
             const mask = "linear-gradient(to bottom, transparent 0%, #000 11%, #000 89%, transparent 100%)";
-            video.style.maskImage = mask;
-            video.style.webkitMaskImage = mask;
+            mediaEl.style.maskImage = mask;
+            mediaEl.style.webkitMaskImage = mask;
             return;
         }
     }
 
-    video.style.width = "100vw";
-    video.style.height = "100vh";
-    video.style.margin = "0";
-    video.style.objectFit = mode;
-    video.style.maskImage = "";
-    video.style.webkitMaskImage = "";
+    mediaEl.style.width = "100vw";
+    mediaEl.style.height = "100vh";
+    mediaEl.style.margin = "0";
+    mediaEl.style.objectFit = mode;
+    mediaEl.style.maskImage = "";
+    mediaEl.style.webkitMaskImage = "";
 }
 
 function handleWindowResize() {
+    if (currentActiveKind === "image") {
+        const img = document.getElementById(IMAGE_ID) as HTMLImageElement | null;
+        if (img) syncContainLayout(img, img.naturalWidth, img.naturalHeight);
+        return;
+    }
     const video = document.getElementById(VIDEO_ID) as HTMLVideoElement | null;
-    if (video) syncContainLayout(video);
+    if (video) syncContainLayout(video, video.videoWidth, video.videoHeight);
 }
 
 function updatePlaybackState() {
     const video = document.getElementById(VIDEO_ID) as HTMLVideoElement | null;
-    if (!video) return;
+    const img = document.getElementById(IMAGE_ID) as HTMLImageElement | null;
+    if (!video || !img) return;
 
     video.playbackRate = settings.store.playbackRate;
 
@@ -415,6 +474,21 @@ function updatePlaybackState() {
     }
 
     const { paused, reason } = shouldPause();
+
+    if (currentActiveKind === "image") {
+        if (!video.paused) video.pause();
+        currentStatus = img.complete && img.naturalWidth > 0 ? (paused ? "paused" : "playing") : "loading";
+        currentDetail = paused
+            ? reason
+            : activeWeOverride
+                ? "WE Preview"
+                : "Playing";
+        syncRootAttributes(paused);
+        syncAmbientLoop(paused);
+        notifyUi();
+        return;
+    }
+
     if (paused) {
         if (!video.paused) video.pause();
         currentStatus = "paused";
@@ -431,7 +505,7 @@ function updatePlaybackState() {
     notifyUi();
 }
 
-function ensureDomElements(): { backdrop: HTMLCanvasElement; video: HTMLVideoElement; scrim: HTMLDivElement; } {
+function ensureDomElements(): { backdrop: HTMLCanvasElement; video: HTMLVideoElement; img: HTMLImageElement; scrim: HTMLDivElement; } {
     if (!document.getElementById(STYLE_ID)) {
         const style = document.createElement("style");
         style.id = STYLE_ID;
@@ -454,11 +528,48 @@ function ensureDomElements(): { backdrop: HTMLCanvasElement; video: HTMLVideoEle
             zIndex: "0",
             pointerEvents: "none",
             opacity: "0",
-            filter: "blur(44px) saturate(1.35) brightness(0.62)",
+            filter: "blur(44px) saturate(1.35) brightness(0.75)",
             transform: "scale(1.16)",
             transition: "opacity 450ms ease"
         });
         document.body.appendChild(backdrop);
+    }
+
+    let img = document.getElementById(IMAGE_ID) as HTMLImageElement | null;
+    if (!img) {
+        img = document.createElement("img");
+        img.id = IMAGE_ID;
+        img.setAttribute("aria-hidden", "true");
+        img.alt = "";
+        Object.assign(img.style, {
+            position: "fixed",
+            inset: "0",
+            width: "100vw",
+            height: "100vh",
+            zIndex: "0",
+            pointerEvents: "none",
+            opacity: "0"
+        });
+
+        img.addEventListener("load", () => {
+            if (currentActiveKind !== "image") return;
+            currentError = null;
+            if (img!.naturalWidth && img!.naturalHeight) {
+                currentResolution = `${img!.naturalWidth}x${img!.naturalHeight}`;
+            }
+            syncContainLayout(img!, img!.naturalWidth, img!.naturalHeight);
+            img!.style.opacity = String(settings.store.videoOpacity);
+            updatePlaybackState();
+        });
+        img.addEventListener("error", () => {
+            if (currentActiveKind !== "image" || !currentActiveSource) return;
+            img!.style.opacity = "0";
+            currentResolution = null;
+            currentError = "Wallpaper Engine preview image failed to load.";
+            updatePlaybackState();
+        });
+
+        document.body.appendChild(img);
     }
 
     let video = document.getElementById(VIDEO_ID) as HTMLVideoElement | null;
@@ -482,31 +593,36 @@ function ensureDomElements(): { backdrop: HTMLCanvasElement; video: HTMLVideoEle
         });
 
         video.addEventListener("loadedmetadata", () => {
+            if (currentActiveKind !== "video") return;
             if (video!.videoWidth && video!.videoHeight) {
                 currentResolution = `${video!.videoWidth}x${video!.videoHeight}`;
-                syncContainLayout(video!);
+                syncContainLayout(video!, video!.videoWidth, video!.videoHeight);
                 notifyUi();
             }
         });
         video.addEventListener("loadeddata", () => {
+            if (currentActiveKind !== "video") return;
             currentError = null;
-            syncContainLayout(video!);
+            syncContainLayout(video!, video!.videoWidth, video!.videoHeight);
             video!.style.opacity = String(settings.store.videoOpacity);
             updatePlaybackState();
         });
         video.addEventListener("canplay", () => {
+            if (currentActiveKind !== "video") return;
             currentError = null;
             video!.style.opacity = String(settings.store.videoOpacity);
             updatePlaybackState();
         });
         video.addEventListener("playing", () => {
+            if (currentActiveKind !== "video") return;
             currentError = null;
             currentStatus = "playing";
-            currentDetail = "Playing";
+            currentDetail = activeWeOverride ? "WE Synced" : "Playing";
             syncRootAttributes(false);
             notifyUi();
         });
         video.addEventListener("error", () => {
+            if (currentActiveKind !== "video") return;
             const src = currentActiveSource;
             if (!src) return;
             video!.style.opacity = "0";
@@ -538,44 +654,78 @@ function ensureDomElements(): { backdrop: HTMLCanvasElement; video: HTMLVideoEle
         document.body.appendChild(scrim);
     }
 
-    return { backdrop, video, scrim };
+    return { backdrop, video, img, scrim };
 }
 
 function apply() {
     if (!isPluginRunning || !document.body) return;
 
-    const { backdrop, video, scrim } = ensureDomElements();
-    const targetSrc = resolveTargetSource();
+    const { backdrop, video, img, scrim } = ensureDomElements();
+    const target = resolveTargetMedia();
+    const filterCss = buildFilterCss();
+    const transformCss = buildTransformCss();
+    const transitionCss = settings.store.fadeTransition
+        ? "opacity 450ms ease, filter 180ms ease, transform 180ms ease"
+        : "none";
 
     backdrop.style.filter = buildBackdropFilterCss();
     backdrop.style.transform = settings.store.mirror ? "scaleX(-1) scale(1.16)" : "scale(1.16)";
-    syncContainLayout(video);
+
     video.style.objectPosition = settings.store.objectPosition;
-    video.style.filter = buildFilterCss();
-    video.style.transform = buildTransformCss();
-    video.style.transition = settings.store.fadeTransition
-        ? "opacity 450ms ease, filter 180ms ease, transform 180ms ease"
-        : "none";
+    video.style.filter = filterCss;
+    video.style.transform = transformCss;
+    video.style.transition = transitionCss;
     video.playbackRate = settings.store.playbackRate;
 
-    if (video.readyState >= 2 && !currentError) {
-        video.style.opacity = String(settings.store.videoOpacity);
-    }
+    img.style.objectPosition = settings.store.objectPosition;
+    img.style.filter = filterCss;
+    img.style.transform = transformCss;
+    img.style.transition = transitionCss;
 
     scrim.style.background = buildScrimStyle();
 
-    if (targetSrc !== currentActiveSource) {
-        currentActiveSource = targetSrc;
+    if (target.kind === "image") {
+        currentActiveKind = "image";
+        syncContainLayout(img, img.naturalWidth, img.naturalHeight);
+        video.style.opacity = "0";
+        if (video.src) {
+            video.pause();
+            video.removeAttribute("src");
+            video.load();
+        }
+        if (target.url !== currentActiveSource) {
+            currentActiveSource = target.url;
+            currentError = null;
+            currentResolution = null;
+            img.style.opacity = settings.store.fadeTransition ? "0" : String(settings.store.videoOpacity);
+            currentStatus = "loading";
+            currentDetail = "Loading...";
+            img.src = target.url;
+        } else if (img.complete && img.naturalWidth > 0 && !currentError) {
+            img.style.opacity = String(settings.store.videoOpacity);
+        }
+        updatePlaybackState();
+        return;
+    }
+
+    currentActiveKind = "video";
+    syncContainLayout(video, video.videoWidth, video.videoHeight);
+    img.style.opacity = "0";
+    if (img.src) img.removeAttribute("src");
+
+    if (target.url !== currentActiveSource) {
+        currentActiveSource = target.url;
         currentError = null;
         currentResolution = null;
 
-        if (!targetSrc) {
+        if (!target.url) {
             video.removeAttribute("src");
             video.load();
             video.style.opacity = "0";
             currentStatus = "paused";
             currentDetail = "No video source";
             syncRootAttributes(true);
+            syncAmbientLoop(true);
             notifyUi();
             return;
         }
@@ -583,19 +733,156 @@ function apply() {
         video.style.opacity = settings.store.fadeTransition ? "0" : String(settings.store.videoOpacity);
         currentStatus = "loading";
         currentDetail = "Loading...";
-        video.src = targetSrc;
+        video.src = target.url;
         video.load();
+    } else if (video.readyState >= 2 && !currentError) {
+        video.style.opacity = String(settings.store.videoOpacity);
     }
 
     updatePlaybackState();
 }
 
+async function clearWeOverride(silent = true) {
+    activeWeOverride = null;
+    activeWeStreamUrl = "";
+    await DataStore.del(WE_SYNC_KEY);
+    if (!silent) {
+        apply();
+        showToast({ text: "Cleared Wallpaper Engine sync override", variant: "default" });
+    }
+    notifyUi();
+}
+
+async function applyWallpaperEngineItem(item: WallpaperEngineItem, silent = false) {
+    if (item.mediaKind === "unsupported" || !item.streamUrl || !item.mediaPath) {
+        if (!silent) {
+            showToast({ text: `Wallpaper "${item.title}" has no supported video or preview asset`, variant: "critical" });
+        }
+        return false;
+    }
+
+    const override: StoredWeOverride = {
+        itemId: item.id,
+        title: item.title,
+        weType: item.weType,
+        mediaKind: item.mediaKind,
+        mediaPath: item.mediaPath,
+        fileSize: item.fileSize
+    };
+
+    await DataStore.set(WE_SYNC_KEY, override);
+    activeWeOverride = override;
+    activeWeStreamUrl = item.streamUrl;
+    activePresetId = null;
+    apply();
+
+    if (!silent) {
+        const modeLabel = item.mediaKind === "video" ? "HD Video" : `${item.weType.toUpperCase()} Preview`;
+        showToast({ text: `Synced WE: ${item.title} (${modeLabel})`, variant: "success" });
+    }
+    return true;
+}
+
+async function syncFromWallpaperEngine(opts?: { silent?: boolean; forceRefresh?: boolean; }) {
+    const silent = opts?.silent ?? false;
+    if (!Native?.getActiveWallpaperEngine) {
+        if (!silent) {
+            showToast({ text: "Native bridge unavailable (requires Equicord Desktop rebuild)", variant: "critical" });
+        }
+        return false;
+    }
+
+    try {
+        const res = await Native.getActiveWallpaperEngine(
+            settings.store.weCustomPath,
+            settings.store.weMonitor,
+            opts?.forceRefresh ? 0 : weLastMtime
+        );
+
+        if (!res.ok) {
+            weStatusInfo = { found: false, monitor: "", activeTitle: "", activeType: "", error: res.error };
+            notifyUi();
+            if (!silent && res.error) showToast({ text: res.error, variant: "critical" });
+            return false;
+        }
+
+        if (!res.found) {
+            weStatusInfo = {
+                found: false,
+                monitor: "",
+                activeTitle: "",
+                activeType: "",
+                error: res.error || "Wallpaper Engine not detected"
+            };
+            notifyUi();
+            if (!silent) showToast({ text: weStatusInfo.error!, variant: "critical" });
+            return false;
+        }
+
+        if (typeof res.mtimeMs === "number") weLastMtime = res.mtimeMs;
+        if (res.unchanged) return true;
+
+        const item = res.item;
+        weStatusInfo = {
+            found: true,
+            monitor: res.selectedMonitor || res.monitors?.[0] || "Monitor0",
+            activeTitle: item?.title || "No active wallpaper",
+            activeType: item?.weType || "unknown"
+        };
+
+        if (!item) {
+            notifyUi();
+            if (!silent) showToast({ text: "No active wallpaper found in Wallpaper Engine config", variant: "critical" });
+            return false;
+        }
+
+        if (item.mediaKind === "image" && !settings.store.weAllowScenePreview) {
+            notifyUi();
+            if (!silent) {
+                showToast({
+                    text: `"${item.title}" is a ${item.weType} wallpaper. Enable Scene/Web preview or pick a WE Video wallpaper.`,
+                    variant: "default"
+                });
+            }
+            return false;
+        }
+
+        if (activeWeOverride?.mediaPath === item.mediaPath && activeWeStreamUrl) {
+            notifyUi();
+            if (!silent) showToast({ text: `Already synced: ${item.title}`, variant: "default" });
+            return true;
+        }
+
+        return await applyWallpaperEngineItem(item, silent);
+    } catch (err) {
+        weStatusInfo = { found: false, monitor: "", activeTitle: "", activeType: "", error: String(err) };
+        notifyUi();
+        if (!silent) showToast({ text: `Wallpaper Engine sync error: ${String(err)}`, variant: "critical" });
+        return false;
+    }
+}
+
+function syncWeAutoWatcher() {
+    if (weWatchTimer !== null) {
+        window.clearInterval(weWatchTimer);
+        weWatchTimer = null;
+    }
+
+    if (isPluginRunning && settings.store.weAutoSync && Native?.getActiveWallpaperEngine) {
+        weWatchTimer = window.setInterval(() => {
+            if (!isPluginRunning || !settings.store.weAutoSync) return;
+            void syncFromWallpaperEngine({ silent: true });
+        }, 2500);
+    }
+}
+
 async function loadStoredData() {
     const gen = ++loadGeneration;
     try {
-        const [stored, lib] = await Promise.all([
+        const [stored, lib, weStored] = await Promise.all([
             DataStore.get<StoredLocalVideo>(LOCAL_VIDEO_KEY),
-            DataStore.get<LibraryPreset[]>(LIBRARY_KEY)
+            DataStore.get<LibraryPreset[]>(LIBRARY_KEY),
+            DataStore.get<StoredWeOverride>(WE_SYNC_KEY)
         ]);
         if (!isPluginRunning || gen !== loadGeneration) return;
 
@@ -612,11 +899,43 @@ async function loadStoredData() {
         }
 
         libraryPresets = Array.isArray(lib) ? lib : [];
+
+        if (weStored?.mediaPath && Native?.resolveWallpaperEngineMediaUrl) {
+            const resolved = await Native.resolveWallpaperEngineMediaUrl(weStored.mediaPath, settings.store.weCustomPath);
+            if (!isPluginRunning || gen !== loadGeneration) return;
+            if (resolved.ok && resolved.streamUrl) {
+                activeWeOverride = weStored;
+                activeWeStreamUrl = resolved.streamUrl;
+            }
+        }
     } catch {
         localMeta = null;
         libraryPresets = [];
     }
+
     apply();
+
+    if (Native?.getActiveWallpaperEngine && isPluginRunning) {
+        if (settings.store.weAutoSync) {
+            void syncFromWallpaperEngine({ silent: true, forceRefresh: true });
+        } else {
+            void Native.getActiveWallpaperEngine(settings.store.weCustomPath, settings.store.weMonitor, 0).then(res => {
+                if (!isPluginRunning) return;
+                if (res.ok && res.found) {
+                    weLastMtime = res.mtimeMs || 0;
+                    weStatusInfo = {
+                        found: true,
+                        monitor: res.selectedMonitor || res.monitors?.[0] || "Monitor0",
+                        activeTitle: res.item?.title || "No active wallpaper",
+                        activeType: res.item?.weType || "unknown"
+                    };
+                } else {
+                    weStatusInfo = { found: false, monitor: "", activeTitle: "", activeType: "", error: res.error };
+                }
+                notifyUi();
+            }).catch(() => {});
+        }
+    }
 }
 
 async function saveLocalVideo(file: File) {
@@ -630,6 +949,7 @@ async function saveLocalVideo(file: File) {
     await DataStore.set(LOCAL_VIDEO_KEY, record);
     if (!isPluginRunning || gen !== loadGeneration) return;
 
+    await clearWeOverride(true);
     if (localBlobUrl) URL.revokeObjectURL(localBlobUrl);
     localBlobUrl = URL.createObjectURL(file);
     localMeta = { name: file.name, size: file.size };
@@ -641,6 +961,7 @@ async function saveLocalVideo(file: File) {
 async function clearLocalVideo() {
     loadGeneration++;
     await DataStore.del(LOCAL_VIDEO_KEY);
+    await clearWeOverride(true);
     if (localBlobUrl) {
         URL.revokeObjectURL(localBlobUrl);
         localBlobUrl = null;
@@ -703,6 +1024,7 @@ async function saveCurrentToLibrary(customName: string) {
 
 async function activateLibraryPreset(preset: LibraryPreset) {
     loadGeneration++;
+    await clearWeOverride(true);
     applyFilterValues(preset.filters);
 
     if (preset.kind === "local" && preset.blob instanceof Blob) {
@@ -839,10 +1161,19 @@ function cleanup() {
     localMeta = null;
     libraryPresets = [];
     activePresetId = null;
+    activeWeOverride = null;
+    activeWeStreamUrl = "";
+    weLastMtime = 0;
     currentActiveSource = "";
+    currentActiveKind = "video";
     currentResolution = null;
     currentError = null;
     syncRootAttributes(true);
+
+    if (weWatchTimer !== null) {
+        window.clearInterval(weWatchTimer);
+        weWatchTimer = null;
+    }
 
     if (ambientTimer !== null) {
         window.clearInterval(ambientTimer);
@@ -850,6 +1181,7 @@ function cleanup() {
     }
 
     document.getElementById(VIDEO_ID)?.remove();
+    document.getElementById(IMAGE_ID)?.remove();
     document.getElementById(BACKDROP_ID)?.remove();
     document.getElementById(SCRIM_ID)?.remove();
     document.getElementById(STYLE_ID)?.remove();
@@ -861,6 +1193,11 @@ function VideoWallpaperControlDeck() {
     const previewVideoRef = React.useRef<HTMLVideoElement>(null);
     const [presetName, setPresetName] = React.useState("");
     const [isDragging, setIsDragging] = React.useState(false);
+    const [showWeBrowser, setShowWeBrowser] = React.useState(false);
+    const [weLoading, setWeLoading] = React.useState(false);
+    const [weItems, setWeItems] = React.useState<WallpaperEngineItem[]>([]);
+    const [weFilter, setWeFilter] = React.useState<"all" | "video">("all");
+    const [weSearch, setWeSearch] = React.useState("");
     const [, forceRender] = React.useReducer(x => x + 1, 0);
 
     const s = settings.use([
@@ -879,7 +1216,11 @@ function VideoWallpaperControlDeck() {
         "mirror",
         "fitMode",
         "objectPosition",
-        "paused"
+        "paused",
+        "weAutoSync",
+        "weAllowScenePreview",
+        "weMonitor",
+        "weCustomPath"
     ]);
 
     React.useEffect(() => {
@@ -890,15 +1231,38 @@ function VideoWallpaperControlDeck() {
     }, []);
 
     const snap = getSnapshot();
-    const previewSrc = snap.activeSource || resolveTargetSource();
+    const previewTarget = resolveTargetMedia();
+    const previewSrc = snap.activeSource || previewTarget.url;
+    const previewKind = snap.activeSource ? snap.activeMediaKind : previewTarget.kind;
 
     React.useEffect(() => {
         const el = previewVideoRef.current;
-        if (!el) return;
+        if (!el || previewKind !== "video") return;
         el.playbackRate = s.playbackRate;
         if (s.paused) el.pause();
         else void el.play().catch(() => {});
-    }, [previewSrc, s.playbackRate, s.paused]);
+    }, [previewSrc, previewKind, s.playbackRate, s.paused]);
+
+    const loadWeLibrary = async () => {
+        if (!Native?.listWallpaperEngineLibrary) {
+            showToast({ text: "Native bridge unavailable (rebuild Equicord Desktop)", variant: "critical" });
+            return;
+        }
+        setWeLoading(true);
+        try {
+            const res = await Native.listWallpaperEngineLibrary(s.weCustomPath, s.weMonitor);
+            if (res.ok && res.found) {
+                setWeItems(res.items);
+                setShowWeBrowser(true);
+            } else {
+                showToast({ text: res.error || "Wallpaper Engine library not found", variant: "critical" });
+            }
+        } catch (err) {
+            showToast({ text: `Failed to read WE library: ${String(err)}`, variant: "critical" });
+        } finally {
+            setWeLoading(false);
+        }
+    };
 
     const handleVideoFile = async (file?: File | null) => {
         if (!file) return;
@@ -937,15 +1301,28 @@ function VideoWallpaperControlDeck() {
         await handleVideoFile(file);
     };
 
-    const sourceLabel = snap.localMeta
-        ? `Local: ${snap.localMeta.name} (${formatBytes(snap.localMeta.size)})`
-        : previewSrc
-            ? `URL: ${previewSrc}`
-            : "No video source set";
+    const sourceLabel = snap.weOverride
+        ? `WE (${snap.weOverride.weType}): ${snap.weOverride.title}`
+        : snap.localMeta
+            ? `Local: ${snap.localMeta.name} (${formatBytes(snap.localMeta.size)})`
+            : previewSrc
+                ? `URL: ${previewSrc}`
+                : "No video source set";
 
     const telemetryLabel = snap.resolution
         ? `${snap.resolution} | ${s.playbackRate}x`
         : `${s.playbackRate}x`;
+
+    const filteredWeItems = weItems.filter(item => {
+        if (weFilter === "video" && item.mediaKind !== "video") return false;
+        if (weSearch.trim()) {
+            const q = weSearch.trim().toLowerCase();
+            if (!item.title.toLowerCase().includes(q) && !item.id.includes(q)) return false;
+        }
+        return true;
+    });
+
+    const weVideoCount = weItems.filter(i => i.mediaKind === "video").length;
 
     return (
         <div className="vc-vw-panel">
@@ -953,7 +1330,7 @@ function VideoWallpaperControlDeck() {
                 <div>
                     <Heading tag="h5">VideoWallpaper Control Deck</Heading>
                     <Paragraph>
-                        Drag &amp; drop or choose a local video file, save presets for instant switching, and tune optical filters for Liquid Glass+.
+                        Drag &amp; drop or choose a local video file, sync directly from Wallpaper Engine, and tune optical filters for Liquid Glass+.
                     </Paragraph>
                 </div>
                 <span className="vc-vw-badge" data-state={snap.status}>
@@ -972,7 +1349,7 @@ function VideoWallpaperControlDeck() {
                 onDragLeave={() => setIsDragging(false)}
                 onDrop={e => void onDrop(e)}
             >
-                {previewSrc && (
+                {previewSrc && previewKind === "video" && (
                     <video
                         ref={previewVideoRef}
                         className="vc-vw-preview-video"
@@ -981,6 +1358,20 @@ function VideoWallpaperControlDeck() {
                         loop
                         autoPlay
                         playsInline
+                        style={{
+                            objectFit: s.fitMode as FitMode,
+                            objectPosition: s.objectPosition as FocalPosition,
+                            opacity: s.videoOpacity,
+                            filter: buildFilterCss(),
+                            transform: buildTransformCss()
+                        }}
+                    />
+                )}
+                {previewSrc && previewKind === "image" && (
+                    <img
+                        className="vc-vw-preview-video"
+                        src={previewSrc}
+                        alt=""
                         style={{
                             objectFit: s.fitMode as FitMode,
                             objectPosition: s.objectPosition as FocalPosition,
@@ -1038,6 +1429,119 @@ function VideoWallpaperControlDeck() {
                 <Button variant="secondary" size="small" onClick={resetVisualFilters}>
                     Reset Filters
                 </Button>
+            </div>
+
+            <div className="vc-vw-we-box">
+                <div className="vc-vw-we-head">
+                    <div className="vc-vw-we-status">
+                        <span className="vc-vw-we-title">
+                            Wallpaper Engine Sync
+                            {snap.weStatus.found ? ` (${snap.weStatus.monitor})` : ""}
+                        </span>
+                        <span className="vc-vw-we-sub">
+                            {snap.weStatus.found
+                                ? `Active in WE: ${snap.weStatus.activeTitle} [${snap.weStatus.activeType.toUpperCase()}]`
+                                : Native?.getActiveWallpaperEngine
+                                    ? snap.weStatus.error || "Click Sync Active or Browse Library to detect Wallpaper Engine"
+                                    : "Native helper requires Equicord Desktop"}
+                        </span>
+                    </div>
+                    <div className="vc-vw-we-controls">
+                        <Button
+                            variant="primary"
+                            size="xs"
+                            onClick={() => void syncFromWallpaperEngine({ silent: false, forceRefresh: true })}
+                        >
+                            Sync Active
+                        </Button>
+                        <Button
+                            variant={s.weAutoSync ? "positive" : "secondary"}
+                            size="xs"
+                            onClick={() => {
+                                const next = !s.weAutoSync;
+                                settings.store.weAutoSync = next;
+                                syncWeAutoWatcher();
+                                if (next) void syncFromWallpaperEngine({ silent: false, forceRefresh: true });
+                                else showToast({ text: "Wallpaper Engine Auto-Sync turned off", variant: "default" });
+                            }}
+                        >
+                            {s.weAutoSync ? "Auto-Sync: ON" : "Auto-Sync: OFF"}
+                        </Button>
+                        <Button
+                            variant="secondary"
+                            size="xs"
+                            onClick={() => {
+                                if (showWeBrowser) setShowWeBrowser(false);
+                                else void loadWeLibrary();
+                            }}
+                        >
+                            {weLoading ? "Scanning..." : showWeBrowser ? "Hide WE Library" : "Browse WE Library"}
+                        </Button>
+                        {snap.weOverride && (
+                            <Button variant="dangerSecondary" size="xs" onClick={() => void clearWeOverride(false)}>
+                                Exit WE Sync
+                            </Button>
+                        )}
+                    </div>
+                </div>
+
+                {showWeBrowser && (
+                    <>
+                        <div className="vc-vw-we-toolbar">
+                            <input
+                                className="vc-vw-name-input"
+                                type="text"
+                                placeholder="Search Wallpaper Engine workshop/projects..."
+                                value={weSearch}
+                                onChange={e => setWeSearch(e.target.value)}
+                            />
+                            <Button
+                                variant={weFilter === "all" ? "primary" : "secondary"}
+                                size="xs"
+                                onClick={() => setWeFilter("all")}
+                            >
+                                All ({weItems.length})
+                            </Button>
+                            <Button
+                                variant={weFilter === "video" ? "primary" : "secondary"}
+                                size="xs"
+                                onClick={() => setWeFilter("video")}
+                            >
+                                Videos HD ({weVideoCount})
+                            </Button>
+                            <Button variant="secondary" size="xs" onClick={() => void loadWeLibrary()}>
+                                Refresh
+                            </Button>
+                        </div>
+                        <div className="vc-vw-we-grid">
+                            {filteredWeItems.map(item => (
+                                <button
+                                    key={item.folderPath}
+                                    type="button"
+                                    className="vc-vw-we-card"
+                                    data-selected={snap.weOverride?.mediaPath === item.mediaPath}
+                                    onClick={() => void applyWallpaperEngineItem(item, false)}
+                                >
+                                    <div className="vc-vw-we-thumb-wrap">
+                                        {item.previewUrl && (
+                                            <img className="vc-vw-we-thumb" src={item.previewUrl} alt="" loading="lazy" />
+                                        )}
+                                        <span className="vc-vw-we-kind" data-kind={item.mediaKind}>
+                                            {item.mediaKind === "video" ? "VIDEO" : `${item.weType.toUpperCase()} PREVIEW`}
+                                        </span>
+                                    </div>
+                                    <div className="vc-vw-we-card-meta">
+                                        <span className="vc-vw-lib-name" title={item.title}>{item.title}</span>
+                                        <span className="vc-vw-lib-sub">
+                                            {item.isActive ? "Active on monitor - " : ""}
+                                            {formatBytes(item.fileSize)}
+                                        </span>
+                                    </div>
+                                </button>
+                            ))}
+                        </div>
+                    </>
+                )}
             </div>
 
             <div className="vc-vw-section-label">Look Presets for Liquid Glass+</div>
@@ -1132,6 +1636,7 @@ const settings = definePluginSettings({
         default: DEFAULT_VIDEO_URL,
         onChange: () => {
             activePresetId = null;
+            void clearWeOverride(true);
             apply();
         }
     },
@@ -1141,6 +1646,7 @@ const settings = definePluginSettings({
         default: "",
         onChange: () => {
             activePresetId = null;
+            void clearWeOverride(true);
             apply();
         }
     },
@@ -1281,18 +1787,44 @@ const settings = definePluginSettings({
         description: "Manually pause the video wallpaper",
         default: false,
         onChange: updatePlaybackState
+    },
+    weAutoSync: {
+        type: OptionType.BOOLEAN,
+        description: "Auto-sync wallpaper whenever your active Wallpaper Engine wallpaper changes",
+        default: false,
+        onChange: () => {
+            syncWeAutoWatcher();
+            if (settings.store.weAutoSync) {
+                void syncFromWallpaperEngine({ silent: false, forceRefresh: true });
+            }
+        }
+    },
+    weAllowScenePreview: {
+        type: OptionType.BOOLEAN,
+        description: "Use animated preview.gif / preview.jpg when Wallpaper Engine is running a Scene or Web wallpaper",
+        default: true
+    },
+    weMonitor: {
+        type: OptionType.STRING,
+        description: "Target Wallpaper Engine monitor ID (leave as 'auto' or set e.g. Monitor0, Monitor1)",
+        default: "auto"
+    },
+    weCustomPath: {
+        type: OptionType.STRING,
+        description: "Optional custom path to Wallpaper Engine folder or config.json (leave blank for Steam auto-detect)",
+        default: ""
     }
 });
 
 export default definePlugin({
     name: "VideoWallpaper",
-    description: "Plays a looping remote or local video behind Discord as a wallpaper with saved library presets, optical controls, and smart auto-pause",
+    description: "Plays a looping remote, local, or Wallpaper Engine video/preview behind Discord with optical controls, library presets, and smart auto-pause",
     authors: [{ name: "talya1412", id: 935942283214344302n }],
     settings,
     settingsAboutComponent: VideoWallpaperControlDeck,
 
     toolboxActions() {
-        const { paused, pauseWhenUnfocused } = settings.use(["paused", "pauseWhenUnfocused"]);
+        const { paused, pauseWhenUnfocused, weAutoSync } = settings.use(["paused", "pauseWhenUnfocused", "weAutoSync"]);
         const snap = getSnapshot();
 
         return (
@@ -1314,6 +1846,22 @@ export default definePlugin({
                         settings.store.pauseWhenUnfocused = !pauseWhenUnfocused;
                         updatePlaybackState();
                     }}
+                />
+                <Menu.MenuCheckboxItem
+                    id="video-wallpaper-we-autosync-toggle"
+                    label="Auto-Sync Wallpaper Engine"
+                    checked={weAutoSync}
+                    action={() => {
+                        const next = !weAutoSync;
+                        settings.store.weAutoSync = next;
+                        syncWeAutoWatcher();
+                        if (next) void syncFromWallpaperEngine({ silent: false, forceRefresh: true });
+                    }}
+                />
+                <Menu.MenuItem
+                    id="video-wallpaper-we-sync-now"
+                    label="Sync from Wallpaper Engine"
+                    action={() => void syncFromWallpaperEngine({ silent: false, forceRefresh: true })}
                 />
                 {snap.library.length > 0 && (
                     <Menu.MenuItem id="video-wallpaper-presets" label="Saved Video Wallpapers">
@@ -1348,6 +1896,7 @@ export default definePlugin({
         const init = () => {
             if (!isPluginRunning) return;
             apply();
+            syncWeAutoWatcher();
             void loadStoredData();
         };
 

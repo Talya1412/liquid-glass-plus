@@ -240,6 +240,137 @@
     color: var(--status-danger, #ff453a);
 }
 
+.vc-vw-we-box {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: var(--dp-r-row, 12px);
+    background: var(--dp-fill-4, var(--background-mod-subtle, rgba(120, 120, 128, 0.12)));
+    border: 1px solid var(--dp-hairline, var(--border-subtle, rgba(255, 255, 255, 0.12)));
+}
+
+.vc-vw-we-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.vc-vw-we-status {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1 1 220px;
+}
+
+.vc-vw-we-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-default);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.vc-vw-we-sub {
+    font-size: 11px;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.vc-vw-we-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.vc-vw-we-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.vc-vw-we-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 8px;
+    max-height: 270px;
+    overflow-y: auto;
+    padding-right: 4px;
+}
+
+.vc-vw-we-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    border-radius: var(--dp-r-row, 12px);
+    overflow: hidden;
+    background: var(--background-mod-subtle, rgba(120, 120, 128, 0.14));
+    border: 1px solid var(--dp-hairline, var(--border-subtle, rgba(255, 255, 255, 0.14)));
+    cursor: pointer;
+    text-align: left;
+    padding: 0;
+    transition: transform var(--dp-snap-t, 140ms) var(--dp-snap, ease), border-color var(--dp-snap-t, 140ms) var(--dp-snap, ease);
+}
+
+.vc-vw-we-card:hover {
+    transform: translateY(-2px);
+    border-color: rgba(255, 255, 255, 0.35);
+}
+
+.vc-vw-we-card[data-selected="true"] {
+    border-color: var(--text-link, #0a84ff);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--text-link, #0a84ff) 60%, transparent);
+}
+
+.vc-vw-we-thumb-wrap {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: rgba(10, 14, 24, 0.8);
+    overflow: hidden;
+}
+
+.vc-vw-we-thumb {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.vc-vw-we-kind {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    padding: 2px 6px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    color: #fff;
+    background: rgba(12, 16, 28, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    backdrop-filter: blur(8px);
+}
+
+.vc-vw-we-kind[data-kind="video"] {
+    background: color-mix(in srgb, var(--background-brand, #0071e3) 82%, rgba(0, 0, 0, 0.4));
+}
+
+.vc-vw-we-card-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 8px;
+}
+
 .vc-vw-hidden-input {
     display: none;
 }

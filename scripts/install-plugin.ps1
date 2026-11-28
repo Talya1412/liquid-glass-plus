@@ -29,6 +29,7 @@ $destPluginDir = Join-Path $EquicordDir 'src\userplugins\VideoWallpaper'
 New-Item -ItemType Directory -Force -Path $destPluginDir | Out-Null
 
 Copy-Item -Force (Join-Path $srcPluginDir 'index.tsx') (Join-Path $destPluginDir 'index.tsx')
+Copy-Item -Force (Join-Path $srcPluginDir 'native.ts') (Join-Path $destPluginDir 'native.ts')
 Copy-Item -Force (Join-Path $srcPluginDir 'styles.css') (Join-Path $destPluginDir 'styles.css')
 
 Write-Host "Installed VideoWallpaper to: $destPluginDir" -ForegroundColor Green
