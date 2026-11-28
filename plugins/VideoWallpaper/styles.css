@@ -383,6 +383,11 @@
     background: color-mix(in srgb, var(--background-brand, #0071e3) 82%, rgba(0, 0, 0, 0.4));
 }
 
+.vc-vw-we-kind[data-kind="web"],
+.vc-vw-we-kind[data-kind="gif"] {
+    background: color-mix(in srgb, var(--status-positive, #30d158) 76%, rgba(0, 0, 0, 0.45));
+}
+
 .vc-vw-we-card-meta {
     display: flex;
     flex-direction: column;

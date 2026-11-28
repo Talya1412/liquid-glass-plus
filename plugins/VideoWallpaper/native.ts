@@ -14,8 +14,8 @@ import { promisify } from "node:util";
 import zlib from "node:zlib";
 import type { IpcMainInvokeEvent } from "electron";
 
-// Allow local loopback streaming for large Wallpaper Engine MP4/WebM/PNG/GIF assets with zero RAM bloat.
-CspPolicies["http://127.0.0.1:*"] = ImageMediaAndCssSrc;
+// Allow local loopback streaming for Wallpaper Engine MP4/WebM/PNG/GIF videos, images, and Web HTML frames.
+CspPolicies["http://127.0.0.1:*"] = [...ImageMediaAndCssSrc, "frame-src"];
 
 const execFileAsync = promisify(execFile);
 
@@ -54,11 +54,14 @@ export interface WallpaperEngineItem {
     id: string;
     title: string;
     weType: string;
-    mediaKind: "video" | "image" | "unsupported";
+    mediaKind: "video" | "image" | "web" | "unsupported";
     mediaPath: string;
     streamUrl: string;
     previewPath: string;
     previewUrl: string;
+    hasAnimatedPreview: boolean;
+    hasEmbeddedMp4: boolean;
+    webUrl?: string;
     sceneFullKind?: "video" | "image";
     sceneFullUrl?: string;
     sceneResolution?: string;
@@ -137,8 +140,32 @@ let serverPort: number | null = null;
 let serverStartPromise: Promise<number> | null = null;
 let cachedDiscovery: { key: string; at: number; paths: DiscoveredPaths | null; } | null = null;
 const allowedRootsRegistry = new Set<string>();
+const webFolderRegistry = new Map<string, string>();
+const animatedGifCache = new Map<string, boolean>();
 const decodedPngCache = new Map<string, Buffer>();
 const sceneAssetCache = new Map<string, { mtimeMs: number; asset: SceneFullAsset | null; }>();
+
+const WEB_MIME_TYPES: Record<string, string> = {
+    ...MIME_TYPES,
+    ".html": "text/html; charset=utf-8",
+    ".htm": "text/html; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".mjs": "application/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".woff": "font/woff",
+    ".woff2": "font/woff2",
+    ".ttf": "font/ttf",
+    ".otf": "font/otf",
+    ".mp3": "audio/mpeg",
+    ".ogg": "audio/ogg",
+    ".wav": "audio/wav",
+    ".wasm": "application/wasm",
+    ".glsl": "text/plain; charset=utf-8",
+    ".frag": "text/plain; charset=utf-8",
+    ".vert": "text/plain; charset=utf-8"
+};
 
 const CRC_TABLE = (() => {
     const t = new Uint32Array(256);
@@ -800,6 +827,46 @@ async function ensureStreamServer(): Promise<number> {
         const server = http.createServer((req, res) => {
             try {
                 const reqUrl = new URL(req.url || "/", "http://127.0.0.1");
+
+                // /web/<token>/<slug>/<relative-asset-path> for local HTML/WebGL Wallpaper Engine projects
+                const webPrefix = `/web/${SERVER_TOKEN}/`;
+                if (reqUrl.pathname.startsWith(webPrefix)) {
+                    const rest = reqUrl.pathname.slice(webPrefix.length);
+                    const slashIdx = rest.indexOf("/");
+                    if (slashIdx === -1) {
+                        res.writeHead(404);
+                        res.end("Not found");
+                        return;
+                    }
+                    const slug = decodeURIComponent(rest.slice(0, slashIdx));
+                    const relRaw = decodeURIComponent(rest.slice(slashIdx + 1)) || "index.html";
+                    const baseDir = webFolderRegistry.get(slug);
+                    if (!baseDir) {
+                        res.writeHead(404);
+                        res.end("Unknown web wallpaper");
+                        return;
+                    }
+                    const baseResolved = path.resolve(baseDir);
+                    const fileResolved = path.resolve(baseResolved, relRaw.replace(/^\/+/, ""));
+                    const basePrefix = baseResolved.endsWith(path.sep) ? baseResolved : baseResolved + path.sep;
+                    if (!fileResolved.toLowerCase().startsWith(basePrefix.toLowerCase()) || !fs.existsSync(fileResolved)) {
+                        res.writeHead(404);
+                        res.end("Asset not found");
+                        return;
+                    }
+                    const fStat = fs.statSync(fileResolved);
+                    if (!fStat.isFile()) {
+                        res.writeHead(404);
+                        res.end("Not a file");
+                        return;
+                    }
+                    const ext = path.extname(fileResolved).toLowerCase();
+                    const contentType = WEB_MIME_TYPES[ext] || "application/octet-stream";
+                    const etag = `W/"web-${fStat.size.toString(16)}-${Math.floor(fStat.mtimeMs).toString(16)}"`;
+                    serveByteRangeFromFile(req, res, fileResolved, 0, fStat.size - 1, contentType, etag, "private, max-age=120");
+                    return;
+                }
+
                 if (reqUrl.searchParams.get("token") !== SERVER_TOKEN) {
                     res.writeHead(403);
                     res.end("Forbidden");
@@ -922,6 +989,41 @@ function buildPkgStreamUrl(port: number, pkgPath: string, asset: SceneFullAsset)
         return `http://127.0.0.1:${port}/pkg-media?token=${SERVER_TOKEN}&pkg=${encodeURIComponent(pkgPath)}&entry=${encodeURIComponent(asset.entryName)}&kind=raw`;
     }
     return `http://127.0.0.1:${port}/pkg-media?token=${SERVER_TOKEN}&pkg=${encodeURIComponent(pkgPath)}&kind=${asset.kind}&start=${asset.byteStart}&end=${asset.byteEnd}`;
+}
+
+function buildWebEntryUrl(port: number, folderPath: string, entryRelPath: string): string {
+    const slug = Buffer.from(path.resolve(folderPath).toLowerCase()).toString("base64url");
+    webFolderRegistry.set(slug, path.resolve(folderPath));
+    const cleanRel = entryRelPath.replace(/\\/g, "/").replace(/^\/+/, "");
+    return `http://127.0.0.1:${port}/web/${SERVER_TOKEN}/${encodeURIComponent(slug)}/${cleanRel}`;
+}
+
+function checkAnimatedGif(filePath: string): boolean {
+    if (!filePath || !filePath.toLowerCase().endsWith(".gif") || !fs.existsSync(filePath)) return false;
+    const key = filePath.toLowerCase();
+    const cached = animatedGifCache.get(key);
+    if (cached !== undefined) return cached;
+    try {
+        const buf = fs.readFileSync(filePath);
+        if (buf.subarray(0, 3).toString("ascii") !== "GIF") {
+            animatedGifCache.set(key, false);
+            return false;
+        }
+        let frames = 0;
+        for (let i = 0; i < buf.length - 3; i++) {
+            if (buf[i] === 0x21 && buf[i + 1] === 0xf9 && buf[i + 2] === 0x04) {
+                frames++;
+                if (frames >= 2) {
+                    animatedGifCache.set(key, true);
+                    return true;
+                }
+            }
+        }
+    } catch {
+        // ignore read error
+    }
+    animatedGifCache.set(key, false);
+    return false;
 }
 
 async function querySteamPathFromRegistry(): Promise<string[]> {
@@ -1227,6 +1329,7 @@ function resolveWallpaperItem(
     const weType = String(proj.type || (VIDEO_EXTS.has(path.extname(directFile).toLowerCase()) ? "video" : "unknown")).toLowerCase();
     const title = String(proj.title || id).trim();
     const previewPath = findPreviewFile(itemDir, typeof proj.preview === "string" ? proj.preview : undefined);
+    const hasAnimatedPreview = checkAnimatedGif(previewPath);
     const normItemDir = path.resolve(itemDir).toLowerCase();
     const importedSettings = extractImportedWeSettings(proj, wpropertiesMap[normItemDir], monitor);
 
@@ -1247,7 +1350,18 @@ function resolveWallpaperItem(
         }
     }
 
-    let mediaKind: "video" | "image" | "unsupported" = "unsupported";
+    let webUrl: string | undefined;
+    if (weType === "web") {
+        const htmlRel = typeof proj.file === "string" && proj.file.toLowerCase().endsWith(".html")
+            ? proj.file
+            : "index.html";
+        const htmlFull = path.resolve(itemDir, htmlRel);
+        if (fs.existsSync(htmlFull) && fs.statSync(htmlFull).isFile()) {
+            webUrl = buildWebEntryUrl(port, itemDir, htmlRel);
+        }
+    }
+
+    let mediaKind: WallpaperEngineItem["mediaKind"] = "unsupported";
     let mediaPath = "";
     let fileSize = 0;
 
@@ -1255,6 +1369,10 @@ function resolveWallpaperItem(
         mediaKind = "video";
         mediaPath = videoPath;
         fileSize = fs.statSync(videoPath).size;
+    } else if (webUrl) {
+        mediaKind = "web";
+        mediaPath = path.resolve(itemDir, typeof proj.file === "string" ? proj.file : "index.html");
+        fileSize = fs.statSync(mediaPath).size;
     } else if (previewPath && fs.existsSync(previewPath)) {
         mediaKind = "image";
         mediaPath = previewPath;
@@ -1264,6 +1382,7 @@ function resolveWallpaperItem(
     let sceneFullKind: "video" | "image" | undefined;
     let sceneFullUrl: string | undefined;
     let sceneResolution: string | undefined;
+    let hasEmbeddedMp4 = false;
 
     if (weType === "scene") {
         const pkgPath = path.join(itemDir, "scene.pkg");
@@ -1272,6 +1391,7 @@ function resolveWallpaperItem(
             if (fullAsset) {
                 registerAllowedRoots([itemDir]);
                 sceneFullKind = fullAsset.mediaKind;
+                hasEmbeddedMp4 = fullAsset.mediaKind === "video";
                 sceneFullUrl = buildPkgStreamUrl(port, pkgPath, fullAsset);
                 sceneResolution = `${fullAsset.width}x${fullAsset.height}`;
                 if (mediaKind === "unsupported") {
@@ -1293,9 +1413,16 @@ function resolveWallpaperItem(
         weType,
         mediaKind,
         mediaPath,
-        streamUrl: mediaPath.endsWith(".pkg") ? (sceneFullUrl || "") : (mediaPath ? buildStreamUrl(port, mediaPath) : ""),
+        streamUrl: mediaKind === "web"
+            ? (webUrl || "")
+            : mediaPath.endsWith(".pkg")
+                ? (sceneFullUrl || "")
+                : (mediaPath ? buildStreamUrl(port, mediaPath) : ""),
         previewPath,
         previewUrl: previewPath ? buildStreamUrl(port, previewPath) : "",
+        hasAnimatedPreview,
+        hasEmbeddedMp4,
+        webUrl,
         sceneFullKind,
         sceneFullUrl,
         sceneResolution,
@@ -1415,9 +1542,14 @@ export async function listWallpaperEngineLibrary(
 
         items.sort((a, b) => {
             if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
-            const aIsVid = a.mediaKind === "video" || a.sceneFullKind === "video";
-            const bIsVid = b.mediaKind === "video" || b.sceneFullKind === "video";
-            if (aIsVid !== bIsVid) return aIsVid ? -1 : 1;
+            const rank = (item: WallpaperEngineItem) => {
+                if (item.weType === "video" || item.hasEmbeddedMp4) return 4;
+                if (item.mediaKind === "web") return 3;
+                if (item.hasAnimatedPreview) return 2;
+                return 1;
+            };
+            const diff = rank(b) - rank(a);
+            if (diff !== 0) return diff;
             return a.title.localeCompare(b.title);
         });
 
