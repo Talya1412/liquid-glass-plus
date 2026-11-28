@@ -11,9 +11,10 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { promisify } from "node:util";
+import zlib from "node:zlib";
 import type { IpcMainInvokeEvent } from "electron";
 
-// Allow local loopback streaming for large Wallpaper Engine MP4/WebM/GIF assets with zero RAM bloat.
+// Allow local loopback streaming for large Wallpaper Engine MP4/WebM/PNG/GIF assets with zero RAM bloat.
 CspPolicies["http://127.0.0.1:*"] = ImageMediaAndCssSrc;
 
 const execFileAsync = promisify(execFile);
@@ -35,6 +36,20 @@ const MIME_TYPES: Record<string, string> = {
     ".jpeg": "image/jpeg"
 };
 
+export interface WallpaperEngineImportedSettings {
+    playbackRate?: number;
+    fitMode?: "cover" | "contain" | "fill";
+    objectPosition?: "center" | "top" | "bottom" | "left" | "right";
+    mirror?: boolean;
+    brightness?: number;
+    contrast?: number;
+    saturate?: number;
+    hueRotate?: number;
+    blur?: number;
+    schemeColor?: string;
+    summary: string[];
+}
+
 export interface WallpaperEngineItem {
     id: string;
     title: string;
@@ -44,9 +59,13 @@ export interface WallpaperEngineItem {
     streamUrl: string;
     previewPath: string;
     previewUrl: string;
+    sceneFullKind?: "video" | "image";
+    sceneFullUrl?: string;
+    sceneResolution?: string;
     fileSize: number;
     folderPath: string;
     isActive: boolean;
+    importedSettings: WallpaperEngineImportedSettings;
 }
 
 export interface WallpaperEngineActiveResult {
@@ -83,11 +102,584 @@ interface DiscoveredPaths {
     allowedRoots: string[];
 }
 
+interface PkgEntry {
+    name: string;
+    offset: number;
+    size: number;
+}
+
+interface TexHeaderInfo {
+    format: number;
+    imgW: number;
+    imgH: number;
+    mipW: number;
+    mipH: number;
+    isLz4: number;
+    uncompSize: number;
+    byteCount: number;
+    payloadRel: number;
+    kind: "mp4" | "png" | "jpg" | "webp" | "raw";
+}
+
+interface SceneFullAsset {
+    entryName: string;
+    mediaKind: "video" | "image";
+    kind: "mp4" | "png" | "jpg" | "webp" | "raw";
+    byteStart: number;
+    byteEnd: number;
+    byteLength: number;
+    width: number;
+    height: number;
+}
+
 const SERVER_TOKEN = randomBytes(24).toString("hex");
 let serverPort: number | null = null;
 let serverStartPromise: Promise<number> | null = null;
 let cachedDiscovery: { key: string; at: number; paths: DiscoveredPaths | null; } | null = null;
 const allowedRootsRegistry = new Set<string>();
+const decodedPngCache = new Map<string, Buffer>();
+const sceneAssetCache = new Map<string, { mtimeMs: number; asset: SceneFullAsset | null; }>();
+
+const CRC_TABLE = (() => {
+    const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+        let c = n;
+        for (let k = 0; k < 8; k++) {
+            c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+        }
+        t[n] = c >>> 0;
+    }
+    return t;
+})();
+
+function crc32(buf: Buffer): number {
+    let c = 0xffffffff;
+    for (let i = 0; i < buf.length; i++) {
+        c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+    }
+    return (c ^ 0xffffffff) >>> 0;
+}
+
+function makePngChunk(type: string, data: Buffer): Buffer {
+    const typeBuf = Buffer.from(type, "ascii");
+    const lenBuf = Buffer.allocUnsafe(4);
+    lenBuf.writeUInt32BE(data.length, 0);
+    const crcInput = Buffer.concat([typeBuf, data]);
+    const crcBuf = Buffer.allocUnsafe(4);
+    crcBuf.writeUInt32BE(crc32(crcInput), 0);
+    return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
+}
+
+function encodeRgbaToPng(rgba: Buffer, width: number, height: number): Buffer {
+    const stride = width * 4;
+    const raw = Buffer.allocUnsafe((stride + 1) * height);
+    for (let y = 0; y < height; y++) {
+        const dst = y * (stride + 1);
+        raw[dst] = 0; // filter None
+        rgba.copy(raw, dst + 1, y * stride, (y + 1) * stride);
+    }
+
+    const ihdr = Buffer.allocUnsafe(13);
+    ihdr.writeUInt32BE(width, 0);
+    ihdr.writeUInt32BE(height, 4);
+    ihdr[8] = 8; // bit depth
+    ihdr[9] = 6; // RGBA
+    ihdr[10] = 0;
+    ihdr[11] = 0;
+    ihdr[12] = 0;
+
+    const idat = zlib.deflateSync(raw, { level: 1 });
+    return Buffer.concat([
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        makePngChunk("IHDR", ihdr),
+        makePngChunk("IDAT", idat),
+        makePngChunk("IEND", Buffer.alloc(0))
+    ]);
+}
+
+function lz4DecompressBlock(src: Buffer, expectedSize: number): Buffer {
+    const out = Buffer.alloc(expectedSize);
+    let sp = 0;
+    let dp = 0;
+    while (sp < src.length && dp < expectedSize) {
+        const token = src[sp++];
+        let litLen = token >> 4;
+        if (litLen === 15) {
+            let b: number;
+            do {
+                b = src[sp++];
+                litLen += b;
+            } while (b === 255 && sp < src.length);
+        }
+        if (litLen > 0) {
+            const copyCount = Math.min(litLen, expectedSize - dp, src.length - sp);
+            src.copy(out, dp, sp, sp + copyCount);
+            sp += litLen;
+            dp += copyCount;
+        }
+        if (sp >= src.length || dp >= expectedSize) break;
+        const matchOffset = src.readUInt16LE(sp);
+        sp += 2;
+        if (matchOffset === 0) break;
+        let matchLen = (token & 0x0f) + 4;
+        if ((token & 0x0f) === 15) {
+            let b: number;
+            do {
+                b = src[sp++];
+                matchLen += b;
+            } while (b === 255 && sp < src.length);
+        }
+        let mp = dp - matchOffset;
+        for (let i = 0; i < matchLen && dp < expectedSize; i++) {
+            out[dp++] = mp >= 0 ? out[mp++] : 0;
+        }
+    }
+    return out;
+}
+
+function decodeDxtColorBlock(
+    block: Buffer,
+    colorOffset: number,
+    outRgba: Buffer,
+    bx: number,
+    by: number,
+    width: number,
+    height: number,
+    isDxt1: boolean
+) {
+    const c0 = block.readUInt16LE(colorOffset);
+    const c1 = block.readUInt16LE(colorOffset + 2);
+    const r0 = ((c0 >> 11) & 31) * 255 / 31;
+    const g0 = ((c0 >> 5) & 63) * 255 / 63;
+    const b0 = (c0 & 31) * 255 / 31;
+    const r1 = ((c1 >> 11) & 31) * 255 / 31;
+    const g1 = ((c1 >> 5) & 63) * 255 / 63;
+    const b1 = (c1 & 31) * 255 / 31;
+
+    const paletteR = [r0, r1, 0, 0];
+    const paletteG = [g0, g1, 0, 0];
+    const paletteB = [b0, b1, 0, 0];
+
+    if (!isDxt1 || c0 > c1) {
+        paletteR[2] = (2 * r0 + r1) / 3;
+        paletteG[2] = (2 * g0 + g1) / 3;
+        paletteB[2] = (2 * b0 + b1) / 3;
+        paletteR[3] = (r0 + 2 * r1) / 3;
+        paletteG[3] = (g0 + 2 * g1) / 3;
+        paletteB[3] = (b0 + 2 * b1) / 3;
+    } else {
+        paletteR[2] = (r0 + r1) * 0.5;
+        paletteG[2] = (g0 + g1) * 0.5;
+        paletteB[2] = (b0 + b1) * 0.5;
+    }
+
+    const indices = block.readUInt32LE(colorOffset + 4);
+    for (let py = 0; py < 4; py++) {
+        const y = by * 4 + py;
+        if (y >= height) continue;
+        for (let px = 0; px < 4; px++) {
+            const x = bx * 4 + px;
+            if (x >= width) continue;
+            const i = py * 4 + px;
+            const code = (indices >>> (2 * i)) & 3;
+            const outIdx = (y * width + x) * 4;
+            outRgba[outIdx] = paletteR[code] | 0;
+            outRgba[outIdx + 1] = paletteG[code] | 0;
+            outRgba[outIdx + 2] = paletteB[code] | 0;
+            outRgba[outIdx + 3] = 255;
+        }
+    }
+}
+
+function decodeTexPayloadToRgba(
+    raw: Buffer,
+    format: number,
+    mipW: number,
+    mipH: number,
+    outW: number,
+    outH: number
+): Buffer | null {
+    const rgba = Buffer.alloc(outW * outH * 4, 255);
+
+    if (format === 0) {
+        for (let y = 0; y < outH; y++) {
+            const srcRow = y * mipW * 4;
+            const dstRow = y * outW * 4;
+            raw.copy(rgba, dstRow, srcRow, srcRow + outW * 4);
+            for (let x = 0; x < outW; x++) {
+                rgba[dstRow + x * 4 + 3] = 255;
+            }
+        }
+        return rgba;
+    }
+
+    if (format === 4) {
+        const blocksX = Math.max(1, Math.ceil(mipW / 4));
+        const blocksY = Math.max(1, Math.ceil(mipH / 4));
+        for (let by = 0; by < blocksY; by++) {
+            if (by * 4 >= outH) break;
+            for (let bx = 0; bx < blocksX; bx++) {
+                if (bx * 4 >= outW) break;
+                const off = (by * blocksX + bx) * 16;
+                if (off + 16 > raw.length) break;
+                const block = raw.subarray(off, off + 16);
+                decodeDxtColorBlock(block, 8, rgba, bx, by, outW, outH, false);
+            }
+        }
+        return rgba;
+    }
+
+    if (format === 7) {
+        const blocksX = Math.max(1, Math.ceil(mipW / 4));
+        const blocksY = Math.max(1, Math.ceil(mipH / 4));
+        for (let by = 0; by < blocksY; by++) {
+            if (by * 4 >= outH) break;
+            for (let bx = 0; bx < blocksX; bx++) {
+                if (bx * 4 >= outW) break;
+                const off = (by * blocksX + bx) * 8;
+                if (off + 8 > raw.length) break;
+                const block = raw.subarray(off, off + 8);
+                decodeDxtColorBlock(block, 0, rgba, bx, by, outW, outH, true);
+            }
+        }
+        return rgba;
+    }
+
+    if (format === 8) {
+        for (let y = 0; y < outH; y++) {
+            for (let x = 0; x < outW; x++) {
+                const l = raw[y * mipW * 2 + x * 2] ?? 0;
+                const dst = (y * outW + x) * 4;
+                rgba[dst] = l;
+                rgba[dst + 1] = l;
+                rgba[dst + 2] = l;
+                rgba[dst + 3] = 255;
+            }
+        }
+        return rgba;
+    }
+
+    if (format === 9) {
+        for (let y = 0; y < outH; y++) {
+            for (let x = 0; x < outW; x++) {
+                const l = raw[y * mipW + x] ?? 0;
+                const dst = (y * outW + x) * 4;
+                rgba[dst] = l;
+                rgba[dst + 1] = l;
+                rgba[dst + 2] = l;
+                rgba[dst + 3] = 255;
+            }
+        }
+        return rgba;
+    }
+
+    return null;
+}
+
+function downsampleRgba2x(rgba: Buffer, width: number, height: number): { buf: Buffer; width: number; height: number; } {
+    const nw = Math.max(1, Math.floor(width / 2));
+    const nh = Math.max(1, Math.floor(height / 2));
+    const out = Buffer.allocUnsafe(nw * nh * 4);
+    for (let y = 0; y < nh; y++) {
+        for (let x = 0; x < nw; x++) {
+            const p00 = ((y * 2) * width + (x * 2)) * 4;
+            const p10 = ((y * 2) * width + (x * 2 + 1)) * 4;
+            const p01 = ((y * 2 + 1) * width + (x * 2)) * 4;
+            const p11 = ((y * 2 + 1) * width + (x * 2 + 1)) * 4;
+            const dst = (y * nw + x) * 4;
+            out[dst] = (rgba[p00] + rgba[p10] + rgba[p01] + rgba[p11]) >> 2;
+            out[dst + 1] = (rgba[p00 + 1] + rgba[p10 + 1] + rgba[p01 + 1] + rgba[p11 + 1]) >> 2;
+            out[dst + 2] = (rgba[p00 + 2] + rgba[p10 + 2] + rgba[p01 + 2] + rgba[p11 + 2]) >> 2;
+            out[dst + 3] = 255;
+        }
+    }
+    return { buf: out, width: nw, height: nh };
+}
+
+function parsePkgHeader(pkgPath: string): { dataStart: number; entries: PkgEntry[]; } | null {
+    const fd = fs.openSync(pkgPath, "r");
+    try {
+        const hdr = Buffer.alloc(131072);
+        const bytesRead = fs.readSync(fd, hdr, 0, hdr.length, 0);
+        if (bytesRead < 16) return null;
+        let pos = 0;
+        const vLen = hdr.readUInt32LE(pos);
+        pos += 4;
+        if (vLen > 32 || pos + vLen + 4 > bytesRead) return null;
+        const ver = hdr.toString("ascii", pos, pos + vLen);
+        if (!ver.startsWith("PKGV")) return null;
+        pos += vLen;
+        const count = hdr.readUInt32LE(pos);
+        pos += 4;
+        const entries: PkgEntry[] = [];
+        for (let i = 0; i < count && pos + 12 <= bytesRead; i++) {
+            const nLen = hdr.readUInt32LE(pos);
+            pos += 4;
+            if (nLen > 512 || pos + nLen + 8 > bytesRead) break;
+            const name = hdr.toString("utf8", pos, pos + nLen);
+            pos += nLen;
+            const offset = hdr.readUInt32LE(pos);
+            pos += 4;
+            const size = hdr.readUInt32LE(pos);
+            pos += 4;
+            entries.push({ name, offset, size });
+        }
+        return { dataStart: pos, entries };
+    } finally {
+        fs.closeSync(fd);
+    }
+}
+
+function inspectTexHeader(fd: number, absStart: number, entrySize: number): TexHeaderInfo | null {
+    const readLen = Math.min(entrySize, 256);
+    if (readLen < 48) return null;
+    const buf = Buffer.alloc(readLen);
+    fs.readSync(fd, buf, 0, readLen, absStart);
+    let p = 0;
+    const readZStr = () => {
+        let e = p;
+        while (e < readLen && buf[e] !== 0) e++;
+        const s = buf.toString("ascii", p, e);
+        p = e + 1;
+        return s;
+    };
+
+    const tv = readZStr();
+    const ti = readZStr();
+    if (!tv.startsWith("TEXV") || !ti.startsWith("TEXI") || p + 28 >= readLen) return null;
+
+    const format = buf.readUInt32LE(p); p += 4;
+    p += 4; // flags
+    p += 8; // texW, texH
+    const imgW = buf.readUInt32LE(p); p += 4;
+    const imgH = buf.readUInt32LE(p); p += 4;
+    p += 4; // unk
+
+    const tb = readZStr();
+    if (!tb.startsWith("TEXB") || p + 16 >= readLen) return null;
+
+    p += 4; // image count
+    if (tb === "TEXB0003") {
+        p += 4; // freeImageFormat
+    } else if (tb === "TEXB0004") {
+        p += 8; // freeImageFormat + isVideoMp4
+    }
+    if (p + 16 > readLen) return null;
+
+    p += 4; // mipmap count
+    const mipW = buf.readUInt32LE(p); p += 4;
+    const mipH = buf.readUInt32LE(p); p += 4;
+
+    let isLz4 = 0;
+    let uncompSize = 0;
+    let byteCount = 0;
+    if (tb === "TEXB0001") {
+        byteCount = buf.readInt32LE(p); p += 4;
+    } else {
+        if (p + 12 > readLen) return null;
+        isLz4 = buf.readInt32LE(p); p += 4;
+        uncompSize = buf.readInt32LE(p); p += 4;
+        byteCount = buf.readInt32LE(p); p += 4;
+    }
+
+    const head = buf.subarray(p, Math.min(readLen, p + 16));
+    let kind: TexHeaderInfo["kind"] = "raw";
+    if (head.length >= 8 && head.subarray(4, 8).toString("ascii") === "ftyp") {
+        kind = "mp4";
+    } else if (head.length >= 4 && head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47) {
+        kind = "png";
+    } else if (head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) {
+        kind = "jpg";
+    } else if (head.length >= 12 && head.subarray(0, 4).toString("ascii") === "RIFF" && head.subarray(8, 12).toString("ascii") === "WEBP") {
+        kind = "webp";
+    }
+
+    return {
+        format,
+        imgW,
+        imgH,
+        mipW,
+        mipH,
+        isLz4,
+        uncompSize,
+        byteCount: byteCount > 0 ? byteCount : Math.max(0, entrySize - p),
+        payloadRel: p,
+        kind
+    };
+}
+
+function resolvePrimarySceneAsset(pkgPath: string): SceneFullAsset | null {
+    try {
+        const stat = fs.statSync(pkgPath);
+        const cacheKey = pkgPath.toLowerCase();
+        const cached = sceneAssetCache.get(cacheKey);
+        if (cached && cached.mtimeMs === stat.mtimeMs) return cached.asset;
+
+        const pkg = parsePkgHeader(pkgPath);
+        if (!pkg) {
+            sceneAssetCache.set(cacheKey, { mtimeMs: stat.mtimeMs, asset: null });
+            return null;
+        }
+
+        const entryMap = new Map(pkg.entries.map(e => [e.name.toLowerCase(), e]));
+        const fd = fs.openSync(pkgPath, "r");
+        try {
+            let canvasW = 1920;
+            let canvasH = 1080;
+            const preferredTexOrder: string[] = [];
+
+            const sjEntry = entryMap.get("scene.json");
+            if (sjEntry && sjEntry.size < 512 * 1024) {
+                const sjBuf = Buffer.alloc(sjEntry.size);
+                fs.readSync(fd, sjBuf, 0, sjEntry.size, pkg.dataStart + sjEntry.offset);
+                try {
+                    const sj = JSON.parse(sjBuf.toString("utf8")) as Record<string, any>;
+                    canvasW = Number(sj.general?.orthogonalprojection?.width) || 1920;
+                    canvasH = Number(sj.general?.orthogonalprojection?.height) || 1080;
+                    const objs = Array.isArray(sj.objects) ? sj.objects : [];
+                    for (const obj of objs) {
+                        if (!obj || obj.visible === false || typeof obj.image !== "string") continue;
+                        if (/solidlayer|particle|effect/i.test(obj.image)) continue;
+                        const modelEntry = entryMap.get(obj.image.toLowerCase());
+                        if (!modelEntry || modelEntry.size > 64 * 1024) continue;
+                        const mBuf = Buffer.alloc(modelEntry.size);
+                        fs.readSync(fd, mBuf, 0, modelEntry.size, pkg.dataStart + modelEntry.offset);
+                        try {
+                            const modelJson = JSON.parse(mBuf.toString("utf8")) as Record<string, any>;
+                            const matPath = modelJson.material;
+                            if (typeof matPath !== "string") continue;
+                            const matEntry = entryMap.get(matPath.toLowerCase());
+                            if (!matEntry || matEntry.size > 64 * 1024) continue;
+                            const matBuf = Buffer.alloc(matEntry.size);
+                            fs.readSync(fd, matBuf, 0, matEntry.size, pkg.dataStart + matEntry.offset);
+                            const matJson = JSON.parse(matBuf.toString("utf8")) as Record<string, any>;
+                            const texName = matJson.passes?.[0]?.textures?.[0];
+                            if (typeof texName === "string") {
+                                preferredTexOrder.push(`materials/${texName}.tex`.toLowerCase());
+                            }
+                        } catch {
+                            // ignore malformed model/material
+                        }
+                    }
+                } catch {
+                    // ignore malformed scene.json
+                }
+            }
+
+            const texCandidates = pkg.entries
+                .filter(e =>
+                    e.name.toLowerCase().endsWith(".tex")
+                    && !/\/(masks|effects|particle)\//i.test(e.name)
+                    && e.size > 50_000
+                )
+                .sort((a, b) => {
+                    const idxA = preferredTexOrder.indexOf(a.name.toLowerCase());
+                    const idxB = preferredTexOrder.indexOf(b.name.toLowerCase());
+                    if (idxA !== -1 || idxB !== -1) {
+                        if (idxA === -1) return 1;
+                        if (idxB === -1) return -1;
+                        return idxA - idxB;
+                    }
+                    return b.size - a.size;
+                });
+
+            let best: SceneFullAsset | null = null;
+            let bestScore = -1;
+
+            for (const cand of texCandidates.slice(0, 6)) {
+                const absStart = pkg.dataStart + cand.offset;
+                const info = inspectTexHeader(fd, absStart, cand.size);
+                if (!info) continue;
+                const w = info.imgW || info.mipW;
+                const h = info.imgH || info.mipH;
+                if (w < 640 || h < 360) continue;
+                if (info.kind === "raw" && ![0, 4, 7, 8, 9].includes(info.format)) continue;
+
+                let score = 0;
+                if (info.kind === "mp4") score += 1000;
+                else if (info.kind === "png" || info.kind === "jpg" || info.kind === "webp") score += 600;
+                else score += 300;
+
+                const prefIdx = preferredTexOrder.indexOf(cand.name.toLowerCase());
+                if (prefIdx === 0) score += 250;
+                else if (prefIdx > 0) score += 120;
+
+                const ratioDiff = Math.abs(w / h - canvasW / canvasH);
+                if (ratioDiff < 0.15) score += 150;
+                if (w >= 1920) score += 80;
+
+                if (score > bestScore) {
+                    bestScore = score;
+                    const payloadAbs = absStart + info.payloadRel;
+                    best = {
+                        entryName: cand.name,
+                        mediaKind: info.kind === "mp4" ? "video" : "image",
+                        kind: info.kind,
+                        byteStart: payloadAbs,
+                        byteEnd: payloadAbs + info.byteCount - 1,
+                        byteLength: info.byteCount,
+                        width: w,
+                        height: h
+                    };
+                }
+            }
+
+            sceneAssetCache.set(cacheKey, { mtimeMs: stat.mtimeMs, asset: best });
+            return best;
+        } finally {
+            fs.closeSync(fd);
+        }
+    } catch {
+        return null;
+    }
+}
+
+function getDecodedPngFromPkg(pkgPath: string, entryName: string): Buffer | null {
+    const key = `${pkgPath.toLowerCase()}::${entryName.toLowerCase()}`;
+    const cached = decodedPngCache.get(key);
+    if (cached) return cached;
+
+    const pkg = parsePkgHeader(pkgPath);
+    if (!pkg) return null;
+    const entry = pkg.entries.find(e => e.name.toLowerCase() === entryName.toLowerCase());
+    if (!entry) return null;
+
+    const fd = fs.openSync(pkgPath, "r");
+    try {
+        const absStart = pkg.dataStart + entry.offset;
+        const info = inspectTexHeader(fd, absStart, entry.size);
+        if (!info || info.byteCount <= 0) return null;
+
+        const payload = Buffer.allocUnsafe(info.byteCount);
+        fs.readSync(fd, payload, 0, info.byteCount, absStart + info.payloadRel);
+
+        const raw = info.isLz4 === 1 && info.uncompSize > 0
+            ? lz4DecompressBlock(payload, info.uncompSize)
+            : payload;
+
+        let outW = Math.min(info.imgW || info.mipW, info.mipW);
+        let outH = Math.min(info.imgH || info.mipH, info.mipH);
+        let rgba = decodeTexPayloadToRgba(raw, info.format, info.mipW, info.mipH, outW, outH);
+        if (!rgba) return null;
+
+        if (outW > 3840 || outH > 2400) {
+            const down = downsampleRgba2x(rgba, outW, outH);
+            rgba = down.buf;
+            outW = down.width;
+            outH = down.height;
+        }
+
+        const png = encodeRgbaToPng(rgba, outW, outH);
+        if (decodedPngCache.size >= 3) {
+            const oldestKey = decodedPngCache.keys().next().value;
+            if (oldestKey) decodedPngCache.delete(oldestKey);
+        }
+        decodedPngCache.set(key, png);
+        return png;
+    } finally {
+        fs.closeSync(fd);
+    }
+}
 
 function normalizeWinPath(p: string): string {
     return path.resolve(p.replace(/\\\\/g, "\\"));
@@ -104,19 +696,100 @@ function registerAllowedRoots(roots: string[]) {
     }
 }
 
+function isUnderAllowedRoots(targetPath: string): boolean {
+    const lower = path.resolve(targetPath).toLowerCase();
+    for (const root of allowedRootsRegistry) {
+        const prefix = root.endsWith(path.sep) ? root : root + path.sep;
+        if (lower.startsWith(prefix) || lower === root) {
+            return fs.existsSync(targetPath);
+        }
+    }
+    return false;
+}
+
 function isAllowedMediaFile(filePath: string): boolean {
     const resolved = path.resolve(filePath);
     const ext = path.extname(resolved).toLowerCase();
     if (!VIDEO_EXTS.has(ext) && !IMAGE_EXTS.has(ext)) return false;
+    return isUnderAllowedRoots(resolved);
+}
 
-    const lower = resolved.toLowerCase();
-    for (const root of allowedRootsRegistry) {
-        const prefix = root.endsWith(path.sep) ? root : root + path.sep;
-        if (lower.startsWith(prefix) || lower === root) {
-            return fs.existsSync(resolved);
-        }
+function serveByteRangeFromFile(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    filePath: string,
+    sliceStart: number,
+    sliceEnd: number,
+    contentType: string,
+    etag: string,
+    cacheControl: string
+) {
+    if (req.headers["if-none-match"] === etag && !req.headers.range) {
+        res.writeHead(304, {
+            "ETag": etag,
+            "Cache-Control": cacheControl,
+            "Access-Control-Allow-Origin": "*"
+        });
+        res.end();
+        return;
     }
-    return false;
+
+    const total = sliceEnd - sliceStart + 1;
+    const range = req.headers.range;
+
+    if (range) {
+        const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+        if (!match) {
+            res.writeHead(416, { "Content-Range": `bytes */${total}` });
+            res.end();
+            return;
+        }
+        const relStart = match[1] ? Number.parseInt(match[1], 10) : 0;
+        const relEnd = match[2] ? Math.min(Number.parseInt(match[2], 10), total - 1) : total - 1;
+        if (!Number.isFinite(relStart) || !Number.isFinite(relEnd) || relStart > relEnd || relStart >= total) {
+            res.writeHead(416, { "Content-Range": `bytes */${total}` });
+            res.end();
+            return;
+        }
+
+        res.writeHead(206, {
+            "Content-Range": `bytes ${relStart}-${relEnd}/${total}`,
+            "Accept-Ranges": "bytes",
+            "Content-Length": relEnd - relStart + 1,
+            "Content-Type": contentType,
+            "ETag": etag,
+            "Cache-Control": cacheControl,
+            "Access-Control-Allow-Origin": "*"
+        });
+        if (req.method === "HEAD") {
+            res.end();
+            return;
+        }
+        fs.createReadStream(filePath, {
+            start: sliceStart + relStart,
+            end: sliceStart + relEnd,
+            highWaterMark: 256 * 1024
+        }).pipe(res);
+        return;
+    }
+
+    res.writeHead(200, {
+        "Accept-Ranges": "bytes",
+        "Content-Length": total,
+        "Content-Type": contentType,
+        "ETag": etag,
+        "Cache-Control": cacheControl,
+        "Access-Control-Allow-Origin": "*"
+    });
+    if (req.method === "HEAD") {
+        res.end();
+        return;
+    }
+    fs.createReadStream(filePath, {
+        start: sliceStart,
+        end: sliceEnd,
+        highWaterMark: 256 * 1024
+    }).pipe(res);
 }
 
 async function ensureStreamServer(): Promise<number> {
@@ -127,91 +800,93 @@ async function ensureStreamServer(): Promise<number> {
         const server = http.createServer((req, res) => {
             try {
                 const reqUrl = new URL(req.url || "/", "http://127.0.0.1");
-                if (reqUrl.pathname !== "/media" || reqUrl.searchParams.get("token") !== SERVER_TOKEN) {
+                if (reqUrl.searchParams.get("token") !== SERVER_TOKEN) {
                     res.writeHead(403);
                     res.end("Forbidden");
                     return;
                 }
 
-                const rawPath = reqUrl.searchParams.get("path") || "";
-                const targetPath = path.resolve(rawPath);
-                if (!rawPath || !isAllowedMediaFile(targetPath)) {
-                    res.writeHead(404);
-                    res.end("Not found");
-                    return;
-                }
-
-                const stat = fs.statSync(targetPath);
-                if (!stat.isFile()) {
-                    res.writeHead(404);
-                    res.end("Not a file");
-                    return;
-                }
-
-                const ext = path.extname(targetPath).toLowerCase();
-                const contentType = MIME_TYPES[ext] || "application/octet-stream";
-                const total = stat.size;
-                const etag = `W/"${total.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
-                const isImage = IMAGE_EXTS.has(ext);
-                const cacheControl = isImage ? "public, max-age=600" : "private, max-age=60";
-
-                if (req.headers["if-none-match"] === etag && !req.headers.range) {
-                    res.writeHead(304, {
-                        "ETag": etag,
-                        "Cache-Control": cacheControl,
-                        "Access-Control-Allow-Origin": "*"
-                    });
-                    res.end();
-                    return;
-                }
-
-                const range = req.headers.range;
-
-                if (range) {
-                    const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
-                    if (!match) {
-                        res.writeHead(416, { "Content-Range": `bytes */${total}` });
-                        res.end();
+                if (reqUrl.pathname === "/media") {
+                    const rawPath = reqUrl.searchParams.get("path") || "";
+                    const targetPath = path.resolve(rawPath);
+                    if (!rawPath || !isAllowedMediaFile(targetPath)) {
+                        res.writeHead(404);
+                        res.end("Not found");
                         return;
                     }
-                    const start = match[1] ? Number.parseInt(match[1], 10) : 0;
-                    const end = match[2] ? Math.min(Number.parseInt(match[2], 10), total - 1) : total - 1;
-                    if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= total) {
-                        res.writeHead(416, { "Content-Range": `bytes */${total}` });
-                        res.end();
+                    const stat = fs.statSync(targetPath);
+                    if (!stat.isFile()) {
+                        res.writeHead(404);
+                        res.end("Not a file");
+                        return;
+                    }
+                    const ext = path.extname(targetPath).toLowerCase();
+                    const contentType = MIME_TYPES[ext] || "application/octet-stream";
+                    const etag = `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
+                    const cacheControl = IMAGE_EXTS.has(ext) ? "public, max-age=600" : "private, max-age=60";
+                    serveByteRangeFromFile(req, res, targetPath, 0, stat.size - 1, contentType, etag, cacheControl);
+                    return;
+                }
+
+                if (reqUrl.pathname === "/pkg-media") {
+                    const rawPkg = reqUrl.searchParams.get("pkg") || "";
+                    const entryName = reqUrl.searchParams.get("entry") || "";
+                    const kind = reqUrl.searchParams.get("kind") || "";
+                    const pkgPath = path.resolve(rawPkg);
+                    if (!rawPkg || path.extname(pkgPath).toLowerCase() !== ".pkg" || !isUnderAllowedRoots(pkgPath)) {
+                        res.writeHead(404);
+                        res.end("Not found");
                         return;
                     }
 
-                    res.writeHead(206, {
-                        "Content-Range": `bytes ${start}-${end}/${total}`,
-                        "Accept-Ranges": "bytes",
-                        "Content-Length": end - start + 1,
-                        "Content-Type": contentType,
-                        "ETag": etag,
-                        "Cache-Control": cacheControl,
-                        "Access-Control-Allow-Origin": "*"
-                    });
-                    if (req.method === "HEAD") {
-                        res.end();
+                    const stat = fs.statSync(pkgPath);
+                    const etag = `W/"pkg-${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}-${entryName.length}"`;
+
+                    if (kind === "raw") {
+                        const png = getDecodedPngFromPkg(pkgPath, entryName);
+                        if (!png) {
+                            res.writeHead(404);
+                            res.end("Could not decode TEX");
+                            return;
+                        }
+                        if (req.headers["if-none-match"] === etag) {
+                            res.writeHead(304, { "ETag": etag, "Cache-Control": "public, max-age=1800", "Access-Control-Allow-Origin": "*" });
+                            res.end();
+                            return;
+                        }
+                        res.writeHead(200, {
+                            "Content-Length": png.length,
+                            "Content-Type": "image/png",
+                            "ETag": etag,
+                            "Cache-Control": "public, max-age=1800",
+                            "Access-Control-Allow-Origin": "*"
+                        });
+                        if (req.method === "HEAD") res.end();
+                        else res.end(png);
                         return;
                     }
-                    fs.createReadStream(targetPath, { start, end, highWaterMark: 256 * 1024 }).pipe(res);
+
+                    const start = Number.parseInt(reqUrl.searchParams.get("start") || "-1", 10);
+                    const end = Number.parseInt(reqUrl.searchParams.get("end") || "-1", 10);
+                    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end < start || end >= stat.size) {
+                        res.writeHead(400);
+                        res.end("Invalid slice");
+                        return;
+                    }
+                    const contentType = kind === "mp4"
+                        ? "video/mp4"
+                        : kind === "png"
+                            ? "image/png"
+                            : kind === "jpg"
+                                ? "image/jpeg"
+                                : "image/webp";
+                    const cacheControl = kind === "mp4" ? "private, max-age=120" : "public, max-age=1800";
+                    serveByteRangeFromFile(req, res, pkgPath, start, end, contentType, etag, cacheControl);
                     return;
                 }
 
-                res.writeHead(200, {
-                    "Accept-Ranges": "bytes",
-                    "Content-Length": total,
-                    "Content-Type": contentType,
-                    "ETag": etag,
-                    "Cache-Control": cacheControl,
-                    "Access-Control-Allow-Origin": "*"
-                });
-                if (req.method === "HEAD") {
-                    res.end();
-                    return;
-                }
-                fs.createReadStream(targetPath, { highWaterMark: 256 * 1024 }).pipe(res);
+                res.writeHead(404);
+                res.end("Unknown route");
             } catch {
                 if (!res.headersSent) res.writeHead(500);
                 res.end();
@@ -240,6 +915,13 @@ async function ensureStreamServer(): Promise<number> {
 function buildStreamUrl(port: number, filePath: string): string {
     if (!filePath) return "";
     return `http://127.0.0.1:${port}/media?token=${SERVER_TOKEN}&path=${encodeURIComponent(filePath)}`;
+}
+
+function buildPkgStreamUrl(port: number, pkgPath: string, asset: SceneFullAsset): string {
+    if (asset.kind === "raw") {
+        return `http://127.0.0.1:${port}/pkg-media?token=${SERVER_TOKEN}&pkg=${encodeURIComponent(pkgPath)}&entry=${encodeURIComponent(asset.entryName)}&kind=raw`;
+    }
+    return `http://127.0.0.1:${port}/pkg-media?token=${SERVER_TOKEN}&pkg=${encodeURIComponent(pkgPath)}&kind=${asset.kind}&start=${asset.byteStart}&end=${asset.byteEnd}`;
 }
 
 async function querySteamPathFromRegistry(): Promise<string[]> {
@@ -370,31 +1052,132 @@ async function discoverPaths(customPath?: string): Promise<DiscoveredPaths | nul
     return result;
 }
 
-function readConfigMonitors(configPath: string): {
+interface ParsedWeConfig {
     monitors: string[];
     selected: Record<string, string>;
-} {
+    wproperties: Record<string, Record<string, Record<string, any>>>;
+}
+
+function readWeConfig(configPath: string): ParsedWeConfig {
     const raw = fs.readFileSync(configPath, "utf8");
     const cfg = JSON.parse(raw) as Record<string, any>;
     const envUser = process.env.USERNAME || process.env.USER || "";
     const userKey = (envUser && cfg[envUser]?.general ? envUser : null)
         || Object.keys(cfg).find(k => !k.startsWith("?") && cfg[k]?.general);
 
-    if (!userKey) return { monitors: [], selected: {} };
+    if (!userKey) return { monitors: [], selected: {}, wproperties: {} };
 
     const selectedObj = cfg[userKey]?.general?.wallpaperconfig?.selectedwallpapers;
-    if (!selectedObj || typeof selectedObj !== "object") {
-        return { monitors: [], selected: {} };
-    }
-
     const selected: Record<string, string> = {};
-    for (const [mon, entry] of Object.entries<any>(selectedObj)) {
-        const f = entry?.file;
-        if (typeof f === "string" && f.trim()) {
-            selected[mon] = path.resolve(f.trim());
+    if (selectedObj && typeof selectedObj === "object") {
+        for (const [mon, entry] of Object.entries<any>(selectedObj)) {
+            const f = entry?.file;
+            if (typeof f === "string" && f.trim()) {
+                selected[mon] = path.resolve(f.trim());
+            }
         }
     }
-    return { monitors: Object.keys(selected), selected };
+
+    const wproperties: Record<string, Record<string, Record<string, any>>> = {};
+    const rawProps = cfg[userKey]?.wproperties;
+    if (rawProps && typeof rawProps === "object") {
+        for (const [fileKey, byMon] of Object.entries<any>(rawProps)) {
+            if (!byMon || typeof byMon !== "object") continue;
+            const normDir = path.resolve(
+                fs.existsSync(fileKey) && fs.statSync(fileKey).isDirectory() ? fileKey : path.dirname(fileKey)
+            ).toLowerCase();
+            wproperties[normDir] = byMon;
+        }
+    }
+
+    return { monitors: Object.keys(selected), selected, wproperties };
+}
+
+function parseRgbFloatTripletToHex(val: unknown): string | undefined {
+    if (typeof val !== "string") return undefined;
+    const parts = val.trim().split(/\s+/).map(Number);
+    if (parts.length !== 3 || parts.some(n => !Number.isFinite(n))) return undefined;
+    const hex = parts
+        .map(n => Math.max(0, Math.min(255, Math.round(n <= 1 ? n * 255 : n))).toString(16).padStart(2, "0"))
+        .join("");
+    return `#${hex}`;
+}
+
+function extractImportedWeSettings(
+    proj: Record<string, any>,
+    wpropsForDir: Record<string, Record<string, any>> | undefined,
+    monitor: string
+): WallpaperEngineImportedSettings {
+    const merged: Record<string, any> = {};
+    const projProps = proj.general?.properties;
+    if (projProps && typeof projProps === "object") {
+        for (const [k, def] of Object.entries<any>(projProps)) {
+            if (def && typeof def === "object" && "value" in def) {
+                merged[k.toLowerCase()] = def.value;
+            }
+        }
+    }
+
+    const monProps = (monitor && wpropsForDir?.[monitor])
+        || wpropsForDir?.Monitor0
+        || (wpropsForDir ? Object.values(wpropsForDir)[0] : undefined);
+    if (monProps && typeof monProps === "object") {
+        for (const [k, v] of Object.entries(monProps)) {
+            merged[k.toLowerCase()] = v;
+        }
+    }
+
+    const out: WallpaperEngineImportedSettings = { summary: [] };
+
+    const schemeColor = parseRgbFloatTripletToHex(merged.schemecolor);
+    if (schemeColor) {
+        out.schemeColor = schemeColor;
+        out.summary.push(`Accent ${schemeColor.toUpperCase()}`);
+    }
+
+    const rateRaw = Number(merged.playbackrate ?? merged.speed ?? merged.rate);
+    if (Number.isFinite(rateRaw) && rateRaw >= 0.2 && rateRaw <= 2.5) {
+        out.playbackRate = Math.round(rateRaw * 100) / 100;
+        out.summary.push(`Speed ${out.playbackRate}x`);
+    }
+
+    const align = String(merged.alignment || "").toLowerCase();
+    if (align === "cover" || align === "fill") {
+        out.fitMode = "cover";
+        out.summary.push("Fit Cover");
+    } else if (align === "center" || align === "contain" || align === "fit") {
+        out.fitMode = "contain";
+        out.summary.push("Fit Contain");
+    } else if (align === "stretch") {
+        out.fitMode = "fill";
+        out.summary.push("Fit Stretch");
+    }
+
+    const pos = String(merged.alignmentposition || "").toLowerCase();
+    if (pos === "top" || pos === "bottom" || pos === "left" || pos === "right" || pos === "center") {
+        out.objectPosition = pos;
+    }
+
+    if (typeof merged.mirror === "boolean") out.mirror = merged.mirror;
+    else if (typeof merged.flip === "boolean") out.mirror = merged.flip;
+
+    const mapNum = (v: unknown, min: number, max: number) => {
+        const n = Number(v);
+        return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : undefined;
+    };
+
+    const br = mapNum(merged.brightness, 0.25, 1.3);
+    if (br !== undefined) out.brightness = br;
+    const ct = mapNum(merged.contrast, 0.7, 1.5);
+    if (ct !== undefined) out.contrast = ct;
+    const sat = mapNum(merged.saturation ?? merged.saturate, 0, 1.8);
+    if (sat !== undefined) out.saturate = sat;
+    const hue = mapNum(merged.hue ?? merged.huerotate, 0, 360);
+    if (hue !== undefined) out.hueRotate = hue;
+    const bl = mapNum(merged.blur, 0, 20);
+    if (bl !== undefined) out.blur = bl;
+
+    return out;
 }
 
 function findPreviewFile(itemDir: string, explicitPreview?: string): string {
@@ -416,6 +1199,8 @@ function resolveWallpaperItem(
     port: number,
     entryOrDirPath: string,
     activeDirSet: Set<string>,
+    wpropertiesMap: Record<string, Record<string, Record<string, any>>>,
+    monitor: string,
     explicitId?: string
 ): WallpaperEngineItem | null {
     if (!entryOrDirPath || !fs.existsSync(entryOrDirPath)) return null;
@@ -442,6 +1227,8 @@ function resolveWallpaperItem(
     const weType = String(proj.type || (VIDEO_EXTS.has(path.extname(directFile).toLowerCase()) ? "video" : "unknown")).toLowerCase();
     const title = String(proj.title || id).trim();
     const previewPath = findPreviewFile(itemDir, typeof proj.preview === "string" ? proj.preview : undefined);
+    const normItemDir = path.resolve(itemDir).toLowerCase();
+    const importedSettings = extractImportedWeSettings(proj, wpropertiesMap[normItemDir], monitor);
 
     let videoPath = "";
     if (weType === "video") {
@@ -474,6 +1261,28 @@ function resolveWallpaperItem(
         fileSize = fs.statSync(previewPath).size;
     }
 
+    let sceneFullKind: "video" | "image" | undefined;
+    let sceneFullUrl: string | undefined;
+    let sceneResolution: string | undefined;
+
+    if (weType === "scene") {
+        const pkgPath = path.join(itemDir, "scene.pkg");
+        if (fs.existsSync(pkgPath)) {
+            const fullAsset = resolvePrimarySceneAsset(pkgPath);
+            if (fullAsset) {
+                registerAllowedRoots([itemDir]);
+                sceneFullKind = fullAsset.mediaKind;
+                sceneFullUrl = buildPkgStreamUrl(port, pkgPath, fullAsset);
+                sceneResolution = `${fullAsset.width}x${fullAsset.height}`;
+                if (mediaKind === "unsupported") {
+                    mediaKind = fullAsset.mediaKind;
+                    mediaPath = pkgPath;
+                }
+                if (fullAsset.byteLength > fileSize) fileSize = fullAsset.byteLength;
+            }
+        }
+    }
+
     if (mediaPath) {
         registerAllowedRoots([itemDir]);
     }
@@ -484,12 +1293,16 @@ function resolveWallpaperItem(
         weType,
         mediaKind,
         mediaPath,
-        streamUrl: mediaPath ? buildStreamUrl(port, mediaPath) : "",
+        streamUrl: mediaPath.endsWith(".pkg") ? (sceneFullUrl || "") : (mediaPath ? buildStreamUrl(port, mediaPath) : ""),
         previewPath,
         previewUrl: previewPath ? buildStreamUrl(port, previewPath) : "",
+        sceneFullKind,
+        sceneFullUrl,
+        sceneResolution,
         fileSize,
         folderPath: itemDir,
-        isActive: activeDirSet.has(path.resolve(itemDir).toLowerCase())
+        isActive: activeDirSet.has(normItemDir),
+        importedSettings
     };
 }
 
@@ -517,7 +1330,7 @@ export async function getActiveWallpaperEngine(
         }
 
         const port = await ensureStreamServer();
-        const { monitors, selected } = readConfigMonitors(discovered.configPath);
+        const { monitors, selected, wproperties } = readWeConfig(discovered.configPath);
         const chosenMonitor = preferredMonitor && preferredMonitor !== "auto" && selected[preferredMonitor]
             ? preferredMonitor
             : monitors[0] || "";
@@ -527,7 +1340,9 @@ export async function getActiveWallpaperEngine(
             Object.values(selected).map(f => path.resolve(fs.existsSync(f) && fs.statSync(f).isDirectory() ? f : path.dirname(f)).toLowerCase())
         );
 
-        const item = activeEntry ? resolveWallpaperItem(port, activeEntry, activeDirs) : null;
+        const item = activeEntry
+            ? resolveWallpaperItem(port, activeEntry, activeDirs, wproperties, chosenMonitor)
+            : null;
 
         return {
             ok: true,
@@ -564,8 +1379,9 @@ export async function listWallpaperEngineLibrary(
         const port = await ensureStreamServer();
         let monitors: string[] = [];
         let selected: Record<string, string> = {};
+        let wproperties: Record<string, Record<string, Record<string, any>>> = {};
         if (discovered.configPath && fs.existsSync(discovered.configPath)) {
-            ({ monitors, selected } = readConfigMonitors(discovered.configPath));
+            ({ monitors, selected, wproperties } = readWeConfig(discovered.configPath));
         }
 
         const chosenMonitor = preferredMonitor && preferredMonitor !== "auto" && selected[preferredMonitor]
@@ -593,15 +1409,15 @@ export async function listWallpaperEngineLibrary(
         }
 
         const resolved = await Promise.all(
-            candidateFolders.map(async ({ folder, id }) => resolveWallpaperItem(port, folder, activeDirs, id))
+            candidateFolders.map(async ({ folder, id }) => resolveWallpaperItem(port, folder, activeDirs, wproperties, chosenMonitor, id))
         );
         const items = resolved.filter((item): item is WallpaperEngineItem => Boolean(item && item.mediaKind !== "unsupported"));
 
         items.sort((a, b) => {
             if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
-            if ((a.mediaKind === "video") !== (b.mediaKind === "video")) {
-                return a.mediaKind === "video" ? -1 : 1;
-            }
+            const aIsVid = a.mediaKind === "video" || a.sceneFullKind === "video";
+            const bIsVid = b.mediaKind === "video" || b.sceneFullKind === "video";
+            if (aIsVid !== bIsVid) return aIsVid ? -1 : 1;
             return a.title.localeCompare(b.title);
         });
 
@@ -628,18 +1444,37 @@ export async function listWallpaperEngineLibrary(
 export async function resolveWallpaperEngineMediaUrl(
     _: IpcMainInvokeEvent,
     filePath: string,
-    customPath?: string
-): Promise<{ ok: boolean; streamUrl?: string; error?: string; }> {
+    customPath?: string,
+    preferredMonitor?: string
+): Promise<{ ok: boolean; item?: WallpaperEngineItem | null; streamUrl?: string; error?: string; }> {
     try {
-        await discoverPaths(customPath);
+        const discovered = await discoverPaths(customPath);
         if (!filePath || !fs.existsSync(filePath)) {
-            return { ok: false, error: "Synced Wallpaper Engine media file no longer exists on disk." };
+            return { ok: false, error: "Synced Wallpaper Engine folder/file no longer exists on disk." };
         }
+        const port = await ensureStreamServer();
+        const stat = fs.statSync(filePath);
+        if (stat.isDirectory()) {
+            let monitors: string[] = [];
+            let selected: Record<string, string> = {};
+            let wproperties: Record<string, Record<string, Record<string, any>>> = {};
+            if (discovered?.configPath && fs.existsSync(discovered.configPath)) {
+                ({ monitors, selected, wproperties } = readWeConfig(discovered.configPath));
+            }
+            const chosenMonitor = preferredMonitor && preferredMonitor !== "auto" && selected[preferredMonitor]
+                ? preferredMonitor
+                : monitors[0] || "";
+            const activeDirs = new Set(
+                Object.values(selected).map(f => path.resolve(fs.existsSync(f) && fs.statSync(f).isDirectory() ? f : path.dirname(f)).toLowerCase())
+            );
+            const item = resolveWallpaperItem(port, filePath, activeDirs, wproperties, chosenMonitor);
+            return { ok: Boolean(item), item, streamUrl: item?.sceneFullUrl || item?.streamUrl };
+        }
+
         registerAllowedRoots([path.dirname(filePath)]);
         if (!isAllowedMediaFile(filePath)) {
             return { ok: false, error: "File is not an allowed Wallpaper Engine video or image asset." };
         }
-        const port = await ensureStreamServer();
         return { ok: true, streamUrl: buildStreamUrl(port, path.resolve(filePath)) };
     } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : String(err) };

@@ -390,6 +390,27 @@
     padding: 6px 8px;
 }
 
+.vc-vw-profile-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: var(--dp-r-row, 12px);
+    background: var(--dp-fill-4, var(--background-mod-subtle, rgba(120, 120, 128, 0.12)));
+    border: 1px solid var(--dp-hairline, var(--border-subtle, rgba(255, 255, 255, 0.12)));
+}
+
+.vc-vw-accent-dot {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.45);
+    flex-shrink: 0;
+}
+
 .vc-vw-hidden-input {
     display: none;
 }
