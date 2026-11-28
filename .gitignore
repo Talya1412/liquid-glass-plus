@@ -1,0 +1,28 @@
+# OS & editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Local Equicord / Discord private exports & backups
+settings.json
+*.bak
+*.bak-*
+quickCss.css
+node_modules/
+dist/
+
+# Local media / personal wallpaper assets
+*.mp4
+*.webm
+*.mkv
+*.mov
+*.png
+*.jpg
+*.jpeg
+*.webp
+!docs/*.png
+!docs/*.webp

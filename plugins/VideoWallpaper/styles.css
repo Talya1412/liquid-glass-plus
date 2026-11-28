@@ -1,0 +1,245 @@
+.vc-vw-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px;
+    margin-bottom: 16px;
+    border-radius: var(--dp-r-card, 16px);
+    background: var(--dp-card-bg, var(--background-surface-high, rgba(255, 255, 255, 0.05)));
+    border: 1px solid var(--dp-hairline, var(--border-subtle, rgba(255, 255, 255, 0.12)));
+    box-shadow: var(--dp-card-shadow, inset 0 1px 0 rgba(255, 255, 255, 0.14));
+}
+
+.vc-vw-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.vc-vw-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    background: var(--background-mod-subtle, rgba(255, 255, 255, 0.08));
+    border: 1px solid var(--dp-hairline, rgba(255, 255, 255, 0.12));
+    color: var(--text-default);
+}
+
+.vc-vw-badge-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--status-positive, #34c759);
+    box-shadow: 0 0 8px var(--status-positive, #34c759);
+}
+
+.vc-vw-badge[data-state="paused"] .vc-vw-badge-dot {
+    background: var(--status-warning, #ff9f0a);
+    box-shadow: 0 0 8px var(--status-warning, #ff9f0a);
+}
+
+.vc-vw-badge[data-state="error"] .vc-vw-badge-dot {
+    background: var(--status-danger, #ff453a);
+    box-shadow: 0 0 8px var(--status-danger, #ff453a);
+}
+
+.vc-vw-badge[data-state="loading"] .vc-vw-badge-dot {
+    background: var(--text-link, #0a84ff);
+    box-shadow: 0 0 8px var(--text-link, #0a84ff);
+}
+
+.vc-vw-preview-box {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    max-height: 216px;
+    border-radius: 14px;
+    overflow: hidden;
+    background: rgba(0, 0, 0, 0.35);
+    border: 1px solid var(--dp-hairline, var(--border-subtle, rgba(255, 255, 255, 0.14)));
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.vc-vw-preview-box[data-dragging="true"] {
+    border-color: var(--text-link, #0a84ff);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--text-link, #0a84ff) 45%, transparent);
+}
+
+.vc-vw-preview-video {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.vc-vw-preview-scrim {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+.vc-vw-preview-drop-hint {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-size: 13px;
+    font-weight: 600;
+    color: #fff;
+    background: rgba(10, 132, 255, 0.28);
+    backdrop-filter: blur(8px);
+    pointer-events: none;
+}
+
+.vc-vw-preview-meta {
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    pointer-events: none;
+}
+
+.vc-vw-chip {
+    max-width: 100%;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #fff;
+    background: rgba(12, 14, 22, 0.68);
+    backdrop-filter: blur(10px);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.vc-vw-actions,
+.vc-vw-presets {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.vc-vw-section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 2px;
+}
+
+.vc-vw-section-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+.vc-vw-save-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.vc-vw-name-input {
+    flex: 1;
+    min-width: 0;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 10px;
+    border: 1px solid var(--dp-hairline, var(--border-subtle, rgba(255, 255, 255, 0.14)));
+    background: var(--input-background-default, rgba(120, 120, 128, 0.14));
+    color: var(--text-default);
+    font-size: 13px;
+    outline: none;
+    transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.vc-vw-name-input:focus {
+    border-color: var(--text-link, #0a84ff);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--text-link, #0a84ff) 30%, transparent);
+}
+
+.vc-vw-library {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+    gap: 8px;
+}
+
+.vc-vw-lib-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: var(--dp-r-row, 12px);
+    background: var(--dp-fill-4, var(--background-mod-subtle, rgba(120, 120, 128, 0.12)));
+    border: 1px solid var(--dp-hairline, var(--border-subtle, rgba(255, 255, 255, 0.12)));
+    cursor: pointer;
+    transition: background-color var(--dp-snap-t, 140ms) var(--dp-snap, ease), border-color var(--dp-snap-t, 140ms) var(--dp-snap, ease), transform var(--dp-snap-t, 140ms) var(--dp-snap, ease);
+}
+
+.vc-vw-lib-item:hover {
+    background: var(--background-mod-normal, rgba(120, 120, 128, 0.2));
+    transform: translateY(-1px);
+}
+
+.vc-vw-lib-item[data-active="true"] {
+    border-color: var(--text-link, #0a84ff);
+    background: color-mix(in srgb, var(--background-brand, #0071e3) 18%, transparent);
+}
+
+.vc-vw-lib-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.vc-vw-lib-name {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-default);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.vc-vw-lib-sub {
+    font-size: 11px;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.vc-vw-lib-del {
+    flex-shrink: 0;
+    border: 0;
+    padding: 4px 6px;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.vc-vw-lib-del:hover {
+    background: color-mix(in srgb, var(--status-danger, #ff453a) 20%, transparent);
+    color: var(--status-danger, #ff453a);
+}
+
+.vc-vw-hidden-input {
+    display: none;
+}

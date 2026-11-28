@@ -1,0 +1,1103 @@
+/**
+ * @name Dapple Liquid Glass+
+ * @description Comprehensive Liquid Glass enhancement add-on for Dapple (optical SVG refraction, specular rims, unified glass cards, spring physics, luminous text glow, and VideoWallpaper integration).
+ * @author Talya1412
+ * @version 2.0.0
+ * @website https://github.com/Talya1412/dapple-liquid-glass-plus
+ * @source https://github.com/Talya1412/dapple-liquid-glass-plus
+ * @updateUrl https://raw.githubusercontent.com/Talya1412/dapple-liquid-glass-plus/main/themes/Dapple-LiquidGlass-Plus.theme.css
+ */
+
+/* ==========================================================================
+   Dapple Liquid Glass+ v2.0 (Equicord / Vencord / BetterDiscord Add-On)
+   Companion enhancement layer for anthonyf2312/Dapple.
+   - Deep curved optical SVG refraction lenses
+   - Vibrant translucent glass blend + Dark/Darker/Midnight & Light parity
+   - Unified inner card tokens, Profile/Account popout glass, Expression Picker fix
+   - Backdrop-safe Apple spring animations & luminous highlight text glow
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   01. Wallpapers, Optical Lenses & Tunable Knobs
+   -------------------------------------------------------------------------- */
+html:root {
+  /* Optional custom wallpapers (uncomment to override Dapple's built-in wallpaper) */
+  /* --dp-wallpaper-dark: url("https://example.com/dark.jpg"); */
+  /* --dp-wallpaper-light: url("https://example.com/light.jpg"); */
+
+  /* High-curvature Liquid Glass optical displacement lenses */
+  --dp-lens-composer: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cfilter%20id%3D'l'%20x%3D'0'%20y%3D'0'%20width%3D'4000'%20height%3D'400'%20filterUnits%3D'userSpaceOnUse'%20primitiveUnits%3D'userSpaceOnUse'%20color-interpolation-filters%3D'sRGB'%3E%3CfeFlood%20flood-color%3D'rgb(128%2C128%2C0)'%20x%3D'0'%20y%3D'0'%20width%3D'4000'%20height%3D'400'%20result%3D'n'%2F%3E%3CfeFlood%20flood-color%3D'rgb(128%2C255%2C0)'%20x%3D'0'%20y%3D'0'%20width%3D'4000'%20height%3D'16'%20result%3D't'%2F%3E%3CfeMerge%20result%3D'm0'%3E%3CfeMergeNode%20in%3D'n'%2F%3E%3CfeMergeNode%20in%3D't'%2F%3E%3C%2FfeMerge%3E%3CfeGaussianBlur%20in%3D'm0'%20stdDeviation%3D'7'%20result%3D'm'%2F%3E%3CfeDisplacementMap%20in%3D'SourceGraphic'%20in2%3D'm'%20scale%3D'58'%20xChannelSelector%3D'R'%20yChannelSelector%3D'G'%2F%3E%3C%2Ffilter%3E%3C%2Fsvg%3E#l");
+  --dp-lens-tool: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cfilter%20id%3D'l'%20x%3D'0'%20y%3D'0'%20width%3D'4000'%20height%3D'44'%20filterUnits%3D'userSpaceOnUse'%20primitiveUnits%3D'userSpaceOnUse'%20color-interpolation-filters%3D'sRGB'%3E%3CfeFlood%20flood-color%3D'rgb(128%2C128%2C0)'%20x%3D'0'%20y%3D'0'%20width%3D'4000'%20height%3D'44'%20result%3D'n'%2F%3E%3CfeFlood%20flood-color%3D'rgb(128%2C255%2C0)'%20x%3D'0'%20y%3D'0'%20width%3D'4000'%20height%3D'10'%20result%3D't'%2F%3E%3CfeFlood%20flood-color%3D'rgb(128%2C0%2C0)'%20x%3D'0'%20y%3D'34'%20width%3D'4000'%20height%3D'10'%20result%3D'b'%2F%3E%3CfeMerge%20result%3D'm0'%3E%3CfeMergeNode%20in%3D'n'%2F%3E%3CfeMergeNode%20in%3D't'%2F%3E%3CfeMergeNode%20in%3D'b'%2F%3E%3C%2FfeMerge%3E%3CfeGaussianBlur%20in%3D'm0'%20stdDeviation%3D'5'%20result%3D'm'%2F%3E%3CfeDisplacementMap%20in%3D'SourceGraphic'%20in2%3D'm'%20scale%3D'44'%20xChannelSelector%3D'R'%20yChannelSelector%3D'G'%2F%3E%3C%2Ffilter%3E%3C%2Fsvg%3E#l");
+  --dp-lens-glass: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cfilter%20id%3D'l'%20x%3D'0'%20y%3D'0'%20width%3D'4000'%20height%3D'400'%20filterUnits%3D'userSpaceOnUse'%20primitiveUnits%3D'userSpaceOnUse'%20color-interpolation-filters%3D'sRGB'%3E%3CfeFlood%20flood-color%3D'rgb(128%2C128%2C0)'%20x%3D'0'%20y%3D'0'%20width%3D'4000'%20height%3D'400'%20result%3D'n'%2F%3E%3CfeFlood%20flood-color%3D'rgb(128%2C255%2C0)'%20x%3D'0'%20y%3D'0'%20width%3D'4000'%20height%3D'12'%20result%3D't'%2F%3E%3CfeMerge%20result%3D'm0'%3E%3CfeMergeNode%20in%3D'n'%2F%3E%3CfeMergeNode%20in%3D't'%2F%3E%3C%2FfeMerge%3E%3CfeGaussianBlur%20in%3D'm0'%20stdDeviation%3D'6'%20result%3D'm'%2F%3E%3CfeDisplacementMap%20in%3D'SourceGraphic'%20in2%3D'm'%20scale%3D'32'%20xChannelSelector%3D'R'%20yChannelSelector%3D'G'%2F%3E%3C%2Ffilter%3E%3C%2Fsvg%3E#l");
+
+  /* Quick customization knobs (Dapple AA-safe accent) */
+  --dapple-accent: #0071e3;
+  --dapple-gap: 9px;
+  --dapple-corners: 22px;
+
+  /* Crisp optical refraction + vibrant color blend for Liquid Glass controls */
+  --dp-control-filter: var(--dp-lens-tool, blur(0)) blur(3px) saturate(calc(2.45 * var(--dp-sat))) contrast(1.06) brightness(1.06);
+  --dp-control-filter-tall: var(--dp-lens-composer, blur(0)) blur(4px) saturate(calc(2.45 * var(--dp-sat))) contrast(1.06) brightness(1.06);
+  --dp-chip-filter: var(--dp-lens-glass, blur(0)) blur(12px) saturate(calc(2.35 * var(--dp-sat))) contrast(1.05) brightness(0.92);
+}
+
+/* --------------------------------------------------------------------------
+   02. Unified Liquid Glass Optics & Card Tokens (Dark/Darker/Midnight & Light)
+   -------------------------------------------------------------------------- */
+html.theme-dark,
+html.theme-darker,
+html.theme-midnight {
+  --dp-panel-filter: blur(13px) saturate(calc(2.35 * var(--dp-sat))) contrast(1.05) brightness(0.88);
+  --dp-dock-filter: blur(11px) saturate(calc(2.45 * var(--dp-sat))) contrast(1.05) brightness(0.96);
+  --dp-content-filter: blur(16px) saturate(calc(2.2 * var(--dp-sat))) contrast(1.04) brightness(0.78);
+  --dp-menu-filter: var(--dp-lens-glass, blur(0)) blur(20px) saturate(calc(2.35 * var(--dp-sat))) contrast(1.06) brightness(0.84);
+  --dp-sheet-filter: blur(26px) saturate(calc(2.25 * var(--dp-sat))) contrast(1.05) brightness(0.78);
+
+  --dp-panel-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.04) 32%, rgba(255, 255, 255, 0.01) 60%, rgba(255, 255, 255, 0.08) 100%), color-mix(in srgb, var(--dp-accent) 7%, rgba(16, 20, 32, 0.15));
+  --dp-dock-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.06) 42%, rgba(255, 255, 255, 0.15) 100%), color-mix(in srgb, var(--dp-accent) 8%, rgba(14, 18, 30, 0.16));
+  --dp-content-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.03) 28%, rgba(255, 255, 255, 0.05) 100%), color-mix(in srgb, var(--dp-accent) 4%, rgba(12, 15, 26, 0.20));
+  --dp-control-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0.07) 55%, rgba(255, 255, 255, 0.15)), color-mix(in srgb, var(--dp-accent) 9%, rgba(20, 24, 38, 0.18));
+  --dp-composer-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.06) 52%, rgba(255, 255, 255, 0.14)), color-mix(in srgb, var(--dp-accent) 7%, rgba(18, 22, 34, 0.22));
+  --dp-menu-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.20) 0%, rgba(255, 255, 255, 0.04) 38%, rgba(255, 255, 255, 0.09) 100%), color-mix(in srgb, var(--dp-accent) 7%, rgba(18, 22, 36, 0.34));
+  --dp-sheet-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.03) 36%, rgba(255, 255, 255, 0.07) 100%), color-mix(in srgb, var(--dp-accent) 6%, rgba(16, 20, 32, 0.38));
+  --dp-edge: rgba(12, 16, 26, 0.20);
+
+  --dp-card-bg: linear-gradient(150deg, rgba(255, 255, 255, 0.15), rgba(255, 255, 255, 0.03) 52%, rgba(255, 255, 255, 0.07));
+  --dp-card-shadow: inset 0 0 0 1px var(--dp-hairline), inset 0 1px 0 rgba(255, 255, 255, 0.30), var(--dp-depth-low);
+  --dp-profile-shell-bg: linear-gradient(150deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.03) 48%, rgba(255, 255, 255, 0.08)), color-mix(in srgb, var(--profile-gradient-primary-color, var(--dp-accent)) 16%, rgba(16, 20, 32, 0.34));
+  --dp-profile-panel-bg: linear-gradient(150deg, rgba(255, 255, 255, 0.15), rgba(255, 255, 255, 0.03) 50%, rgba(255, 255, 255, 0.07)), color-mix(in srgb, var(--dp-accent) 6%, rgba(16, 20, 32, 0.28));
+
+  --dp-panel-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.32), inset 0 1.5px 1.5px rgba(255, 255, 255, 0.62), inset 0 -1px 1px rgba(255, 255, 255, 0.14);
+  --dp-content-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.24), inset 0 1.5px 1.5px rgba(255, 255, 255, 0.44), inset 0 -1px 1px rgba(255, 255, 255, 0.08);
+  --dp-chip-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.38), inset 0 1.5px 2px rgba(255, 255, 255, 0.68), inset 0 -1px 1px rgba(255, 255, 255, 0.20);
+  --dp-control-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.36), inset 0 1.5px 2px rgba(255, 255, 255, 0.68), inset 0 -1px 1px rgba(255, 255, 255, 0.20), var(--dp-depth-mid);
+  --dp-menu-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.34), inset 0 1.5px 1.5px rgba(255, 255, 255, 0.56), inset 0 -1px 1px rgba(255, 255, 255, 0.12), var(--dp-depth-high);
+  --dp-sheet-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.32), inset 0 1.5px 1.5px rgba(255, 255, 255, 0.52), 0 32px 96px rgba(0, 0, 0, 0.55);
+}
+
+html.theme-light {
+  --dp-panel-filter: blur(14px) saturate(calc(2.1 * var(--dp-sat))) contrast(var(--dp-lift-panel, 0.5)) brightness(1.16);
+  --dp-content-filter: blur(18px) saturate(calc(1.95 * var(--dp-sat))) contrast(var(--dp-lift-content, 0.44)) brightness(1.16);
+  --dp-menu-filter: var(--dp-lens-glass, blur(0)) blur(22px) saturate(calc(2.0 * var(--dp-sat))) contrast(0.55) brightness(1.24);
+  --dp-chip-filter: var(--dp-lens-glass, blur(0)) blur(14px) saturate(calc(2.1 * var(--dp-sat))) contrast(var(--dp-lift-panel, 0.5)) brightness(1.18);
+
+  --dp-panel-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.54) 0%, rgba(255, 255, 255, 0.16) 40%, rgba(255, 255, 255, 0.08) 100%), rgba(255, 255, 255, 0.28);
+  --dp-content-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0.14) 35%, rgba(255, 255, 255, 0.08) 100%), rgba(255, 255, 255, 0.36);
+  --dp-menu-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.58) 0%, rgba(255, 255, 255, 0.20) 42%, rgba(255, 255, 255, 0.14) 100%), rgba(248, 250, 255, 0.58);
+
+  --dp-card-bg: linear-gradient(150deg, rgba(255, 255, 255, 0.58), rgba(255, 255, 255, 0.20) 52%, rgba(255, 255, 255, 0.30));
+  --dp-card-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.96), var(--dp-depth-low);
+  --dp-profile-shell-bg: linear-gradient(150deg, rgba(255, 255, 255, 0.56), rgba(255, 255, 255, 0.18) 48%, rgba(255, 255, 255, 0.28)), color-mix(in srgb, var(--profile-gradient-primary-color, var(--dp-accent)) 14%, rgba(248, 250, 255, 0.56));
+  --dp-profile-panel-bg: linear-gradient(150deg, rgba(255, 255, 255, 0.52), rgba(255, 255, 255, 0.16) 50%, rgba(255, 255, 255, 0.24)), color-mix(in srgb, var(--dp-accent) 6%, rgba(248, 250, 255, 0.48));
+
+  --dp-panel-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.85), inset 0 1.5px 1.5px rgba(255, 255, 255, 1);
+  --dp-content-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.72), inset 0 1.5px 1px rgba(255, 255, 255, 0.94);
+  --dp-chip-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.88), inset 0 1.5px 1.5px rgba(255, 255, 255, 1);
+  --dp-control-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.90), inset 0 1.5px 1.5px rgba(255, 255, 255, 1), var(--dp-depth-mid);
+  --dp-menu-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.88), inset 0 1.5px 1px rgba(255, 255, 255, 1), 0 0 0 0.5px rgba(0, 0, 0, 0.08), var(--dp-depth-high);
+}
+
+/* --------------------------------------------------------------------------
+   03. Title Bar & Traffic Lights
+   -------------------------------------------------------------------------- */
+:is([class^="winButton_"], [class*=" winButton_"]) {
+  transition: transform var(--dp-snap-t) var(--dp-snap), background-color var(--dp-snap-t) var(--dp-snap), filter var(--dp-snap-t) var(--dp-snap);
+}
+:is([class^="winButtons_"], [class*=" winButtons_"]):hover :is([class^="winButton_"], [class*=" winButton_"]):hover {
+  transform: scale(1.12);
+  filter: brightness(1.08);
+}
+
+:is([class^="backForwardButtons_"], [class*=" backForwardButtons_"]),
+[data-fullscreen] > :is([class^="bar_"], [class*=" bar_"]) > :is([class^="title_"], [class*=" title_"]) > * {
+  transition: transform var(--dp-snap-t) var(--dp-snap), filter var(--dp-snap-t) var(--dp-snap);
+}
+[data-fullscreen] > :is([class^="bar_"], [class*=" bar_"]) > :is([class^="title_"], [class*=" title_"]) > *:hover {
+  filter: brightness(1.06);
+}
+
+/* --------------------------------------------------------------------------
+   04. Dock (Server Rail), Squircle Clipping & Guild Folders
+   -------------------------------------------------------------------------- */
+[data-list-id="guildsnav"] foreignObject,
+[data-list-id="guildsnav"] foreignObject > *,
+[data-list-id="guildsnav"] :is([class^="childWrapper_"], [class*=" childWrapper_"]),
+[data-list-id="guildsnav"] :is([class^="childWrapperNoHoverBg_"], [class*=" childWrapperNoHoverBg_"]),
+[data-list-id="guildsnav"] :is([class^="icon_"], [class*=" icon_"]),
+[data-list-id="guildsnav"] foreignObject img,
+:is([class^="appIconSelection_"], [class*=" appIconSelection_"]),
+:is([class^="appIconSelection_"], [class*=" appIconSelection_"]) > * {
+  border-radius: var(--dp-r-icon) !important;
+  corner-shape: squircle;
+  overflow: hidden !important;
+}
+
+[data-list-id="guildsnav"] :is([class^="folderGroup_"], [class*=" folderGroup_"]) {
+  margin-block: 2px;
+}
+[data-list-id="guildsnav"] :is([class^="folderGroupBackground_"], [class*=" folderGroupBackground_"]) {
+  border-radius: var(--dp-r-icon) !important;
+  corner-shape: squircle;
+  background: var(--dp-fill-3) !important;
+  box-shadow: inset 0 0 0 1px var(--dp-hairline), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  transition: background-color var(--dp-spring-t) var(--dp-spring);
+}
+[data-list-id="guildsnav"] :is([class^="guildSeparator_"], [class*=" guildSeparator_"]) {
+  width: 24px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--dp-hairline);
+}
+[data-list-id="guildsnav"] :is([class^="circleIconButton_"], [class*=" circleIconButton_"]) {
+  background: var(--dp-fill-2) !important;
+  box-shadow: inset 0 0 0 1px var(--dp-hairline), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  transition: background-color var(--dp-snap-t) var(--dp-snap), color var(--dp-snap-t) var(--dp-snap), transform var(--dp-spring-t) var(--dp-spring);
+}
+[data-list-id="guildsnav"] :is([class^="circleIconButton_"], [class*=" circleIconButton_"]) svg {
+  transition: transform var(--dp-spring-t) var(--dp-spring);
+}
+[data-list-id="guildsnav"] :is([class^="circleIconButton_"], [class*=" circleIconButton_"]):hover {
+  background: var(--dp-accent) !important;
+  color: var(--dp-on-accent) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 4px 14px color-mix(in srgb, var(--dp-accent) 40%, transparent);
+}
+[data-list-id="guildsnav"] :is([class^="circleIconButton_"], [class*=" circleIconButton_"]):hover svg {
+  transform: rotate(90deg) scale(1.08);
+}
+[data-list-id="guildsnav"] :is([class^="item_"], [class*=" item_"]) {
+  box-shadow: 0 0 8px color-mix(in srgb, var(--dp-label) 45%, transparent);
+  transition: height var(--dp-spring-t) var(--dp-spring), opacity var(--dp-snap-t) var(--dp-snap);
+}
+:is([class^="numberBadge_"], [class*=" numberBadge_"]) {
+  animation: dp-badge-pop var(--dp-spring-t) var(--dp-spring);
+}
+
+/* --------------------------------------------------------------------------
+   05. Sidebar (Channels & DM Source Lists), Voice Users & User Dock
+   -------------------------------------------------------------------------- */
+[data-fullscreen] :is([class^="sidebarList_"], [class*=" sidebarList_"]) :is([class^="bannerImg_"], [class*=" bannerImg_"]) {
+  mask-image: linear-gradient(to bottom, #000 52%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 52%, transparent 100%);
+}
+
+:is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="link_"], [class*=" link_"]) {
+  transition: background-color var(--dp-snap-t) var(--dp-snap), transform var(--dp-snap-t) var(--dp-snap), box-shadow var(--dp-snap-t) var(--dp-snap);
+}
+:is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="link_"], [class*=" link_"]) svg {
+  transition: transform var(--dp-snap-t) var(--dp-snap);
+}
+:is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="link_"], [class*=" link_"]):hover {
+  background: var(--dp-fill-3) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transform: translateX(3px);
+}
+:is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="link_"], [class*=" link_"]):hover svg {
+  transform: scale(1.12);
+}
+
+:is([class^="modeSelected_"], [class*=" modeSelected_"]) :is([class^="link_"], [class*=" link_"]) {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 55%), var(--dp-accent-selected) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.50), 0 4px 16px color-mix(in srgb, var(--dp-accent) 38%, transparent) !important;
+  animation: dp-accent-breathe 3.8s ease-in-out infinite;
+}
+:is([class^="modeUnreadImportant_"], [class*=" modeUnreadImportant_"]) :is([class^="name_"], [class*=" name_"]) {
+  font-weight: 600;
+  color: var(--dp-label) !important;
+}
+:is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="unread_"], [class*=" unread_"]) {
+  animation: dp-unread-pulse 2.6s ease-in-out infinite;
+}
+
+/* DM Search Pill & Private Channel Rows */
+:is([class^="privateChannels_"], [class*=" privateChannels_"]) :is([class^="searchBarComponent_"], [class*=" searchBarComponent_"]) {
+  border-radius: var(--dp-capsule) !important;
+  background: var(--dp-fill-3) !important;
+  border: 1px solid var(--dp-hairline) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+:is([class^="privateChannels_"], [class*=" privateChannels_"]) :is([class^="interactive_"], [class*=" interactive_"]) {
+  border-radius: var(--dp-r-row) !important;
+  corner-shape: squircle;
+  transition: background-color var(--dp-snap-t) var(--dp-snap), transform var(--dp-snap-t) var(--dp-snap), box-shadow var(--dp-snap-t) var(--dp-snap);
+}
+:is([class^="privateChannels_"], [class*=" privateChannels_"]) :is([class^="interactive_"], [class*=" interactive_"]):hover {
+  background: var(--dp-fill-3) !important;
+  transform: translateX(3px);
+}
+:is([class^="privateChannels_"], [class*=" privateChannels_"]) :is([class^="interactive_"], [class*=" interactive_"]):is([class^="selected_"], [class*=" selected_"], [aria-current="page"]) {
+  background: var(--dp-selected-bg) !important;
+  box-shadow: var(--dp-selected-shadow) !important;
+}
+:is([class^="privateChannels_"], [class*=" privateChannels_"]) :is([class^="interactive_"], [class*=" interactive_"]):is([class^="selected_"], [class*=" selected_"], [aria-current="page"]) * {
+  color: var(--dp-on-accent) !important;
+}
+
+/* Voice users, speaking pulse & user limit badge */
+:is([class^="voiceUser_"], [class*=" voiceUser_"]) {
+  border-radius: var(--dp-r-row);
+  corner-shape: squircle;
+  transition: background-color var(--dp-snap-t) var(--dp-snap);
+}
+:is([class^="voiceUser_"], [class*=" voiceUser_"]):hover {
+  background: var(--dp-fill-4);
+}
+:is([class^="avatarSpeakingOutline_"], [class*=" avatarSpeakingOutline_"]) {
+  animation: dp-speaking-ring 1.5s ease-in-out infinite !important;
+}
+:is([class^="wrapper_"], [class*=" wrapper_"]):has(> :is([class^="users_"], [class*=" users_"]) + :is([class^="total_"], [class*=" total_"])) {
+  border-radius: var(--dp-capsule) !important;
+  overflow: hidden;
+  border: 1px solid var(--dp-hairline);
+}
+
+/* User Panel & RTC Voice Status Bar */
+[data-fullscreen] :is([class^="panels_"], [class*=" panels_"]) :is([class^="connection_"], [class*=" connection_"]) {
+  border-bottom: 1px solid var(--dp-hairline);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.08), transparent);
+}
+[data-fullscreen] :is([class^="panels_"], [class*=" panels_"]) button {
+  border-radius: 10px;
+  transition: background-color var(--dp-snap-t) var(--dp-snap), transform var(--dp-snap-t) var(--dp-snap);
+}
+[data-fullscreen] :is([class^="panels_"], [class*=" panels_"]) button:hover {
+  background: var(--dp-fill-2) !important;
+}
+[data-fullscreen] :is([class^="panels_"], [class*=" panels_"]) button:active {
+  transform: scale(0.92);
+}
+[data-fullscreen] :is([class^="panels_"], [class*=" panels_"]) button[aria-checked="true"] {
+  background: color-mix(in srgb, var(--dp-red) 18%, transparent) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dp-red) 44%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.2) !important;
+}
+
+/* --------------------------------------------------------------------------
+   06. Toolbar, Search Bar, Channel Notices & Chat Transcript
+   -------------------------------------------------------------------------- */
+:is([class^="upperContainer_"], [class*=" upperContainer_"]) :is([class^="toolbar_"], [class*=" toolbar_"]) :is([class^="searchBar_"], [class*=" searchBar_"]) {
+  transition: width var(--dp-spring-t) var(--dp-spring), box-shadow var(--dp-snap-t) var(--dp-snap), background-color var(--dp-snap-t) var(--dp-snap);
+}
+:is([class^="upperContainer_"], [class*=" upperContainer_"]) :is([class^="toolbar_"], [class*=" toolbar_"]) :is([class^="searchBar_"], [class*=" searchBar_"]):focus-within {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dp-tint) 55%, transparent);
+}
+:is([class^="upperContainer_"], [class*=" upperContainer_"]) :is([class^="toolbar_"], [class*=" toolbar_"]) :is([class^="iconWrapper_"], [class*=" iconWrapper_"]) {
+  border-radius: var(--dp-capsule);
+  transition: background-color var(--dp-snap-t) var(--dp-snap), transform var(--dp-snap-t) var(--dp-snap);
+}
+:is([class^="upperContainer_"], [class*=" upperContainer_"]) :is([class^="toolbar_"], [class*=" toolbar_"]) :is([class^="iconWrapper_"], [class*=" iconWrapper_"]) svg {
+  transition: transform var(--dp-snap-t) var(--dp-snap);
+}
+:is([class^="upperContainer_"], [class*=" upperContainer_"]) :is([class^="toolbar_"], [class*=" toolbar_"]) :is([class^="iconWrapper_"], [class*=" iconWrapper_"]):hover {
+  background: var(--dp-fill-3);
+}
+:is([class^="upperContainer_"], [class*=" upperContainer_"]) :is([class^="toolbar_"], [class*=" toolbar_"]) :is([class^="iconWrapper_"], [class*=" iconWrapper_"]):hover svg {
+  transform: scale(1.1);
+}
+:is([class^="upperContainer_"], [class*=" upperContainer_"]) :is([class^="toolbar_"], [class*=" toolbar_"]) :is([class^="iconWrapper_"], [class*=" iconWrapper_"]):active {
+  transform: scale(0.92);
+}
+
+:is([class^="chatHeaderBar_"], [class*=" chatHeaderBar_"]) {
+  border-radius: var(--dp-r-card) !important;
+  box-shadow: var(--dp-menu-shadow) !important;
+}
+
+/* Chat messages, hover action pill, mentions, replies, date dividers & thread cards */
+:is([class^="messageListItem_"], [class*=" messageListItem_"]) {
+  animation: dp-msg-in 180ms var(--dp-spring);
+}
+:is([class^="messageListItem_"], [class*=" messageListItem_"]) > :is([class^="message_"], [class*=" message_"]):hover {
+  background: linear-gradient(90deg, var(--dp-fill-4), color-mix(in srgb, var(--dp-fill-4) 55%, transparent)) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+:is([class^="messageListItem_"], [class*=" messageListItem_"]) > :is([class^="mentioned_"], [class*=" mentioned_"]) {
+  box-shadow: inset 2px 0 0 var(--dp-orange), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+:is([class^="messageListItem_"], [class*=" messageListItem_"]) > :is([class^="replying_"], [class*=" replying_"]) {
+  box-shadow: inset 2px 0 0 var(--dp-tint), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+:is([class^="messageListItem_"], [class*=" messageListItem_"]) > :is([class^="ephemeral_"], [class*=" ephemeral_"]) {
+  border-radius: var(--dp-r-row);
+  background: color-mix(in srgb, var(--dp-tint) 8%, transparent) !important;
+  box-shadow: inset 2px 0 0 var(--dp-tint), inset 0 0 0 1px var(--dp-hairline);
+}
+:is([class^="messageListItem_"], [class*=" messageListItem_"]) :is([class^="cozy_"], [class*=" cozy_"]):has(:is([class^="spine_"], [class*=" spine_"])) {
+  border-radius: var(--dp-r-row);
+  background: var(--dp-card-bg);
+  box-shadow: var(--dp-card-shadow);
+  padding: 8px 12px;
+}
+
+:is([class^="message_"], [class*=" message_"]) :is([class^="avatar_"], [class*=" avatar_"]) {
+  transition: transform var(--dp-snap-t) var(--dp-snap);
+}
+:is([class^="message_"], [class*=" message_"]) :is([class^="avatar_"], [class*=" avatar_"]):hover {
+  transform: scale(1.07);
+}
+
+:is([class^="messageListItem_"], [class*=" messageListItem_"]) :is([class^="buttonsInner_"], [class*=" buttonsInner_"]) {
+  border-radius: var(--dp-capsule) !important;
+  background: var(--dp-menu-bg) !important;
+  backdrop-filter: var(--dp-menu-filter) !important;
+  box-shadow: var(--dp-control-shadow) !important;
+  border: 0 !important;
+  padding: 2px 4px;
+  animation: dp-pill-pop 220ms var(--dp-spring);
+}
+:is([class^="messageListItem_"], [class*=" messageListItem_"]) :is([class^="buttonsInner_"], [class*=" buttonsInner_"]) :is([class^="button_"], [class*=" button_"]) {
+  transition: transform var(--dp-snap-t) var(--dp-snap), background-color var(--dp-snap-t) var(--dp-snap);
+}
+:is([class^="messageListItem_"], [class*=" messageListItem_"]) :is([class^="buttonsInner_"], [class*=" buttonsInner_"]) :is([class^="button_"], [class*=" button_"]):hover {
+  transform: scale(1.15) translateY(-1px);
+}
+
+/* Glossy Inner Chat Cards: Embeds, Attachments, Forwarded Previews & Polls */
+:is([class^="embedFull_"], [class*=" embedFull_"]),
+:is([class^="attachment_"], [class*=" attachment_"]),
+:is([class^="wrapperAudio_"], [class*=" wrapperAudio_"]),
+:is([class^="forwardPreview_"], [class*=" forwardPreview_"]) {
+  border-radius: 14px !important;
+  background: var(--dp-card-bg) !important;
+  border: 0 !important;
+  box-shadow: var(--dp-card-shadow) !important;
+  transition: transform var(--dp-snap-t) var(--dp-snap), box-shadow var(--dp-snap-t) var(--dp-snap);
+}
+:is([class^="embedFull_"], [class*=" embedFull_"]):hover,
+:is([class^="attachment_"], [class*=" attachment_"]):hover,
+:is([class^="forwardPreview_"], [class*=" forwardPreview_"]):hover {
+  transform: translateY(-2px);
+}
+:is([class^="embedThumbnail_"], [class*=" embedThumbnail_"]),
+:is([class^="embedImage_"], [class*=" embedImage_"]) {
+  border-radius: 10px !important;
+  overflow: hidden;
+}
+
+:is([class^="markup_"], [class*=" markup_"]) pre {
+  border-radius: 12px;
+}
+:is([class^="markup_"], [class*=" markup_"]) code {
+  border-radius: 6px;
+  border: 1px solid var(--dp-hairline);
+}
+:is([class^="markup_"], [class*=" markup_"]) pre > code,
+:is([class^="codeContainer_"], [class*=" codeContainer_"]) {
+  border-radius: 12px !important;
+  border: 1px solid var(--dp-hairline) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+:is([class^="codeActions_"], [class*=" codeActions_"]) {
+  border-radius: 8px;
+  background: var(--dp-fill-2);
+  border: 1px solid var(--dp-hairline);
+}
+
+:is([class^="blockquoteContainer_"], [class*=" blockquoteContainer_"]) {
+  padding-block: 4px;
+  padding-inline-end: 10px;
+  border-radius: 10px;
+  background: var(--dp-fill-4);
+}
+:is([class^="blockquoteDivider_"], [class*=" blockquoteDivider_"]) {
+  border-radius: 999px;
+  background-color: var(--dp-tint) !important;
+}
+
+:is([class^="imageWrapper_"], [class*=" imageWrapper_"]),
+:is([class^="assetWrapper_"], [class*=" assetWrapper_"]) {
+  border-radius: 14px !important;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px var(--dp-hairline), 0 6px 20px rgba(0, 0, 0, 0.16);
+  transition: transform var(--dp-snap-t) var(--dp-snap);
+}
+:is([class^="imageWrapper_"], [class*=" imageWrapper_"]):hover {
+  transform: scale(1.012);
+}
+
+/* Polls & Voice Message Players */
+:is([class^="pollContainer_"], [class*=" pollContainer_"]),
+:is([class^="pollEmbed_"], [class*=" pollEmbed_"]) {
+  border-radius: var(--dp-r-card) !important;
+  background: var(--dp-card-bg) !important;
+  border: 0 !important;
+  box-shadow: var(--dp-card-shadow) !important;
+}
+:is([class^="pollAnswerOption_"], [class*=" pollAnswerOption_"]),
+:is([class^="pollOption_"], [class*=" pollOption_"]) {
+  border-radius: var(--dp-r-row) !important;
+  border: 1px solid var(--dp-hairline) !important;
+  overflow: hidden;
+}
+:is([class^="pollFill_"], [class*=" pollFill_"]) {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--dp-accent) 44%, transparent), color-mix(in srgb, var(--dp-tint) 34%, transparent)) !important;
+}
+
+:is([class^="waveformContainer_"], [class*=" waveformContainer_"]) {
+  border-radius: var(--dp-capsule) !important;
+  background: var(--dp-card-bg) !important;
+  border: 0 !important;
+  box-shadow: var(--dp-card-shadow) !important;
+}
+:is([class^="waveformContainer_"], [class*=" waveformContainer_"]) :is([class^="playButton_"], [class*=" playButton_"]) {
+  border-radius: 50% !important;
+  background: var(--dp-selected-bg) !important;
+  box-shadow: var(--dp-selected-shadow) !important;
+  transition: transform var(--dp-snap-t) var(--dp-snap);
+}
+:is([class^="waveformContainer_"], [class*=" waveformContainer_"]) :is([class^="playButton_"], [class*=" playButton_"]):hover {
+  transform: scale(1.08);
+}
+
+/* Reactions, Mentions, Spoilers, Bot Tags & Date/Unread Dividers */
+:is([class^="reaction_"], [class*=" reaction_"]) {
+  border-radius: var(--dp-capsule) !important;
+  background: var(--dp-fill-3) !important;
+  border: 1px solid var(--dp-hairline) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  transition: transform var(--dp-snap-t) var(--dp-snap), background-color var(--dp-snap-t) var(--dp-snap), border-color var(--dp-snap-t) var(--dp-snap);
+}
+:is([class^="reaction_"], [class*=" reaction_"]):hover {
+  transform: translateY(-2px) scale(1.07);
+  background: var(--dp-fill-2) !important;
+}
+:is([class^="reaction_"], [class*=" reaction_"]):active {
+  transform: scale(0.92);
+}
+:is([class^="reaction_"], [class*=" reaction_"]):is([class^="reactionMe_"], [class*=" reactionMe_"]) {
+  background: color-mix(in srgb, var(--dp-accent) 24%, transparent) !important;
+  border-color: color-mix(in srgb, var(--dp-accent) 62%, transparent) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 2px 10px color-mix(in srgb, var(--dp-accent) 26%, transparent);
+}
+
+.mention,
+:is([class^="mention_"], [class*=" mention_"]),
+:is([class^="roleMention_"], [class*=" roleMention_"]) {
+  border-radius: 6px !important;
+  padding-inline: 4px;
+  transition: background-color var(--dp-snap-t) var(--dp-snap), box-shadow var(--dp-snap-t) var(--dp-snap);
+}
+.mention:hover,
+:is([class^="roleMention_"], [class*=" roleMention_"]):hover {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dp-tint) 45%, transparent);
+}
+:is([class^="spoilerContainer_"], [class*=" spoilerContainer_"]),
+:is([class^="spoilerContent_"], [class*=" spoilerContent_"]) {
+  border-radius: 7px !important;
+}
+
+:is([class^="botTag_"], [class*=" botTag_"]) {
+  border-radius: var(--dp-capsule) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+:is([class^="divider_"], [class*=" divider_"]):is([class^="isUnread_"], [class*=" isUnread_"]) {
+  border-top-color: color-mix(in srgb, var(--dp-red) 75%, transparent) !important;
+}
+:is([class^="unreadPill_"], [class*=" unreadPill_"]) {
+  border-radius: var(--dp-capsule) !important;
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--dp-badge) 45%, transparent);
+}
+[data-list-id="chat-messages"] :is([class^="divider_"], [class*=" divider_"]):is([class^="hasContent_"], [class*=" hasContent_"]) :is([class^="content_"], [class*=" content_"]) {
+  padding: 2px 12px !important;
+  border-radius: var(--dp-capsule) !important;
+  background: var(--dp-fill-3) !important;
+  border: 1px solid var(--dp-hairline) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+/* --------------------------------------------------------------------------
+   07. Composer Capsule, Reply Shelf & Typing Pill
+   -------------------------------------------------------------------------- */
+form.form :is([class^="channelTextArea_"], [class*=" channelTextArea_"]) {
+  transition: box-shadow var(--dp-snap-t) var(--dp-snap);
+}
+form.form :is([class^="channelTextArea_"], [class*=" channelTextArea_"]):focus-within {
+  animation: dp-focus-aura 2.8s ease-in-out infinite !important;
+}
+form.form :is([class^="stackedBars_"], [class*=" stackedBars_"]) {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.08), transparent) !important;
+  border-bottom: 1px solid var(--dp-hairline) !important;
+  border-top-left-radius: 26px;
+  border-top-right-radius: 26px;
+}
+form.form :is([class^="replyBar_"], [class*=" replyBar_"]) {
+  background: transparent !important;
+}
+form.form :is([class^="typing_"], [class*=" typing_"]) {
+  left: 20px;
+  right: auto;
+  bottom: calc(100% + 4px);
+  width: fit-content;
+  max-width: calc(100% - 40px);
+  height: 22px;
+  padding-inline: 10px 12px !important;
+  border-radius: var(--dp-capsule);
+  background: var(--dp-chip-bg);
+  backdrop-filter: var(--dp-chip-filter);
+  box-shadow: var(--dp-chip-shadow);
+}
+form.form :is([class^="buttons_"], [class*=" buttons_"]) button,
+form.form :is([class^="attachButton_"], [class*=" attachButton_"]) {
+  transition: transform var(--dp-snap-t) var(--dp-snap), filter var(--dp-snap-t) var(--dp-snap);
+}
+form.form :is([class^="buttons_"], [class*=" buttons_"]) button:hover,
+form.form :is([class^="attachButton_"], [class*=" attachButton_"]):hover {
+  transform: translateY(-1.5px) scale(1.1);
+}
+form.form :is([class^="buttons_"], [class*=" buttons_"]) button:active,
+form.form :is([class^="attachButton_"], [class*=" attachButton_"]):active {
+  transform: scale(0.9);
+}
+
+/* --------------------------------------------------------------------------
+   08. Inspector (Member List), Friends & Active Now Cards
+   -------------------------------------------------------------------------- */
+:is([class^="membersGroup_"], [class*=" membersGroup_"]) {
+  letter-spacing: 0.02em;
+  color: var(--dp-label-3);
+}
+:is([class^="member_"], [class*=" member_"]) {
+  border-radius: var(--dp-r-row);
+  corner-shape: squircle;
+  transition: background-color var(--dp-snap-t) var(--dp-snap), transform var(--dp-snap-t) var(--dp-snap), opacity var(--dp-snap-t) var(--dp-snap);
+}
+:is([class^="member_"], [class*=" member_"]) :is([class^="avatar_"], [class*=" avatar_"]) {
+  transition: transform var(--dp-snap-t) var(--dp-snap);
+}
+:is([class^="member_"], [class*=" member_"]):hover {
+  background: var(--dp-fill-3) !important;
+  transform: translateX(3px);
+}
+:is([class^="member_"], [class*=" member_"]):hover :is([class^="avatar_"], [class*=" avatar_"]) {
+  transform: scale(1.08);
+}
+
+:is([class^="peopleListItem_"], [class*=" peopleListItem_"]) {
+  border-radius: var(--dp-r-row);
+  margin-inline: 8px;
+  padding-inline: 12px;
+  border-top-color: transparent !important;
+  transition: background-color var(--dp-snap-t) var(--dp-snap), transform var(--dp-snap-t) var(--dp-snap);
+}
+:is([class^="peopleListItem_"], [class*=" peopleListItem_"]):hover {
+  background: var(--dp-fill-3) !important;
+  box-shadow: inset 0 0 0 1px var(--dp-hairline), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  transform: translateX(2px);
+}
+:is([class^="nowPlayingColumn_"], [class*=" nowPlayingColumn_"]) :is([class^="itemCard_"], [class*=" itemCard_"]) {
+  border-radius: var(--dp-r-card) !important;
+  background: var(--dp-card-bg) !important;
+  border: 0 !important;
+  box-shadow: var(--dp-card-shadow) !important;
+  transition: transform var(--dp-snap-t) var(--dp-snap), background-color var(--dp-snap-t) var(--dp-snap);
+}
+:is([class^="nowPlayingColumn_"], [class*=" nowPlayingColumn_"]) :is([class^="itemCard_"], [class*=" itemCard_"]):hover {
+  transform: translateY(-2px);
+}
+
+/* --------------------------------------------------------------------------
+   09. Liquid Glass Buttons (Unified Optical Refraction + Semantic Colors)
+   -------------------------------------------------------------------------- */
+:is([class^="lookFilled_"], [class*=" lookFilled_"], button[data-mana-component="button"]:not([class*="icon-only_"]):not([class*="input-accessory_"])) {
+  border: 0 !important;
+  background: var(--dp-control-bg) !important;
+  backdrop-filter: var(--dp-control-filter) !important;
+  box-shadow: var(--dp-control-shadow) !important;
+  transition: filter var(--dp-snap-t) var(--dp-snap), transform var(--dp-snap-t) var(--dp-snap), box-shadow var(--dp-snap-t) var(--dp-snap), background-position var(--dp-spring-t) var(--dp-spring);
+}
+:is([class^="lookFilled_"], [class*=" lookFilled_"]):is([class^="colorBrand_"], [class*=" colorBrand_"]),
+button[data-mana-component="button"]:is([class^="primary_"], [class*=" primary_"]) {
+  background: linear-gradient(145deg, color-mix(in srgb, var(--dp-accent) 88%, white 10%), color-mix(in srgb, var(--dp-accent) 72%, black 6%)) !important;
+  background-size: 180% 180% !important;
+  color: var(--dp-on-accent) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.46), 0 4px 14px color-mix(in srgb, var(--dp-accent) 34%, transparent) !important;
+}
+:is([class^="lookFilled_"], [class*=" lookFilled_"]):is([class^="colorBrand_"], [class*=" colorBrand_"]):hover,
+button[data-mana-component="button"]:is([class^="primary_"], [class*=" primary_"]):hover {
+  background-position: 100% 0% !important;
+  transform: translateY(-1px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.58), 0 6px 20px color-mix(in srgb, var(--dp-accent) 46%, transparent) !important;
+}
+:is([class^="lookFilled_"], [class*=" lookFilled_"]):is([class^="colorRed_"], [class*=" colorRed_"]),
+button[data-mana-component="button"]:is([class^="critical-primary_"], [class*=" critical-primary_"]) {
+  background: linear-gradient(145deg, color-mix(in srgb, var(--dp-badge) 88%, white 8%), color-mix(in srgb, var(--dp-badge) 74%, black 6%)) !important;
+  color: #fff !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.40), 0 4px 14px color-mix(in srgb, var(--dp-badge) 32%, transparent) !important;
+}
+:is([class^="lookFilled_"], [class*=" lookFilled_"]):is([class^="colorGreen_"], [class*=" colorGreen_"]) {
+  background: linear-gradient(145deg, color-mix(in srgb, var(--dp-green) 86%, white 6%), color-mix(in srgb, var(--dp-green) 70%, black 8%)) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.40), 0 4px 14px color-mix(in srgb, var(--dp-green) 30%, transparent) !important;
+}
+:is([class^="lookFilled_"], [class*=" lookFilled_"], button[data-mana-component="button"]:not([class*="icon-only_"]):not([class*="input-accessory_"])):hover {
+  filter: brightness(1.08);
+}
+:is([class^="lookFilled_"], [class*=" lookFilled_"], button[data-mana-component="button"]:not([class*="icon-only_"]):not([class*="input-accessory_"])):active {
+  transform: scale(0.95);
+}
+
+/* --------------------------------------------------------------------------
+   10. Menus, Tooltips, Expression Picker, Soundboard & Scrollbars
+   -------------------------------------------------------------------------- */
+[role="menu"] [role^="menuitem"] {
+  transition: background-color var(--dp-snap-t) var(--dp-snap), transform var(--dp-snap-t) var(--dp-snap);
+}
+[role="menu"] [role^="menuitem"]:is([class^="focused_"], [class*=" focused_"]),
+[role="menu"] [role^="menuitem"]:hover {
+  transform: translateX(3px);
+}
+[role="menu"] [role="separator"] {
+  margin-block: 4px;
+  border-color: var(--dp-hairline) !important;
+}
+[role="tooltip"] {
+  animation: dp-tooltip-in 220ms var(--dp-sheet-ease);
+}
+[data-mana-component$="modal"] {
+  animation: dp-sheet-in 360ms var(--dp-sheet-ease);
+}
+
+:is([class^="role_"], [class*=" role_"]) {
+  border-radius: var(--dp-capsule) !important;
+  background: var(--dp-fill-3) !important;
+  border: 1px solid var(--dp-hairline) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+:is([class^="autocomplete_"], [class*=" autocomplete_"]) {
+  animation: dp-materialize var(--dp-sheet-t) var(--dp-sheet-ease);
+}
+:is([class^="autocompleteRowVertical_"], [class*=" autocompleteRowVertical_"]) {
+  border-radius: var(--dp-r-menu-row);
+  corner-shape: squircle;
+  margin-inline: 6px;
+}
+
+/* Expression Picker: isolated ::before glass on contentWrapper_ (prevents wide box & flicker) */
+html :is([class^="clickTrapContainer_"], [class*=" clickTrapContainer_"]) [role="dialog"]:has(:is([class^="contentWrapper_"], [class*=" contentWrapper_"])),
+html :is([class^="positionLayer_"], [class*=" positionLayer_"]),
+html :is([class^="positionContainer_"], [class*=" positionContainer_"]),
+html :is([class^="drawerSizingWrapper_"], [class*=" drawerSizingWrapper_"]) {
+  background: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  border: 0 !important;
+}
+html :is([class^="drawerSizingWrapper_"], [class*=" drawerSizingWrapper_"]) :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) {
+  position: relative;
+  isolation: isolate;
+  border-radius: var(--dp-r-menu) !important;
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: var(--dp-menu-shadow) !important;
+  border: 0 !important;
+  overflow: hidden !important;
+  --background-surface-high: transparent;
+  --background-surface-higher: rgba(255, 255, 255, 0.06);
+  --background-surface-highest: rgba(255, 255, 255, 0.1);
+}
+html :is([class^="drawerSizingWrapper_"], [class*=" drawerSizingWrapper_"]) :is([class^="contentWrapper_"], [class*=" contentWrapper_"])::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--dp-menu-bg);
+  backdrop-filter: var(--dp-menu-filter);
+  pointer-events: none;
+}
+html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="emojiPicker_"], [class*=" emojiPicker_"], [class^="header_"], [class*=" header_"], [class^="categoryList_"], [class*=" categoryList_"], [class^="inspector_"], [class*=" inspector_"], [class^="bodyWrapper_"], [class*=" bodyWrapper_"]) {
+  background: transparent !important;
+}
+:is([class^="emojiItem_"], [class*=" emojiItem_"]) {
+  border-radius: 10px;
+  transition: background-color var(--dp-snap-t) var(--dp-snap);
+}
+:is([class^="emojiItem_"], [class*=" emojiItem_"]):hover {
+  background: var(--dp-fill-2);
+}
+:is([class^="navButton_"], [class*=" navButton_"]) {
+  border-radius: var(--dp-capsule) !important;
+  transition: background-color var(--dp-snap-t) var(--dp-snap), color var(--dp-snap-t) var(--dp-snap);
+}
+:is([class^="navButtonActive_"], [class*=" navButtonActive_"]) {
+  background: var(--dp-selected-bg) !important;
+  color: var(--dp-on-accent) !important;
+  box-shadow: var(--dp-selected-shadow) !important;
+}
+
+:is([class^="soundButton_"], [class*=" soundButton_"]) {
+  border-radius: var(--dp-r-row) !important;
+  corner-shape: squircle;
+  border: 1px solid var(--dp-hairline) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), var(--dp-depth-low);
+  transition: transform var(--dp-snap-t) var(--dp-snap), background-color var(--dp-snap-t) var(--dp-snap);
+}
+:is([class^="soundButton_"], [class*=" soundButton_"]):hover {
+  transform: translateY(-2px) scale(1.03);
+}
+
+::-webkit-scrollbar {
+  width: 6px !important;
+  height: 6px !important;
+}
+::-webkit-scrollbar-thumb {
+  border-radius: 999px !important;
+  background: var(--dp-fill-1) !important;
+  border: 1px solid transparent;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--dp-label-3) !important;
+}
+
+/* --------------------------------------------------------------------------
+   11. Voice & Video Calls (FaceTime-style Control Dock & Tiles)
+   -------------------------------------------------------------------------- */
+:is([class^="callContainer_"], [class*=" callContainer_"]) {
+  border-radius: var(--dp-r-panel);
+  overflow: hidden;
+}
+:is([class^="videoControls_"], [class*=" videoControls_"]) :is([class^="bottomControls_"], [class*=" bottomControls_"]) {
+  padding-bottom: 12px;
+}
+:is([class^="centerButton_"], [class*=" centerButton_"]):is([class^="colorable_"], [class*=" colorable_"]) {
+  backdrop-filter: var(--dp-control-filter) !important;
+  box-shadow: var(--dp-control-shadow) !important;
+  transition: transform var(--dp-snap-t) var(--dp-snap), filter var(--dp-snap-t) var(--dp-snap), background-color var(--dp-snap-t) var(--dp-snap);
+}
+:is([class^="centerButton_"], [class*=" centerButton_"]):is([class^="primaryDark_"], [class*=" primaryDark_"]) {
+  background: var(--dp-control-bg) !important;
+}
+:is([class^="centerButton_"], [class*=" centerButton_"]):is([class^="red_"], [class*=" red_"]) {
+  background: linear-gradient(145deg, color-mix(in srgb, var(--dp-badge) 90%, white 8%), color-mix(in srgb, var(--dp-badge) 76%, black 6%)) !important;
+}
+:is([class^="centerButton_"], [class*=" centerButton_"]):is([class^="green_"], [class*=" green_"]) {
+  background: linear-gradient(145deg, color-mix(in srgb, var(--dp-green) 88%, white 8%), color-mix(in srgb, var(--dp-green) 72%, black 6%)) !important;
+}
+:is([class^="centerButton_"], [class*=" centerButton_"]):hover {
+  transform: scale(1.07);
+  filter: brightness(1.1);
+}
+:is([class^="centerButton_"], [class*=" centerButton_"]):active {
+  transform: scale(0.94);
+}
+:is([class^="callContainer_"], [class*=" callContainer_"]) :is([class^="tile_"], [class*=" tile_"]) {
+  border-radius: 18px !important;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), 0 8px 24px rgba(0, 0, 0, 0.22);
+}
+
+/* --------------------------------------------------------------------------
+   12. Forums, Search Drawer, Settings, Equicord Cards, Spotlight & Notices
+   -------------------------------------------------------------------------- */
+::selection {
+  background: color-mix(in srgb, var(--dp-accent) 36%, transparent);
+}
+
+:is([class^="mainCard_"], [class*=" mainCard_"]),
+:is([class^="searchResult_"], [class*=" searchResult_"]),
+:is([class^="cardPrimary_"], [class*=" cardPrimary_"]),
+:is([class^="messagesPopoutWrap_"], [class*=" messagesPopoutWrap_"]) :is([class^="messageGroupWrapper_"], [class*=" messageGroupWrapper_"]),
+.vc-addon-card {
+  border-radius: var(--dp-r-card) !important;
+  background: var(--dp-card-bg) !important;
+  border: 0 !important;
+  box-shadow: var(--dp-card-shadow) !important;
+}
+:is([class^="mainCard_"], [class*=" mainCard_"]),
+.vc-addon-card {
+  transition: transform var(--dp-snap-t) var(--dp-snap), box-shadow var(--dp-snap-t) var(--dp-snap);
+}
+:is([class^="mainCard_"], [class*=" mainCard_"]):hover,
+.vc-addon-card:hover {
+  transform: translateY(-2px);
+}
+:is([class^="searchResultsWrap_"], [class*=" searchResultsWrap_"]) {
+  border-radius: var(--dp-r-panel);
+  overflow: hidden;
+}
+
+:is([class^="slider_"], [class*=" slider_"]) :is([class^="barFill_"], [class*=" barFill_"]) {
+  background: linear-gradient(90deg, var(--dp-accent), var(--dp-tint)) !important;
+  border-radius: 999px;
+}
+:is([class^="slider_"], [class*=" slider_"]) :is([class^="grabber_"], [class*=" grabber_"]) {
+  border-radius: 50% !important;
+  background: #fff !important;
+  border: 0 !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32), inset 0 1px 1px #fff !important;
+}
+
+.vc-notification-root,
+:is([class^="toast_"], [class*=" toast_"]) {
+  border-radius: var(--dp-r-card) !important;
+  background: var(--dp-menu-bg) !important;
+  backdrop-filter: var(--dp-menu-filter) !important;
+  box-shadow: var(--dp-menu-shadow) !important;
+  border: 0 !important;
+}
+
+/* Spotlight Quick Switcher (Ctrl + K) */
+:is([class^="quickswitcher_"], [class*=" quickswitcher_"]) {
+  border-radius: var(--dp-r-sheet) !important;
+  background: var(--dp-sheet-bg) !important;
+  backdrop-filter: var(--dp-sheet-filter) !important;
+  box-shadow: var(--dp-sheet-shadow) !important;
+  animation: dp-materialize var(--dp-sheet-t) var(--dp-sheet-ease);
+}
+:is([class^="quickswitcher_"], [class*=" quickswitcher_"]) :is([class^="input_"], [class*=" input_"]) {
+  border-radius: 14px !important;
+  background: var(--dp-fill-3) !important;
+  border: 1px solid var(--dp-hairline) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+  transition: box-shadow var(--dp-snap-t) var(--dp-snap), background-color var(--dp-snap-t) var(--dp-snap);
+}
+:is([class^="quickswitcher_"], [class*=" quickswitcher_"]) :is([class^="input_"], [class*=" input_"]):focus {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 0 0 2px color-mix(in srgb, var(--dp-tint) 50%, transparent) !important;
+}
+:is([class^="result_"], [class*=" result_"]) {
+  border-radius: 11px !important;
+  corner-shape: squircle;
+  transition: background-color var(--dp-snap-t) var(--dp-snap);
+}
+:is([class^="result_"], [class*=" result_"])[aria-selected="true"] {
+  background: var(--dp-selected-bg) !important;
+  box-shadow: var(--dp-selected-shadow) !important;
+}
+:is([class^="result_"], [class*=" result_"])[aria-selected="true"] * {
+  color: var(--dp-on-accent) !important;
+}
+
+/* Segmented Pill Tabs */
+:is([class^="topPill_"], [class*=" topPill_"]) :is([class^="item_"], [class*=" item_"]),
+:is([class^="tabBar_"], [class*=" tabBar_"]) :is([class^="item_"], [class*=" item_"]) {
+  border-radius: var(--dp-capsule) !important;
+  transition: background-color var(--dp-snap-t) var(--dp-snap), color var(--dp-snap-t) var(--dp-snap);
+}
+:is([class^="topPill_"], [class*=" topPill_"]) :is([class^="selected_"], [class*=" selected_"]):not([class*="addFriend_"]),
+:is([class^="tabBar_"], [class*=" tabBar_"]) :is([class^="item_"], [class*=" item_"])[aria-selected="true"]:not([class*="addFriend_"]) {
+  background: var(--dp-selected-bg) !important;
+  color: var(--dp-on-accent) !important;
+  box-shadow: var(--dp-selected-shadow) !important;
+}
+
+/* Top Notice Bars & Modal Inputs */
+[data-fullscreen] :is([class^="notice_"], [class*=" notice_"]) {
+  margin: 4px 10px;
+  border-radius: var(--dp-capsule) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), var(--dp-depth-low) !important;
+}
+[data-mana-component$="modal"] :is([class^="input_"], [class*=" input_"]):not([type="checkbox"]):not([type="radio"]),
+[data-mana-component$="modal"] :is([class^="select_"], [class*=" select_"]) {
+  border-radius: 12px !important;
+  border: 1px solid var(--dp-hairline) !important;
+  background: var(--dp-fill-4) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  transition: border-color var(--dp-snap-t) var(--dp-snap), box-shadow var(--dp-snap-t) var(--dp-snap);
+}
+[data-mana-component$="modal"] :is([class^="input_"], [class*=" input_"]):focus-within,
+[data-mana-component$="modal"] :is([class^="input_"], [class*=" input_"]):focus {
+  border-color: var(--dp-tint) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dp-tint) 35%, transparent) !important;
+}
+:is([class^="checkbox_"], [class*=" checkbox_"]) {
+  border-radius: 7px !important;
+  transition: background-color var(--dp-snap-t) var(--dp-snap), transform var(--dp-snap-t) var(--dp-snap);
+}
+
+/* --------------------------------------------------------------------------
+   13. Profile Modals/Popouts, Account Popout, Widgets & Status Bubble
+   -------------------------------------------------------------------------- */
+:is([class^="outer_"], [class*=" outer_"]):has(> :is([class^="inner_"], [class*=" inner_"])):not(:has(:is([class^="statusText_"], [class*=" statusText_"], [class^="addStatusPrompt_"], [class*=" addStatusPrompt_"]))) {
+  border-radius: var(--dp-r-sheet) !important;
+  background: var(--dp-profile-shell-bg) !important;
+  backdrop-filter: var(--dp-menu-filter) !important;
+  box-shadow: var(--dp-menu-shadow) !important;
+  overflow: hidden;
+}
+:is([class^="outer_"], [class*=" outer_"]) > :is([class^="inner_"], [class*=" inner_"]),
+:is([class^="profileContentInner_"], [class*=" profileContentInner_"]) {
+  background: transparent !important;
+}
+
+:is([class^="profileContentOuter_"], [class*=" profileContentOuter_"]),
+:is([class^="editingPanel_"], [class*=" editingPanel_"]),
+:is([class^="widgetContainer_"], [class*=" widgetContainer_"]) {
+  border-radius: var(--dp-r-card) !important;
+  background: var(--dp-profile-panel-bg) !important;
+  border: 0 !important;
+  box-shadow: var(--dp-card-shadow) !important;
+}
+
+:is([class^="outer_"], [class*=" outer_"]) :is([class^="overlay_"], [class*=" overlay_"]),
+:is([class^="profileContentOuter_"], [class*=" profileContentOuter_"]) :is([class^="overlay_"], [class*=" overlay_"]),
+[data-mana-component$="modal"] :is([class^="overlay_"], [class*=" overlay_"]),
+:is([class^="outer_"], [class*=" outer_"]):has(:is([class^="statusText_"], [class*=" statusText_"], [class^="addStatusPrompt_"], [class*=" addStatusPrompt_"])) {
+  border-radius: var(--dp-r-card) !important;
+  background: var(--dp-card-bg) !important;
+  border: 0 !important;
+  box-shadow: var(--dp-card-shadow) !important;
+}
+
+/* --------------------------------------------------------------------------
+   14. Luminous Text Glow (Dark / Darker / Midnight & Light Parity)
+   -------------------------------------------------------------------------- */
+:is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="modeSelected_"], [class*=" modeSelected_"]) :is([class^="link_"], [class*=" link_"]) *,
+:is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="privateChannels_"], [class*=" privateChannels_"]) :is([class^="interactive_"], [class*=" interactive_"]):is([class^="selected_"], [class*=" selected_"], [aria-current="page"]) *,
+:is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="navButtonActive_"], [class*=" navButtonActive_"]),
+:is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="topPill_"], [class*=" topPill_"]) :is([class^="selected_"], [class*=" selected_"]):not([class*="addFriend_"]),
+:is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="tabBar_"], [class*=" tabBar_"]) :is([class^="item_"], [class*=" item_"])[aria-selected="true"]:not([class*="addFriend_"]),
+:is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="result_"], [class*=" result_"])[aria-selected="true"] *,
+:is(html.theme-dark, html.theme-darker, html.theme-midnight) [data-mana-component$="modal"] aside :is([class^="itemContainer_"], [class*=" itemContainer_"])[class*="active"] * {
+  text-shadow: 0 0 12px rgba(255, 255, 255, 0.55), 0 0 20px color-mix(in srgb, var(--dp-accent) 60%, transparent);
+}
+
+:is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="modeUnreadImportant_"], [class*=" modeUnreadImportant_"]) :is([class^="name_"], [class*=" name_"]) {
+  text-shadow: 0 0 10px color-mix(in srgb, var(--dp-tint) 75%, transparent), 0 0 3px rgba(255, 255, 255, 0.35);
+}
+
+:is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="upperContainer_"], [class*=" upperContainer_"]) :is([class^="title_"], [class*=" title_"]),
+:is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="headerContent_"], [class*=" headerContent_"]) :is([class^="name_"], [class*=" name_"]) {
+  text-shadow: 0 0 14px rgba(255, 255, 255, 0.38), 0 1px 6px rgba(0, 0, 0, 0.3);
+}
+
+:is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="message_"], [class*=" message_"]) :is([class^="username_"], [class*=" username_"]),
+:is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="member_"], [class*=" member_"]) :is([class^="username_"], [class*=" username_"]) {
+  text-shadow: 0 0 12px color-mix(in srgb, currentColor 45%, transparent);
+}
+
+:is(html.theme-dark, html.theme-darker, html.theme-midnight) .mention,
+:is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="mention_"], [class*=" mention_"]),
+:is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="roleMention_"], [class*=" roleMention_"]),
+:is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="markup_"], [class*=" markup_"]) a {
+  text-shadow: 0 0 10px color-mix(in srgb, currentColor 45%, transparent);
+}
+
+:is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="lookFilled_"], [class*=" lookFilled_"]):is([class^="colorBrand_"], [class*=" colorBrand_"]),
+:is(html.theme-dark, html.theme-darker, html.theme-midnight) button[data-mana-component="button"]:is([class^="primary_"], [class*=" primary_"]),
+:is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="numberBadge_"], [class*=" numberBadge_"]),
+:is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="unreadPill_"], [class*=" unreadPill_"]),
+:is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="botTag_"], [class*=" botTag_"]) {
+  text-shadow: 0 0 10px rgba(255, 255, 255, 0.45);
+}
+
+:is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="outer_"], [class*=" outer_"]) :is([class^="nickname_"], [class*=" nickname_"]),
+:is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="profileContentOuter_"], [class*=" profileContentOuter_"]) :is([class^="nickname_"], [class*=" nickname_"]) {
+  text-shadow: 0 0 16px rgba(255, 255, 255, 0.36);
+}
+
+html.theme-light :is([class^="modeSelected_"], [class*=" modeSelected_"]) :is([class^="link_"], [class*=" link_"]) *,
+html.theme-light :is([class^="lookFilled_"], [class*=" lookFilled_"]):is([class^="colorBrand_"], [class*=" colorBrand_"]),
+html.theme-light button[data-mana-component="button"]:is([class^="primary_"], [class*=" primary_"]) {
+  text-shadow: 0 0 10px rgba(255, 255, 255, 0.45);
+}
+html.theme-light :is([class^="message_"], [class*=" message_"]) :is([class^="username_"], [class*=" username_"]),
+html.theme-light .mention,
+html.theme-light :is([class^="markup_"], [class*=" markup_"]) a {
+  text-shadow: 0 0 8px color-mix(in srgb, currentColor 20%, transparent);
+}
+
+/* --------------------------------------------------------------------------
+   15. Keyframes & Accessibility Respect
+   -------------------------------------------------------------------------- */
+@keyframes dp-unread-pulse {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 0 6px var(--dp-tint);
+  }
+  50% {
+    transform: scale(1.22);
+    box-shadow: 0 0 12px var(--dp-tint), 0 0 18px color-mix(in srgb, var(--dp-accent) 45%, transparent);
+  }
+}
+
+@keyframes dp-speaking-ring {
+  0%, 100% {
+    box-shadow: 0 0 0 2px var(--dp-green), 0 0 8px color-mix(in srgb, var(--dp-green) 55%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 3px var(--dp-green), 0 0 16px color-mix(in srgb, var(--dp-green) 80%, transparent);
+  }
+}
+
+@keyframes dp-accent-breathe {
+  0%, 100% {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 4px 16px color-mix(in srgb, var(--dp-accent) 36%, transparent);
+  }
+  50% {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), 0 6px 22px color-mix(in srgb, var(--dp-accent) 54%, transparent);
+  }
+}
+
+@keyframes dp-focus-aura {
+  0%, 100% {
+    box-shadow: var(--dp-control-shadow), 0 0 0 1.5px color-mix(in srgb, var(--dp-tint) 48%, transparent), 0 0 16px color-mix(in srgb, var(--dp-accent) 22%, transparent);
+  }
+  50% {
+    box-shadow: var(--dp-control-shadow), 0 0 0 2px color-mix(in srgb, var(--dp-tint) 70%, transparent), 0 0 24px color-mix(in srgb, var(--dp-accent) 36%, transparent);
+  }
+}
+
+@keyframes dp-msg-in {
+  from {
+    transform: translateY(5px);
+  }
+}
+
+@keyframes dp-pill-pop {
+  from {
+    transform: scale(0.88) translateY(4px);
+  }
+}
+
+@keyframes dp-tooltip-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92) translateY(4px);
+  }
+}
+
+@keyframes dp-sheet-in {
+  from {
+    transform: scale(0.965) translateY(10px);
+  }
+}
+
+@keyframes dp-badge-pop {
+  0% {
+    transform: scale(0.7);
+  }
+  65% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :is([class^="lookFilled_"], [class*=" lookFilled_"], button[data-mana-component="button"]),
+  :is([class^="centerButton_"], [class*=" centerButton_"]):is([class^="colorable_"], [class*=" colorable_"]),
+  :is([class^="messageListItem_"], [class*=" messageListItem_"]) :is([class^="buttonsInner_"], [class*=" buttonsInner_"]),
+  :is([class^="quickswitcher_"], [class*=" quickswitcher_"]),
+  :is([class^="outer_"], [class*=" outer_"]):has(> :is([class^="inner_"], [class*=" inner_"])),
+  html :is([class^="drawerSizingWrapper_"], [class*=" drawerSizingWrapper_"]) :is([class^="contentWrapper_"], [class*=" contentWrapper_"])::before,
+  .vc-notification-root,
+  :is([class^="toast_"], [class*=" toast_"]) {
+    backdrop-filter: none !important;
+  }
+  form.form :is([class^="typing_"], [class*=" typing_"]) {
+    backdrop-filter: none !important;
+  }
+}
+
+html:not(.full-motion) * {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
