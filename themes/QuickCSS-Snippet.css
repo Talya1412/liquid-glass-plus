@@ -1,6 +1,5 @@
 /* ==========================================================================
-   Dapple Liquid Glass+ v2.0 (Equicord / Vencord / BetterDiscord Add-On)
-   Companion enhancement layer for anthonyf2312/Dapple.
+   Liquid Glass+ v2.0 (Equicord / Vencord / BetterDiscord Theme Add-On)
    - Deep curved optical SVG refraction lenses
    - Vibrant translucent glass blend + Dark/Darker/Midnight & Light parity
    - Unified inner card tokens, Profile/Account popout glass, Expression Picker fix
@@ -11,7 +10,7 @@
    01. Wallpapers, Optical Lenses & Tunable Knobs
    -------------------------------------------------------------------------- */
 html:root {
-  /* Optional custom wallpapers (uncomment to override Dapple's built-in wallpaper) */
+  /* Optional custom wallpapers */
   /* --dp-wallpaper-dark: url("https://example.com/dark.jpg"); */
   /* --dp-wallpaper-light: url("https://example.com/light.jpg"); */
 
@@ -20,7 +19,7 @@ html:root {
   --dp-lens-tool: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cfilter%20id%3D'l'%20x%3D'0'%20y%3D'0'%20width%3D'4000'%20height%3D'44'%20filterUnits%3D'userSpaceOnUse'%20primitiveUnits%3D'userSpaceOnUse'%20color-interpolation-filters%3D'sRGB'%3E%3CfeFlood%20flood-color%3D'rgb(128%2C128%2C0)'%20x%3D'0'%20y%3D'0'%20width%3D'4000'%20height%3D'44'%20result%3D'n'%2F%3E%3CfeFlood%20flood-color%3D'rgb(128%2C255%2C0)'%20x%3D'0'%20y%3D'0'%20width%3D'4000'%20height%3D'10'%20result%3D't'%2F%3E%3CfeFlood%20flood-color%3D'rgb(128%2C0%2C0)'%20x%3D'0'%20y%3D'34'%20width%3D'4000'%20height%3D'10'%20result%3D'b'%2F%3E%3CfeMerge%20result%3D'm0'%3E%3CfeMergeNode%20in%3D'n'%2F%3E%3CfeMergeNode%20in%3D't'%2F%3E%3CfeMergeNode%20in%3D'b'%2F%3E%3C%2FfeMerge%3E%3CfeGaussianBlur%20in%3D'm0'%20stdDeviation%3D'5'%20result%3D'm'%2F%3E%3CfeDisplacementMap%20in%3D'SourceGraphic'%20in2%3D'm'%20scale%3D'44'%20xChannelSelector%3D'R'%20yChannelSelector%3D'G'%2F%3E%3C%2Ffilter%3E%3C%2Fsvg%3E#l");
   --dp-lens-glass: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cfilter%20id%3D'l'%20x%3D'0'%20y%3D'0'%20width%3D'4000'%20height%3D'400'%20filterUnits%3D'userSpaceOnUse'%20primitiveUnits%3D'userSpaceOnUse'%20color-interpolation-filters%3D'sRGB'%3E%3CfeFlood%20flood-color%3D'rgb(128%2C128%2C0)'%20x%3D'0'%20y%3D'0'%20width%3D'4000'%20height%3D'400'%20result%3D'n'%2F%3E%3CfeFlood%20flood-color%3D'rgb(128%2C255%2C0)'%20x%3D'0'%20y%3D'0'%20width%3D'4000'%20height%3D'12'%20result%3D't'%2F%3E%3CfeMerge%20result%3D'm0'%3E%3CfeMergeNode%20in%3D'n'%2F%3E%3CfeMergeNode%20in%3D't'%2F%3E%3C%2FfeMerge%3E%3CfeGaussianBlur%20in%3D'm0'%20stdDeviation%3D'6'%20result%3D'm'%2F%3E%3CfeDisplacementMap%20in%3D'SourceGraphic'%20in2%3D'm'%20scale%3D'32'%20xChannelSelector%3D'R'%20yChannelSelector%3D'G'%2F%3E%3C%2Ffilter%3E%3C%2Fsvg%3E#l");
 
-  /* Quick customization knobs (Dapple AA-safe accent) */
+  /* Accent, spacing & corner overrides */
   --dapple-accent: #0071e3;
   --dapple-gap: 9px;
   --dapple-corners: 22px;
@@ -52,10 +51,10 @@ html.theme-midnight {
   --dp-sheet-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.03) 36%, rgba(255, 255, 255, 0.07) 100%), color-mix(in srgb, var(--dp-accent) 6%, rgba(16, 20, 32, 0.38));
   --dp-edge: rgba(12, 16, 26, 0.20);
 
-  --dp-card-bg: linear-gradient(150deg, rgba(255, 255, 255, 0.15), rgba(255, 255, 255, 0.03) 52%, rgba(255, 255, 255, 0.07));
-  --dp-card-shadow: inset 0 0 0 1px var(--dp-hairline), inset 0 1px 0 rgba(255, 255, 255, 0.30), var(--dp-depth-low);
-  --dp-profile-shell-bg: linear-gradient(150deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.03) 48%, rgba(255, 255, 255, 0.08)), color-mix(in srgb, var(--profile-gradient-primary-color, var(--dp-accent)) 16%, rgba(16, 20, 32, 0.34));
-  --dp-profile-panel-bg: linear-gradient(150deg, rgba(255, 255, 255, 0.15), rgba(255, 255, 255, 0.03) 50%, rgba(255, 255, 255, 0.07)), color-mix(in srgb, var(--dp-accent) 6%, rgba(16, 20, 32, 0.28));
+  --lg-card-bg: linear-gradient(150deg, rgba(255, 255, 255, 0.15), rgba(255, 255, 255, 0.03) 52%, rgba(255, 255, 255, 0.07));
+  --lg-card-shadow: inset 0 0 0 1px var(--dp-hairline), inset 0 1px 0 rgba(255, 255, 255, 0.30), var(--dp-depth-low);
+  --lg-profile-shell-bg: linear-gradient(150deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.03) 48%, rgba(255, 255, 255, 0.08)), color-mix(in srgb, var(--profile-gradient-primary-color, var(--dp-accent)) 16%, rgba(16, 20, 32, 0.34));
+  --lg-profile-panel-bg: linear-gradient(150deg, rgba(255, 255, 255, 0.15), rgba(255, 255, 255, 0.03) 50%, rgba(255, 255, 255, 0.07)), color-mix(in srgb, var(--dp-accent) 6%, rgba(16, 20, 32, 0.28));
 
   --dp-panel-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.32), inset 0 1.5px 1.5px rgba(255, 255, 255, 0.62), inset 0 -1px 1px rgba(255, 255, 255, 0.14);
   --dp-content-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.24), inset 0 1.5px 1.5px rgba(255, 255, 255, 0.44), inset 0 -1px 1px rgba(255, 255, 255, 0.08);
@@ -75,10 +74,10 @@ html.theme-light {
   --dp-content-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0.14) 35%, rgba(255, 255, 255, 0.08) 100%), rgba(255, 255, 255, 0.36);
   --dp-menu-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.58) 0%, rgba(255, 255, 255, 0.20) 42%, rgba(255, 255, 255, 0.14) 100%), rgba(248, 250, 255, 0.58);
 
-  --dp-card-bg: linear-gradient(150deg, rgba(255, 255, 255, 0.58), rgba(255, 255, 255, 0.20) 52%, rgba(255, 255, 255, 0.30));
-  --dp-card-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.96), var(--dp-depth-low);
-  --dp-profile-shell-bg: linear-gradient(150deg, rgba(255, 255, 255, 0.56), rgba(255, 255, 255, 0.18) 48%, rgba(255, 255, 255, 0.28)), color-mix(in srgb, var(--profile-gradient-primary-color, var(--dp-accent)) 14%, rgba(248, 250, 255, 0.56));
-  --dp-profile-panel-bg: linear-gradient(150deg, rgba(255, 255, 255, 0.52), rgba(255, 255, 255, 0.16) 50%, rgba(255, 255, 255, 0.24)), color-mix(in srgb, var(--dp-accent) 6%, rgba(248, 250, 255, 0.48));
+  --lg-card-bg: linear-gradient(150deg, rgba(255, 255, 255, 0.58), rgba(255, 255, 255, 0.20) 52%, rgba(255, 255, 255, 0.30));
+  --lg-card-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.96), var(--dp-depth-low);
+  --lg-profile-shell-bg: linear-gradient(150deg, rgba(255, 255, 255, 0.56), rgba(255, 255, 255, 0.18) 48%, rgba(255, 255, 255, 0.28)), color-mix(in srgb, var(--profile-gradient-primary-color, var(--dp-accent)) 14%, rgba(248, 250, 255, 0.56));
+  --lg-profile-panel-bg: linear-gradient(150deg, rgba(255, 255, 255, 0.52), rgba(255, 255, 255, 0.16) 50%, rgba(255, 255, 255, 0.24)), color-mix(in srgb, var(--dp-accent) 6%, rgba(248, 250, 255, 0.48));
 
   --dp-panel-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.85), inset 0 1.5px 1.5px rgba(255, 255, 255, 1);
   --dp-content-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.72), inset 0 1.5px 1px rgba(255, 255, 255, 0.94);
@@ -159,7 +158,7 @@ html.theme-light {
   transition: height var(--dp-spring-t) var(--dp-spring), opacity var(--dp-snap-t) var(--dp-snap);
 }
 :is([class^="numberBadge_"], [class*=" numberBadge_"]) {
-  animation: dp-badge-pop var(--dp-spring-t) var(--dp-spring);
+  animation: lg-badge-pop var(--dp-spring-t) var(--dp-spring);
 }
 
 /* --------------------------------------------------------------------------
@@ -188,14 +187,14 @@ html.theme-light {
 :is([class^="modeSelected_"], [class*=" modeSelected_"]) :is([class^="link_"], [class*=" link_"]) {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 55%), var(--dp-accent-selected) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.50), 0 4px 16px color-mix(in srgb, var(--dp-accent) 38%, transparent) !important;
-  animation: dp-accent-breathe 3.8s ease-in-out infinite;
+  animation: lg-accent-breathe 3.8s ease-in-out infinite;
 }
 :is([class^="modeUnreadImportant_"], [class*=" modeUnreadImportant_"]) :is([class^="name_"], [class*=" name_"]) {
   font-weight: 600;
   color: var(--dp-label) !important;
 }
 :is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="unread_"], [class*=" unread_"]) {
-  animation: dp-unread-pulse 2.6s ease-in-out infinite;
+  animation: lg-unread-pulse 2.6s ease-in-out infinite;
 }
 
 /* DM Search Pill & Private Channel Rows */
@@ -232,7 +231,7 @@ html.theme-light {
   background: var(--dp-fill-4);
 }
 :is([class^="avatarSpeakingOutline_"], [class*=" avatarSpeakingOutline_"]) {
-  animation: dp-speaking-ring 1.5s ease-in-out infinite !important;
+  animation: lg-speaking-ring 1.5s ease-in-out infinite !important;
 }
 :is([class^="wrapper_"], [class*=" wrapper_"]):has(> :is([class^="users_"], [class*=" users_"]) + :is([class^="total_"], [class*=" total_"])) {
   border-radius: var(--dp-capsule) !important;
@@ -293,7 +292,7 @@ html.theme-light {
 
 /* Chat messages, hover action pill, mentions, replies, date dividers & thread cards */
 :is([class^="messageListItem_"], [class*=" messageListItem_"]) {
-  animation: dp-msg-in 180ms var(--dp-spring);
+  animation: lg-msg-in 180ms var(--dp-spring);
 }
 :is([class^="messageListItem_"], [class*=" messageListItem_"]) > :is([class^="message_"], [class*=" message_"]):hover {
   background: linear-gradient(90deg, var(--dp-fill-4), color-mix(in srgb, var(--dp-fill-4) 55%, transparent)) !important;
@@ -312,8 +311,8 @@ html.theme-light {
 }
 :is([class^="messageListItem_"], [class*=" messageListItem_"]) :is([class^="cozy_"], [class*=" cozy_"]):has(:is([class^="spine_"], [class*=" spine_"])) {
   border-radius: var(--dp-r-row);
-  background: var(--dp-card-bg);
-  box-shadow: var(--dp-card-shadow);
+  background: var(--lg-card-bg);
+  box-shadow: var(--lg-card-shadow);
   padding: 8px 12px;
 }
 
@@ -331,7 +330,7 @@ html.theme-light {
   box-shadow: var(--dp-control-shadow) !important;
   border: 0 !important;
   padding: 2px 4px;
-  animation: dp-pill-pop 220ms var(--dp-spring);
+  animation: lg-pill-pop 220ms var(--dp-spring);
 }
 :is([class^="messageListItem_"], [class*=" messageListItem_"]) :is([class^="buttonsInner_"], [class*=" buttonsInner_"]) :is([class^="button_"], [class*=" button_"]) {
   transition: transform var(--dp-snap-t) var(--dp-snap), background-color var(--dp-snap-t) var(--dp-snap);
@@ -346,9 +345,9 @@ html.theme-light {
 :is([class^="wrapperAudio_"], [class*=" wrapperAudio_"]),
 :is([class^="forwardPreview_"], [class*=" forwardPreview_"]) {
   border-radius: 14px !important;
-  background: var(--dp-card-bg) !important;
+  background: var(--lg-card-bg) !important;
   border: 0 !important;
-  box-shadow: var(--dp-card-shadow) !important;
+  box-shadow: var(--lg-card-shadow) !important;
   transition: transform var(--dp-snap-t) var(--dp-snap), box-shadow var(--dp-snap-t) var(--dp-snap);
 }
 :is([class^="embedFull_"], [class*=" embedFull_"]):hover,
@@ -407,9 +406,9 @@ html.theme-light {
 :is([class^="pollContainer_"], [class*=" pollContainer_"]),
 :is([class^="pollEmbed_"], [class*=" pollEmbed_"]) {
   border-radius: var(--dp-r-card) !important;
-  background: var(--dp-card-bg) !important;
+  background: var(--lg-card-bg) !important;
   border: 0 !important;
-  box-shadow: var(--dp-card-shadow) !important;
+  box-shadow: var(--lg-card-shadow) !important;
 }
 :is([class^="pollAnswerOption_"], [class*=" pollAnswerOption_"]),
 :is([class^="pollOption_"], [class*=" pollOption_"]) {
@@ -423,9 +422,9 @@ html.theme-light {
 
 :is([class^="waveformContainer_"], [class*=" waveformContainer_"]) {
   border-radius: var(--dp-capsule) !important;
-  background: var(--dp-card-bg) !important;
+  background: var(--lg-card-bg) !important;
   border: 0 !important;
-  box-shadow: var(--dp-card-shadow) !important;
+  box-shadow: var(--lg-card-shadow) !important;
 }
 :is([class^="waveformContainer_"], [class*=" waveformContainer_"]) :is([class^="playButton_"], [class*=" playButton_"]) {
   border-radius: 50% !important;
@@ -500,7 +499,7 @@ form.form :is([class^="channelTextArea_"], [class*=" channelTextArea_"]) {
   transition: box-shadow var(--dp-snap-t) var(--dp-snap);
 }
 form.form :is([class^="channelTextArea_"], [class*=" channelTextArea_"]):focus-within {
-  animation: dp-focus-aura 2.8s ease-in-out infinite !important;
+  animation: lg-focus-aura 2.8s ease-in-out infinite !important;
 }
 form.form :is([class^="stackedBars_"], [class*=" stackedBars_"]) {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.08), transparent) !important;
@@ -574,9 +573,9 @@ form.form :is([class^="attachButton_"], [class*=" attachButton_"]):active {
 }
 :is([class^="nowPlayingColumn_"], [class*=" nowPlayingColumn_"]) :is([class^="itemCard_"], [class*=" itemCard_"]) {
   border-radius: var(--dp-r-card) !important;
-  background: var(--dp-card-bg) !important;
+  background: var(--lg-card-bg) !important;
   border: 0 !important;
-  box-shadow: var(--dp-card-shadow) !important;
+  box-shadow: var(--lg-card-shadow) !important;
   transition: transform var(--dp-snap-t) var(--dp-snap), background-color var(--dp-snap-t) var(--dp-snap);
 }
 :is([class^="nowPlayingColumn_"], [class*=" nowPlayingColumn_"]) :is([class^="itemCard_"], [class*=" itemCard_"]):hover {
@@ -638,10 +637,10 @@ button[data-mana-component="button"]:is([class^="critical-primary_"], [class*=" 
   border-color: var(--dp-hairline) !important;
 }
 [role="tooltip"] {
-  animation: dp-tooltip-in 220ms var(--dp-sheet-ease);
+  animation: lg-tooltip-in 220ms var(--dp-sheet-ease);
 }
 [data-mana-component$="modal"] {
-  animation: dp-sheet-in 360ms var(--dp-sheet-ease);
+  animation: lg-sheet-in 360ms var(--dp-sheet-ease);
 }
 
 :is([class^="role_"], [class*=" role_"]) {
@@ -651,7 +650,7 @@ button[data-mana-component="button"]:is([class^="critical-primary_"], [class*=" 
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 :is([class^="autocomplete_"], [class*=" autocomplete_"]) {
-  animation: dp-materialize var(--dp-sheet-t) var(--dp-sheet-ease);
+  animation: lg-materialize var(--dp-sheet-t) var(--dp-sheet-ease);
 }
 :is([class^="autocompleteRowVertical_"], [class*=" autocompleteRowVertical_"]) {
   border-radius: var(--dp-r-menu-row);
@@ -788,9 +787,9 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 :is([class^="messagesPopoutWrap_"], [class*=" messagesPopoutWrap_"]) :is([class^="messageGroupWrapper_"], [class*=" messageGroupWrapper_"]),
 .vc-addon-card {
   border-radius: var(--dp-r-card) !important;
-  background: var(--dp-card-bg) !important;
+  background: var(--lg-card-bg) !important;
   border: 0 !important;
-  box-shadow: var(--dp-card-shadow) !important;
+  box-shadow: var(--lg-card-shadow) !important;
 }
 :is([class^="mainCard_"], [class*=" mainCard_"]),
 .vc-addon-card {
@@ -831,7 +830,7 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
   background: var(--dp-sheet-bg) !important;
   backdrop-filter: var(--dp-sheet-filter) !important;
   box-shadow: var(--dp-sheet-shadow) !important;
-  animation: dp-materialize var(--dp-sheet-t) var(--dp-sheet-ease);
+  animation: lg-materialize var(--dp-sheet-t) var(--dp-sheet-ease);
 }
 :is([class^="quickswitcher_"], [class*=" quickswitcher_"]) :is([class^="input_"], [class*=" input_"]) {
   border-radius: 14px !important;
@@ -898,7 +897,7 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
    -------------------------------------------------------------------------- */
 :is([class^="outer_"], [class*=" outer_"]):has(> :is([class^="inner_"], [class*=" inner_"])):not(:has(:is([class^="statusText_"], [class*=" statusText_"], [class^="addStatusPrompt_"], [class*=" addStatusPrompt_"]))) {
   border-radius: var(--dp-r-sheet) !important;
-  background: var(--dp-profile-shell-bg) !important;
+  background: var(--lg-profile-shell-bg) !important;
   backdrop-filter: var(--dp-menu-filter) !important;
   box-shadow: var(--dp-menu-shadow) !important;
   overflow: hidden;
@@ -912,9 +911,9 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 :is([class^="editingPanel_"], [class*=" editingPanel_"]),
 :is([class^="widgetContainer_"], [class*=" widgetContainer_"]) {
   border-radius: var(--dp-r-card) !important;
-  background: var(--dp-profile-panel-bg) !important;
+  background: var(--lg-profile-panel-bg) !important;
   border: 0 !important;
-  box-shadow: var(--dp-card-shadow) !important;
+  box-shadow: var(--lg-card-shadow) !important;
 }
 
 :is([class^="outer_"], [class*=" outer_"]) :is([class^="overlay_"], [class*=" overlay_"]),
@@ -922,9 +921,9 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 [data-mana-component$="modal"] :is([class^="overlay_"], [class*=" overlay_"]),
 :is([class^="outer_"], [class*=" outer_"]):has(:is([class^="statusText_"], [class*=" statusText_"], [class^="addStatusPrompt_"], [class*=" addStatusPrompt_"])) {
   border-radius: var(--dp-r-card) !important;
-  background: var(--dp-card-bg) !important;
+  background: var(--lg-card-bg) !important;
   border: 0 !important;
-  box-shadow: var(--dp-card-shadow) !important;
+  box-shadow: var(--lg-card-shadow) !important;
 }
 
 /* --------------------------------------------------------------------------
@@ -988,7 +987,7 @@ html.theme-light :is([class^="markup_"], [class*=" markup_"]) a {
 /* --------------------------------------------------------------------------
    15. Keyframes & Accessibility Respect
    -------------------------------------------------------------------------- */
-@keyframes dp-unread-pulse {
+@keyframes lg-unread-pulse {
   0%, 100% {
     transform: scale(1);
     box-shadow: 0 0 6px var(--dp-tint);
@@ -999,7 +998,7 @@ html.theme-light :is([class^="markup_"], [class*=" markup_"]) a {
   }
 }
 
-@keyframes dp-speaking-ring {
+@keyframes lg-speaking-ring {
   0%, 100% {
     box-shadow: 0 0 0 2px var(--dp-green), 0 0 8px color-mix(in srgb, var(--dp-green) 55%, transparent);
   }
@@ -1008,7 +1007,7 @@ html.theme-light :is([class^="markup_"], [class*=" markup_"]) a {
   }
 }
 
-@keyframes dp-accent-breathe {
+@keyframes lg-accent-breathe {
   0%, 100% {
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 4px 16px color-mix(in srgb, var(--dp-accent) 36%, transparent);
   }
@@ -1017,7 +1016,7 @@ html.theme-light :is([class^="markup_"], [class*=" markup_"]) a {
   }
 }
 
-@keyframes dp-focus-aura {
+@keyframes lg-focus-aura {
   0%, 100% {
     box-shadow: var(--dp-control-shadow), 0 0 0 1.5px color-mix(in srgb, var(--dp-tint) 48%, transparent), 0 0 16px color-mix(in srgb, var(--dp-accent) 22%, transparent);
   }
@@ -1026,32 +1025,38 @@ html.theme-light :is([class^="markup_"], [class*=" markup_"]) a {
   }
 }
 
-@keyframes dp-msg-in {
+@keyframes lg-msg-in {
   from {
     transform: translateY(5px);
   }
 }
 
-@keyframes dp-pill-pop {
+@keyframes lg-pill-pop {
   from {
     transform: scale(0.88) translateY(4px);
   }
 }
 
-@keyframes dp-tooltip-in {
+@keyframes lg-tooltip-in {
   from {
     opacity: 0;
     transform: scale(0.92) translateY(4px);
   }
 }
 
-@keyframes dp-sheet-in {
+@keyframes lg-sheet-in {
   from {
     transform: scale(0.965) translateY(10px);
   }
 }
 
-@keyframes dp-badge-pop {
+@keyframes lg-materialize {
+  from {
+    transform: scale(0.97) translateY(6px);
+  }
+}
+
+@keyframes lg-badge-pop {
   0% {
     transform: scale(0.7);
   }

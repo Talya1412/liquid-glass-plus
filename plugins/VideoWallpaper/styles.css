@@ -5,9 +5,9 @@
     padding: 16px;
     margin-bottom: 16px;
     border-radius: var(--dp-r-card, 16px);
-    background: var(--dp-card-bg, var(--background-surface-high, rgba(255, 255, 255, 0.05)));
+    background: var(--lg-card-bg, var(--dp-card-bg, var(--background-surface-high, rgba(255, 255, 255, 0.05))));
     border: 1px solid var(--dp-hairline, var(--border-subtle, rgba(255, 255, 255, 0.12)));
-    box-shadow: var(--dp-card-shadow, inset 0 1px 0 rgba(255, 255, 255, 0.14));
+    box-shadow: var(--lg-card-shadow, var(--dp-card-shadow, inset 0 1px 0 rgba(255, 255, 255, 0.14)));
 }
 
 .vc-vw-header {

@@ -22,12 +22,8 @@ SOFTWARE.
 
 ---
 
-Additional Component Notices:
+Additional Component License Notice:
 
-1. plugins/VideoWallpaper/
-   Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later)
-   to match Equicord / Vencord plugin licensing (see SPDX headers in source files).
-
-2. Upstream Base Theme (not redistributed here)
-   Dapple Liquid Glass+ is designed as a companion enhancement layer for
-   anthonyf2312/Dapple (MIT License): https://github.com/anthonyf2312/Dapple
+- plugins/VideoWallpaper/
+  Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later)
+  to match Equicord / Vencord plugin licensing (see SPDX headers in source files).

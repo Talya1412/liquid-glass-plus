@@ -813,7 +813,7 @@ function VideoWallpaperControlDeck() {
                 <div>
                     <Heading tag="h5">VideoWallpaper Control Deck</Heading>
                     <Paragraph>
-                        Drag &amp; drop or choose a local video file, save presets for instant switching, and tune optical filters for Dapple Liquid Glass.
+                        Drag &amp; drop or choose a local video file, save presets for instant switching, and tune optical filters for Liquid Glass+.
                     </Paragraph>
                 </div>
                 <span className="vc-vw-badge" data-state={snap.status}>
@@ -900,7 +900,7 @@ function VideoWallpaperControlDeck() {
                 </Button>
             </div>
 
-            <div className="vc-vw-section-label">Look Presets for Dapple Glass</div>
+            <div className="vc-vw-section-label">Look Presets for Liquid Glass+</div>
             <div className="vc-vw-presets">
                 {LOOK_PRESETS.map(preset => (
                     <Button
@@ -1030,7 +1030,7 @@ const settings = definePluginSettings({
     },
     hueRotate: {
         type: OptionType.SLIDER,
-        description: "Hue shift (0 to 360 deg) to harmonize with your Dapple accent color",
+        description: "Hue shift (0 to 360 deg) to harmonize with your accent color",
         markers: [0, 60, 120, 180, 240, 300, 360],
         default: 0,
         stickToMarkers: false,
@@ -1147,7 +1147,7 @@ const settings = definePluginSettings({
 export default definePlugin({
     name: "VideoWallpaper",
     description: "Plays a looping remote or local video behind Discord as a wallpaper with saved library presets, optical controls, and smart auto-pause",
-    authors: [{ name: "Talya1412", id: 99625225n }],
+    authors: [{ name: "talya1412", id: 935942283214344302n }],
     settings,
     settingsAboutComponent: VideoWallpaperControlDeck,
 

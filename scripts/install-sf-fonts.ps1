@@ -27,7 +27,7 @@ if (-not (Test-Path $regPath)) {
 }
 
 Write-Host "Fetching font manifest from SFWindows ($($commitSha.Substring(0, 7)))..." -ForegroundColor Cyan
-$tree = Invoke-RestMethod -Uri $treeApi -Headers @{ 'User-Agent' = 'dapple-liquid-glass-plus' }
+$tree = Invoke-RestMethod -Uri $treeApi -Headers @{ 'User-Agent' = 'liquid-glass-plus' }
 $otfEntries = $tree.tree | Where-Object { $_.type -eq 'blob' -and $_.path -match '\.otf$' }
 
 if (-not $otfEntries -or $otfEntries.Count -eq 0) {
