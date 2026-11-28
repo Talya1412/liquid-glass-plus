@@ -340,6 +340,65 @@ function syncAmbientLoop(paused: boolean) {
     }
 }
 
+function buildBackdropFilterCss(): string {
+    const { brightness, contrast, saturate, blur, hueRotate } = settings.store;
+    const parts = [
+        `brightness(${Math.max(0.35, brightness * 0.94).toFixed(3)})`,
+        `contrast(${contrast})`,
+        `saturate(${Math.min(1.85, saturate * 1.16).toFixed(3)})`
+    ];
+    if (hueRotate > 0) parts.push(`hue-rotate(${hueRotate}deg)`);
+    parts.push(`blur(${Math.max(40, blur + 34)}px)`);
+    return parts.join(" ");
+}
+
+function syncContainLayout(video: HTMLVideoElement) {
+    const mode = settings.store.fitMode as FitMode;
+    const vw = window.innerWidth || 1;
+    const vh = window.innerHeight || 1;
+
+    if (mode === "contain" && video.videoWidth > 0 && video.videoHeight > 0) {
+        const videoRatio = video.videoWidth / video.videoHeight;
+        const winRatio = vw / vh;
+
+        if (videoRatio < winRatio - 0.015) {
+            const targetWidth = Math.min(vw, Math.ceil(vh * videoRatio));
+            video.style.width = `${targetWidth}px`;
+            video.style.height = "100vh";
+            video.style.margin = "auto";
+            video.style.objectFit = "fill";
+            const mask = "linear-gradient(to right, transparent 0%, #000 11%, #000 89%, transparent 100%)";
+            video.style.maskImage = mask;
+            video.style.webkitMaskImage = mask;
+            return;
+        }
+
+        if (videoRatio > winRatio + 0.015) {
+            const targetHeight = Math.min(vh, Math.ceil(vw / videoRatio));
+            video.style.width = "100vw";
+            video.style.height = `${targetHeight}px`;
+            video.style.margin = "auto";
+            video.style.objectFit = "fill";
+            const mask = "linear-gradient(to bottom, transparent 0%, #000 11%, #000 89%, transparent 100%)";
+            video.style.maskImage = mask;
+            video.style.webkitMaskImage = mask;
+            return;
+        }
+    }
+
+    video.style.width = "100vw";
+    video.style.height = "100vh";
+    video.style.margin = "0";
+    video.style.objectFit = mode;
+    video.style.maskImage = "";
+    video.style.webkitMaskImage = "";
+}
+
+function handleWindowResize() {
+    const video = document.getElementById(VIDEO_ID) as HTMLVideoElement | null;
+    if (video) syncContainLayout(video);
+}
+
 function updatePlaybackState() {
     const video = document.getElementById(VIDEO_ID) as HTMLVideoElement | null;
     if (!video) return;
@@ -425,11 +484,13 @@ function ensureDomElements(): { backdrop: HTMLCanvasElement; video: HTMLVideoEle
         video.addEventListener("loadedmetadata", () => {
             if (video!.videoWidth && video!.videoHeight) {
                 currentResolution = `${video!.videoWidth}x${video!.videoHeight}`;
+                syncContainLayout(video!);
                 notifyUi();
             }
         });
         video.addEventListener("loadeddata", () => {
             currentError = null;
+            syncContainLayout(video!);
             video!.style.opacity = String(settings.store.videoOpacity);
             updatePlaybackState();
         });
@@ -486,8 +547,9 @@ function apply() {
     const { backdrop, video, scrim } = ensureDomElements();
     const targetSrc = resolveTargetSource();
 
+    backdrop.style.filter = buildBackdropFilterCss();
     backdrop.style.transform = settings.store.mirror ? "scaleX(-1) scale(1.16)" : "scale(1.16)";
-    video.style.objectFit = settings.store.fitMode;
+    syncContainLayout(video);
     video.style.objectPosition = settings.store.objectPosition;
     video.style.filter = buildFilterCss();
     video.style.transform = buildTransformCss();
@@ -766,6 +828,7 @@ function cleanup() {
     AccessibilityStore.removeChangeListener(updatePlaybackState);
     document.removeEventListener("visibilitychange", updatePlaybackState);
     document.removeEventListener("fullscreenchange", updatePlaybackState);
+    window.removeEventListener("resize", handleWindowResize);
     reducedMotionQuery?.removeEventListener("change", updatePlaybackState);
     reducedMotionQuery = null;
 
@@ -1280,6 +1343,7 @@ export default definePlugin({
         AccessibilityStore.addChangeListener(updatePlaybackState);
         document.addEventListener("visibilitychange", updatePlaybackState);
         document.addEventListener("fullscreenchange", updatePlaybackState);
+        window.addEventListener("resize", handleWindowResize);
 
         const init = () => {
             if (!isPluginRunning) return;
