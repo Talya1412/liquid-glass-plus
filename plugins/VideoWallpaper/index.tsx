@@ -10,6 +10,7 @@ import * as DataStore from "@api/DataStore";
 import { definePluginSettings } from "@api/Settings";
 import { Button } from "@components/Button";
 import { Heading } from "@components/Heading";
+import { Link } from "@components/Link";
 import { Notice } from "@components/Notice";
 import { Paragraph } from "@components/Paragraph";
 import definePlugin, { OptionType, PluginNative } from "@utils/types";
@@ -41,6 +42,8 @@ const LIBRARY_KEY = "VideoWallpaper_library";
 const WE_SYNC_KEY = "VideoWallpaper_weOverride";
 const WE_PROP_OVERRIDES_KEY = "VideoWallpaper_wePropertyOverrides";
 const DEFAULT_VIDEO_URL = "https://v1.pinimg.com/videos/iht/expMp4/45/da/55/45da55b6bb1e2758e51fb1c9446d8a8e_720w.mp4";
+const REPO_URL = "https://github.com/Talya1412/liquid-glass-plus";
+const PLUGIN_SOURCE_URL = "https://github.com/Talya1412/liquid-glass-plus/tree/main/plugins/VideoWallpaper";
 
 type FitMode = "cover" | "contain" | "fill";
 type FocalPosition = "center" | "top" | "bottom" | "left" | "right";
@@ -1311,6 +1314,14 @@ async function applyWallpaperEngineItem(item: WallpaperEngineItem, silent = fals
     activeSceneItemCache = item;
     activeSceneLoadId = chosen.isWebWallGl ? (item.id || item.folderPath.toLowerCase()) : "";
 
+    const sameSelection = activeWeOverride
+        && activeWeOverride.folderPath.toLowerCase() === item.folderPath.toLowerCase()
+        && activeWeStreamUrl === chosen.url
+        && activeWeOverride.mediaKind === chosen.kind
+        && Boolean(activeWeOverride.isWebWallGl) === Boolean(chosen.isWebWallGl)
+        && Boolean(activeWeOverride.livingDrift) === Boolean(chosen.livingDrift);
+    if (sameSelection) return true;
+
     const override: StoredWeOverride = {
         itemId: item.id,
         title: item.title,
@@ -1341,6 +1352,24 @@ async function applyWallpaperEngineItem(item: WallpaperEngineItem, silent = fals
         showToast({ text: `Synced WE: ${item.title} (${chosen.modeTag})`, variant: "success" });
     }
     return true;
+}
+
+async function reapplyCurrentWeWallpaper(silent = true): Promise<boolean> {
+    if (!activeWeOverride) return false;
+    const folderKey = activeWeOverride.folderPath.toLowerCase();
+    if (activeSceneItemCache && activeSceneItemCache.folderPath.toLowerCase() === folderKey) {
+        return await applyWallpaperEngineItem(activeSceneItemCache, silent);
+    }
+    if (!Native?.resolveWallpaperEngineMediaUrl) return false;
+    const resolved = await Native.resolveWallpaperEngineMediaUrl(
+        activeWeOverride.folderPath || activeWeOverride.mediaPath,
+        settings.store.weCustomPath,
+        settings.store.weMonitor
+    );
+    if (resolved.item) {
+        return await applyWallpaperEngineItem(resolved.item, silent);
+    }
+    return false;
 }
 
 async function syncFromWallpaperEngine(opts?: { silent?: boolean; forceRefresh?: boolean; }) {
@@ -2273,8 +2302,9 @@ function VideoWallpaperControlDeck() {
                                     className="vc-vw-seg-btn"
                                     data-active={(s.weSceneMode || "webgl") === modeVal}
                                     onClick={() => {
+                                        if ((s.weSceneMode || "webgl") === modeVal) return;
                                         settings.store.weSceneMode = modeVal;
-                                        if (activeWeOverride) void syncFromWallpaperEngine({ silent: false, forceRefresh: true });
+                                        if (activeWeOverride) void reapplyCurrentWeWallpaper(false);
                                     }}
                                 >
                                     {label}
@@ -2653,6 +2683,21 @@ function VideoWallpaperControlDeck() {
                     )}
                 </div>
             )}
+
+            <div className="vc-vw-footer">
+                <span className="vc-vw-footer-meta">
+                    VideoWallpaper + Liquid Glass+ | WebWallGL Engine (MIT)
+                </span>
+                <div className="vc-vw-footer-links">
+                    <Link href={PLUGIN_SOURCE_URL} className="vc-vw-footer-link">
+                        Source Code
+                    </Link>
+                    <span className="vc-vw-footer-sep">/</span>
+                    <Link href={REPO_URL} className="vc-vw-footer-link">
+                        GitHub Repo
+                    </Link>
+                </div>
+            </div>
         </div>
     );
 }
@@ -2842,7 +2887,7 @@ const settings = definePluginSettings({
             { label: "Static 4K - Full-Res Artwork Only", value: "static" }
         ],
         onChange: () => {
-            if (activeWeOverride) void syncFromWallpaperEngine({ silent: true, forceRefresh: true });
+            if (activeWeOverride) void reapplyCurrentWeWallpaper(true);
         }
     },
     webglFps: {

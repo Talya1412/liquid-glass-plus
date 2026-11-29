@@ -774,3 +774,37 @@
 .vc-vw-hidden-input {
     display: none;
 }
+
+.vc-vw-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--dp-hairline, rgba(255, 255, 255, 0.1));
+    font-size: 11px;
+    color: var(--text-muted);
+}
+
+.vc-vw-footer-meta {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.vc-vw-footer-links {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.vc-vw-footer-link {
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.vc-vw-footer-sep {
+    opacity: 0.45;
+}
