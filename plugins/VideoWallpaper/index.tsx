@@ -790,7 +790,10 @@ function syncRootAttributes(paused: boolean) {
 }
 
 function paintAmbientFrame() {
-    const backdrop = document.getElementById(BACKDROP_ID) as HTMLCanvasElement | null;
+    if (currentActiveKind === "web") return;
+    const backdrop = backdropCtx?.canvas?.isConnected
+        ? backdropCtx.canvas
+        : (document.getElementById(BACKDROP_ID) as HTMLCanvasElement | null);
     if (!backdrop || currentError || settings.store.fitMode !== "contain") {
         return;
     }
@@ -817,9 +820,12 @@ function paintAmbientFrame() {
 }
 
 function syncAmbientLoop(paused: boolean) {
-    const backdrop = document.getElementById(BACKDROP_ID) as HTMLCanvasElement | null;
+    const backdrop = backdropCtx?.canvas?.isConnected
+        ? backdropCtx.canvas
+        : (document.getElementById(BACKDROP_ID) as HTMLCanvasElement | null);
     const useAmbient = Boolean(
         isPluginRunning
+        && currentActiveKind !== "web"
         && settings.store.fitMode === "contain"
         && isContainGapVisible
         && currentActiveSource
@@ -4675,9 +4681,9 @@ export default definePlugin({
         startLongTaskGuard();
 
         mediaSyncTimer = window.setInterval(() => {
-            if (!isPluginRunning || currentActiveKind !== "web" || cachedPaused) return;
+            if (!isPluginRunning || currentActiveKind !== "web" || cachedPaused || !settings.store.weMediaSync) return;
             pushCurrentMediaSnapshot(false);
-            if (settings.store.weMediaSync && !SpotifyStore?.getTrack?.()) {
+            if (!SpotifyStore?.getTrack?.()) {
                 void refreshNativeSmtcCache();
             }
         }, 1800);

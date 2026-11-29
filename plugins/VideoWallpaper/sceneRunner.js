@@ -189,14 +189,27 @@
 
     const stopAudioLoop = () => {
         if (audioPollTimer) {
-            clearInterval(audioPollTimer);
+            clearTimeout(audioPollTimer);
             audioPollTimer = null;
         }
         uninstallAudioSource();
     };
 
+    let audioSilentTicks = 0;
+
+    const scheduleNextAudioPoll = delayMs => {
+        if (!audioUrl || !alive) return;
+        if (audioPollTimer) clearTimeout(audioPollTimer);
+        audioPollTimer = setTimeout(pollAudioOnce, delayMs);
+    };
+
     const pollAudioOnce = () => {
-        if (!audioUrl || !settled || desiredPaused || isOccluded || document.hidden || audioInFlight) return;
+        audioPollTimer = null;
+        if (!audioUrl || !alive) return;
+        if (!settled || desiredPaused || isOccluded || document.hidden || audioInFlight) {
+            scheduleNextAudioPoll(desiredPaused || isOccluded || document.hidden ? 250 : 40);
+            return;
+        }
         audioInFlight = true;
         fetch(audioUrl, { cache: "no-store" })
             .then(res => (res.ok ? res.arrayBuffer() : null))
@@ -204,20 +217,29 @@
                 if (!buf || buf.byteLength < 512) {
                     audioFailCount++;
                     if (audioFailCount >= 10) audioHealthy = false;
+                    scheduleNextAudioPoll(audioFailCount >= 10 ? 500 : 120);
                     return;
                 }
                 const f32 = new Float32Array(buf, 0, 128);
                 audioLeft.set(f32.subarray(0, 64));
                 audioRight.set(f32.subarray(64, 128));
+                let peak = 0;
+                for (let i = 0; i < 128; i++) {
+                    const v = f32[i];
+                    if (v > peak) peak = v;
+                }
+                audioSilentTicks = peak > 0.002 ? 0 : Math.min(200, audioSilentTicks + 1);
                 audioFailCount = 0;
                 if (!audioHealthy) {
                     audioHealthy = true;
                     syncAudioBarsVisibility(true);
                 }
+                scheduleNextAudioPoll(audioSilentTicks >= 40 ? 160 : 25);
             })
             .catch(() => {
                 audioFailCount++;
                 if (audioFailCount >= 10) audioHealthy = false;
+                scheduleNextAudioPoll(audioFailCount >= 10 ? 500 : 120);
             })
             .finally(() => {
                 audioInFlight = false;
@@ -233,10 +255,10 @@
             return;
         }
         installAudioSource();
-        if (!audioPollTimer) {
-            audioPollTimer = setInterval(pollAudioOnce, 25);
+        audioSilentTicks = 0;
+        if (!audioPollTimer && !audioInFlight) {
+            pollAudioOnce();
         }
-        pollAudioOnce();
     };
 
     let currentQuality = {

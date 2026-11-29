@@ -195,6 +195,8 @@ const decodedPngCache = new Map<string, Buffer>();
 const sceneAssetCache = new Map<string, { mtimeMs: number; asset: SceneFullAsset | null; }>();
 const sceneAudioCache = new Map<string, { mtimeMs: number; asset: SceneAudioAsset | null; }>();
 const projectJsonCache = new Map<string, { mtimeMs: number; proj: Record<string, any>; }>();
+const pkgHeaderCache = new Map<string, { mtimeMs: number; dataStart: number; entries: PkgEntry[]; }>();
+const webHtmlCache = new Map<string, { mtimeMs: number; propsSig: string; buf: Buffer; }>();
 let activeWeAssetsDir: string | null = null;
 let weAssetsNamesCache: { dir: string; at: number; names: string[]; } | null = null;
 
@@ -346,7 +348,7 @@ function decodeTexToPngWithWasm(payload: Buffer, info: TexHeaderInfo): Buffer | 
         if (!inPtr || !metaPtr) return null;
         new Uint8Array(wasm.memory.buffer, inPtr, payload.length).set(payload);
 
-        const rgbaPtr = wasm.wasm_decode_tex_rgba(
+        let rgbaPtr = wasm.wasm_decode_tex_rgba(
             inPtr,
             payload.length,
             info.isLz4,
@@ -361,9 +363,20 @@ function decodeTexToPngWithWasm(payload: Buffer, info: TexHeaderInfo): Buffer | 
         if (!rgbaPtr) return null;
 
         const meta = new Uint32Array(wasm.memory.buffer, metaPtr, 3);
-        const outW = meta[0];
-        const outH = meta[1];
+        let outW = meta[0];
+        let outH = meta[1];
         if (!outW || !outH) return null;
+
+        if ((outW > 3840 || outH > 2400) && wasm.wasm_downsample_rgba) {
+            const dw = Math.max(1, outW >> 1);
+            const dh = Math.max(1, outH >> 1);
+            const downPtr = wasm.wasm_downsample_rgba(rgbaPtr, outW, outH, dw, dh);
+            if (downPtr) {
+                rgbaPtr = downPtr;
+                outW = dw;
+                outH = dh;
+            }
+        }
 
         const scanPtr = wasm.wasm_prepare_png_scanlines(rgbaPtr, outW, outH);
         if (!scanPtr) return null;
@@ -626,6 +639,18 @@ function downsampleRgba2x(rgba: Buffer, width: number, height: number): { buf: B
 }
 
 function parsePkgHeader(pkgPath: string): { dataStart: number; entries: PkgEntry[]; } | null {
+    const cacheKey = pkgPath.toLowerCase();
+    let mtimeMs = 0;
+    try {
+        mtimeMs = fs.statSync(pkgPath).mtimeMs;
+        const cached = pkgHeaderCache.get(cacheKey);
+        if (cached && Math.abs(cached.mtimeMs - mtimeMs) < 1) {
+            return { dataStart: cached.dataStart, entries: cached.entries };
+        }
+    } catch {
+        return null;
+    }
+
     const fd = fs.openSync(pkgPath, "r");
     try {
         const ladder = [131072, 1024 * 1024, 8 * 1024 * 1024];
@@ -666,6 +691,7 @@ function parsePkgHeader(pkgPath: string): { dataStart: number; entries: PkgEntry
                 entries.push({ name, offset, size });
             }
             if (!truncated || bytesRead < bufSize) {
+                setBoundedCache(pkgHeaderCache, cacheKey, { mtimeMs, dataStart: pos, entries }, 24);
                 return { dataStart: pos, entries };
             }
         }
@@ -1344,9 +1370,18 @@ function serveFolderAsset(
     const contentType = WEB_MIME_TYPES[ext] || "application/octet-stream";
 
     if (webEntry && (ext === ".html" || ext === ".htm")) {
+        const htmlKey = fileResolved.toLowerCase();
+        const propsSig = `${webEntry.slug}:${JSON.stringify(webEntry.rawProperties || {})}`;
+        const cachedHtml = webHtmlCache.get(htmlKey);
+        if (cachedHtml && Math.abs(cachedHtml.mtimeMs - fStat.mtimeMs) < 1 && cachedHtml.propsSig === propsSig) {
+            serveBufferAsset(req, res, cachedHtml.buf, contentType, null, "no-store");
+            return;
+        }
         const htmlRaw = fs.readFileSync(fileResolved, "utf8");
         const injected = injectWeWebHtml(htmlRaw, webEntry.slug, webEntry.rawProperties);
-        serveBufferAsset(req, res, Buffer.from(injected, "utf8"), contentType, null, "no-store");
+        const buf = Buffer.from(injected, "utf8");
+        setBoundedCache(webHtmlCache, htmlKey, { mtimeMs: fStat.mtimeMs, propsSig, buf }, 24);
+        serveBufferAsset(req, res, buf, contentType, null, "no-store");
         return;
     }
 
