@@ -429,11 +429,14 @@ function syncGlassMaterialVars() {
     const mat = (settings.store.glassMaterial || "regular") as "regular" | "clear";
     const blurScale = mat === "clear" ? "0.35" : "1";
     const baseDim = mat === "clear" ? 0.14 : (isOverLightBackdrop ? 0.08 : 0);
-    const lensOverride = sdfLensesInjected
+    const sdfEnabled = Boolean(settings.store.enableSdfRefraction) && sdfLensesInjected;
+    const light = isLightTheme();
+    const lensOverride = sdfEnabled
         ? [
-            "  --dp-lens-composer: url(\"#vw-sdf-composer\") !important;",
-            "  --dp-lens-tool: url(\"#vw-sdf-tool\") !important;",
-            "  --dp-lens-glass: url(\"#vw-sdf-glass\") !important;"
+            `  --dp-control-filter: url("#vw-sdf-tool") blur(calc(8px * var(--lg-blur-scale, 1))) saturate(calc(${light ? "2.0" : "2.15"} * var(--dp-sat))) !important;`,
+            `  --dp-control-filter-tall: url("#vw-sdf-composer") blur(calc(10px * var(--lg-blur-scale, 1))) saturate(calc(${light ? "1.95" : "2.1"} * var(--dp-sat))) !important;`,
+            `  --dp-chip-filter: url("#vw-sdf-tool") blur(calc(${light ? "12px" : "11px"} * var(--lg-blur-scale, 1))) saturate(calc(${light ? "1.95" : "2.05"} * var(--dp-sat))) !important;`,
+            `  --dp-menu-filter: url("#vw-sdf-glass") blur(calc(16px * var(--lg-blur-scale, 1))) saturate(calc(${light ? "1.9" : "2.05"} * var(--dp-sat))) !important;`
         ].join("\n")
         : "";
     const css = [
@@ -465,7 +468,7 @@ function updateBackdropLuminanceHysteresis(luma: number) {
 }
 
 async function ensureSdfSvgLenses() {
-    if (!isPluginRunning || sdfLensesInjected || !document.body || !Native?.generateSdfLensDataUri) return;
+    if (!isPluginRunning || !settings.store.enableSdfRefraction || sdfLensesInjected || !document.body || !Native?.generateSdfLensDataUri) return;
     try {
         const [composerUri, toolUri, glassUri] = await Promise.all([
             Native.generateSdfLensDataUri(240, 84, 28, 20, 0.78),
@@ -803,6 +806,18 @@ function paintAmbientFrame() {
     const ctx = backdropCtx;
     if (!ctx) return;
     try {
+        const { brightness, contrast, saturate, blur, hueRotate } = settings.store;
+        const blurPx = Math.max(2, Math.min(6, Math.round((blur + 24) / 14)));
+        const parts = [
+            `brightness(${Math.max(0.35, brightness * 0.86).toFixed(2)})`,
+            `contrast(${contrast})`,
+            `saturate(${Math.min(1.65, saturate * 1.12).toFixed(2)})`,
+            `blur(${blurPx}px)`
+        ];
+        if (hueRotate > 0) parts.push(`hue-rotate(${hueRotate}deg)`);
+        const nextFilter = parts.join(" ");
+        if (ctx.filter !== nextFilter) ctx.filter = nextFilter;
+
         if (currentActiveKind === "image") {
             const img = document.getElementById(IMAGE_ID) as HTMLImageElement | null;
             if (img && img.complete && img.naturalWidth > 0) {
@@ -833,6 +848,8 @@ function syncAmbientLoop(paused: boolean) {
     );
 
     if (backdrop) {
+        const nextDisplay = useAmbient ? "block" : "none";
+        if (backdrop.style.display !== nextDisplay) backdrop.style.display = nextDisplay;
         const nextOpacity = useAmbient ? String(settings.store.videoOpacity) : "0";
         const nextBg = isLightTheme() ? "#dfe7f5" : "#0b0e18";
         if (backdrop.style.opacity !== nextOpacity) backdrop.style.opacity = nextOpacity;
@@ -849,25 +866,13 @@ function syncAmbientLoop(paused: boolean) {
         if (!paused) {
             if (currentActiveKind === "image") {
                 if (/\.(gif|webp)(?:$|\?)/i.test(currentActiveSource)) {
-                    ambientTimer = window.setInterval(paintAmbientFrame, 450);
+                    ambientTimer = window.setInterval(paintAmbientFrame, 650);
                 }
             } else {
-                ambientTimer = window.setInterval(paintAmbientFrame, 220);
+                ambientTimer = window.setInterval(paintAmbientFrame, 600);
             }
         }
     }
-}
-
-function buildBackdropFilterCss(): string {
-    const { brightness, contrast, saturate, blur, hueRotate } = settings.store;
-    const parts = [
-        `brightness(${Math.max(0.35, brightness * 0.94).toFixed(3)})`,
-        `contrast(${contrast})`,
-        `saturate(${Math.min(1.85, saturate * 1.16).toFixed(3)})`
-    ];
-    if (hueRotate > 0) parts.push(`hue-rotate(${hueRotate}deg)`);
-    parts.push(`blur(${Math.max(40, blur + 34)}px)`);
-    return parts.join(" ");
 }
 
 function syncContainLayout(mediaEl: HTMLElement, intrinsicWidth: number, intrinsicHeight: number) {
@@ -1046,16 +1051,21 @@ function retireInactiveStages(keep: StageKind) {
     const delayMs = settings.store.fadeTransition ? 480 : 0;
     const clearUnused = () => {
         retireStageTimer = null;
-        if (currentActiveKind !== "video" && video.src) {
-            video.pause();
-            video.removeAttribute("src");
-            video.load();
+        if (currentActiveKind !== "video") {
+            if (video.src) {
+                video.pause();
+                video.removeAttribute("src");
+                video.load();
+            }
+            video.style.display = "none";
         }
-        if (currentActiveKind !== "image" && img.src) {
-            img.removeAttribute("src");
+        if (currentActiveKind !== "image") {
+            if (img.src) img.removeAttribute("src");
+            img.style.display = "none";
         }
-        if (currentActiveKind !== "web" && web.src) {
-            web.removeAttribute("src");
+        if (currentActiveKind !== "web") {
+            if (web.src) web.removeAttribute("src");
+            web.style.display = "none";
         }
     };
     if (delayMs === 0) clearUnused();
@@ -1095,7 +1105,8 @@ function getWebWallGlOptions() {
     const baseFps = Number(settings.store.webglFps) || 60;
     const guardActive = settings.store.liveUiGuard && (isUiPressureThrottled || scrollBusyTimer !== null);
     const fps = guardActive ? Math.min(baseFps, 15) : baseFps;
-    const renderDpr = Number(settings.store.webglRenderScale) || 0;
+    const rawDpr = Number(settings.store.webglRenderScale) || 0;
+    const renderDpr = rawDpr > 0 ? rawDpr : Math.min(window.devicePixelRatio || 1, 1.0);
     const videoTexScale = Number(settings.store.webglVideoTexScale) || 0;
     const antiAliasing = (settings.store.webglAntiAliasing || "off") as "off" | "fxaa" | "msaa2";
     const particles = (settings.store.webglParticles || "high") as "high" | "medium" | "low" | "off";
@@ -1661,7 +1672,7 @@ function handleGlassClickRipple(e: MouseEvent) {
         kickFxLoop();
     }
     if ((fxMode !== "ripple" && fxMode !== "both") || !settings.store.enableClickRipple) return;
-    if (activeRippleCount >= 4) return;
+    if (activeRippleCount >= 2) return;
     const t = e.target;
     if (!(t instanceof Element)) return;
     const hit = t.closest('button, [role="button"], [role="tab"], .vc-vw-we-card, .vc-vw-preset-card, [class*="link_"], [class*="centerButton_"]');
@@ -2072,8 +2083,8 @@ function ensureDomElements(): { backdrop: HTMLCanvasElement; video: HTMLVideoEle
     if (!backdrop) {
         backdrop = document.createElement("canvas");
         backdrop.id = BACKDROP_ID;
-        backdrop.width = 32;
-        backdrop.height = 18;
+        backdrop.width = 48;
+        backdrop.height = 27;
         backdrop.setAttribute("aria-hidden", "true");
         Object.assign(backdrop.style, {
             position: "fixed",
@@ -2082,10 +2093,11 @@ function ensureDomElements(): { backdrop: HTMLCanvasElement; video: HTMLVideoEle
             height: "100vh",
             zIndex: "0",
             pointerEvents: "none",
+            display: "none",
             opacity: "0",
             contain: "strict",
             willChange: "opacity",
-            filter: "blur(44px) saturate(1.35) brightness(0.75)",
+            filter: "none",
             transform: "scale(1.16)",
             transition: "opacity 450ms ease"
         });
@@ -2285,6 +2297,7 @@ function setStyleProp(el: HTMLElement, prop: "filter" | "transform" | "transitio
 function apply() {
     if (!isPluginRunning || !document.body) return;
 
+    syncGlassMaterialVars();
     const { backdrop, video, img, web, scrim } = ensureDomElements();
     const target = resolveTargetMedia();
     const filterCss = buildFilterCss();
@@ -2295,7 +2308,7 @@ function apply() {
 
     isLivingDriftActive = Boolean(target.livingDrift);
 
-    setStyleProp(backdrop, "filter", buildBackdropFilterCss());
+    setStyleProp(backdrop, "filter", "none");
     setStyleProp(backdrop, "transform", settings.store.mirror ? "scaleX(-1) scale(1.16)" : "scale(1.16)");
 
     setStyleProp(video, "objectPosition", settings.store.objectPosition);
@@ -2320,6 +2333,7 @@ function apply() {
     if (target.kind === "web") {
         currentActiveKind = "web";
         isContainGapVisible = false;
+        if (web.style.display !== "block") web.style.display = "block";
 
         if (target.url !== currentActiveSource) {
             currentActiveSource = target.url;
@@ -2345,6 +2359,7 @@ function apply() {
 
     if (target.kind === "image") {
         currentActiveKind = "image";
+        if (img.style.display !== "block") img.style.display = "block";
         syncContainLayout(img, img.naturalWidth, img.naturalHeight);
         if (target.url !== currentActiveSource) {
             currentActiveSource = target.url;
@@ -2365,6 +2380,11 @@ function apply() {
     }
 
     currentActiveKind = "video";
+    if (!target.url) {
+        if (video.style.display !== "none") video.style.display = "none";
+    } else if (video.style.display !== "block") {
+        video.style.display = "block";
+    }
     syncContainLayout(video, video.videoWidth, video.videoHeight);
 
     if (target.url !== currentActiveSource) {
@@ -4451,9 +4471,9 @@ const settings = definePluginSettings({
     },
     parallaxDepth: {
         type: OptionType.SLIDER,
-        description: "Subtle 3D mouse-driven depth parallax for background wallpapers (0 = off)",
+        description: "Subtle 3D mouse-driven depth parallax for background wallpapers (0 = off, best GPU performance)",
         markers: [0, 0.5, 1.0, 1.5, 2.5, 3.5],
-        default: 1.0,
+        default: 0,
         stickToMarkers: false,
         onChange: () => {
             if (Number(settings.store.parallaxDepth) <= 0) kickParallaxLoop(0, 0);
@@ -4497,6 +4517,20 @@ const settings = definePluginSettings({
             { label: "Clear - High-Transparency Media Glass", value: "clear" }
         ],
         onChange: syncGlassMaterialVars
+    },
+    enableSdfRefraction: {
+        type: OptionType.BOOLEAN,
+        description: "Enable Rust WASM SVG edge-refraction lenses on glass pills and menus (disabling greatly improves GPU performance)",
+        default: false,
+        onChange: () => {
+            if (settings.store.enableSdfRefraction) {
+                void ensureSdfSvgLenses();
+            } else {
+                sdfLensesInjected = false;
+                document.getElementById(SDF_SVG_ID)?.remove();
+                syncGlassMaterialVars();
+            }
+        }
     },
     enableClickRipple: {
         type: OptionType.BOOLEAN,
@@ -4696,7 +4730,7 @@ export default definePlugin({
             cachedVh = window.innerHeight || 1;
             detectGpuAdapterOnce();
             syncGlassMaterialVars();
-            void ensureSdfSvgLenses();
+            if (settings.store.enableSdfRefraction) void ensureSdfSvgLenses();
             syncWeAutoWatcher();
             syncWeRotationTimer();
             void syncAudioSidecarState(true);
