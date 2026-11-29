@@ -8,22 +8,23 @@ flowchart LR
         CFG["config.json (selected, wproperties)"]
         PKG["scene.pkg (PKGV + .tex + SceneScript)"]
         WEB["index.html (Web Wallpapers)"]
-        VID[".mp4 / .webm"]
+        VID[".mp4 / .webm / preset images"]
     end
 
     subgraph HOST["Equicord Main Process (native.ts)"]
-        SRV["127.0.0.1 HTTP Loopback Server"]
+        SRV["127.0.0.1 HTTP Loopback Server (pkgHeaderCache + webHtmlCache)"]
         VFS["mp4Vfs (Zero-Copy Faststart 206 Range)"]
-        WASM["texDecoder.wasm (Rust #![no_std] LZ4/DXT/PNG)"]
+        WASM["texDecoder.wasm (Rust #![no_std] 13.1 KB)"]
         AUDIO["vw-audio-sidecar.exe (Rust WASAPI + 1024-pt FFT)"]
     end
 
     subgraph RENDER["Discord Renderer (index.tsx)"]
-        DECK["3-Tab Control Deck + Conditional WE Properties"]
-        STAGE["Dual-Stage Flicker-Free Gate"]
+        DECK["3-Tab Control Deck + weCond.ts"]
+        STAGE["Dual-Stage Flicker-Free Gate + GPU Snapshot (_gpu.jpg)"]
+        AMBIENT["48x27 Offscreen ctx.filter Backdrop"]
         STORES["SpotifyStore / PresenceStore / StreamerMode"]
         CMD["/wallpaper Slash Command"]
-        GLASS["LiquidGlass-Plus.theme.css (@property --dapple-accent)"]
+        GLASS["LiquidGlass-Plus.theme.css + Regular/Clear & Opt-in SDF"]
     end
 
     subgraph SCENE["Sandbox Iframes"]
@@ -41,6 +42,7 @@ flowchart LR
     STORES -- "vw:media (Now Playing)" --> SLIVE
     STORES -- "vw:media / actions" --> WSHIM
     DECK --> STAGE
+    STAGE --> AMBIENT
     STAGE --> GLASS
 ```
 
@@ -48,9 +50,11 @@ flowchart LR
 
 | Component | Role | Tech |
 | --- | --- | --- |
-| `plugins/VideoWallpaper/index.tsx` | Stage controller, 3-Tab Control Deck, conditional WE properties, ambient contain canvas, `/wallpaper` slash commands, focus handback | TypeScript + React |
-| `plugins/VideoWallpaper/native.ts` | Wallpaper Engine auto-discovery, HTTP Range server, `PKGV` parser, WASM bridge, WASAPI process manager | Node.js / Electron |
-| `plugins/VideoWallpaper/rust-wasm/` | `no_std` `wasm32-unknown-unknown` LZ4 block + DXT1/DXT3/DXT5/RGBA/RG88/R8 + PNG scanline/CRC32 accelerator | Rust (7.6 KB `.wasm`) |
-| `plugins/VideoWallpaper/rust-audio/` | Ephemeral loopback HTTP server + Windows WASAPI loopback FFT + hardware `VK_MEDIA` trigger | Rust + `ole32` / `user32` |
-| `plugins/VideoWallpaper/sceneRunner.js` | Adapter around WebWallGL v3.1.1 (audio, media, wheel, pointer, FPS/DPR/quality, `Simple_Audio_Bars` auto-hide) | Vanilla JS |
-| `themes/LiquidGlass-Plus.theme.css` | Curved optical SVG refraction lenses, specular rims, Houdini `--dapple-accent` morphing, spring motion | CSS |
+| `plugins/VideoWallpaper/index.tsx` | Stage controller, `display: none` layer retirement, 3-Tab Control Deck, conditional properties, `48x27` offscreen ambient canvas, `/wallpaper` commands, focus handback | TypeScript + React |
+| `plugins/VideoWallpaper/native.ts` | Wallpaper Engine auto-discovery, HTTP Range server, bounded `pkgHeaderCache` & `webHtmlCache`, GPU snapshot store, WASM bridge, WASAPI process manager | Node.js / Electron |
+| `plugins/VideoWallpaper/rust-wasm/` | `#![no_std]` `wasm32-unknown-unknown` LZ4 + DXT1/DXT3/DXT5/RGBA/RG88/R8 decoder, box downsample, 4096-bucket dominant color + luminance, 2D SDF PNG generator, PNG CRC32 | Rust (`13.1 KB` `.wasm`) |
+| `plugins/VideoWallpaper/rust-audio/` | Ephemeral loopback HTTP server + Windows WASAPI loopback 1024-pt FFT (`bass`/`mid`/`treble`/`beat`) + hardware `VK_MEDIA` triggers | Rust + `ole32` / `user32` |
+| `plugins/VideoWallpaper/sceneRunner.js` | Adapter around WebWallGL v3.1.1 (audio silence-backoff polling, media, wheel, pointer, DPR/FPS quality guard, `Simple_Audio_Bars` auto-hide) | Vanilla JS |
+| `plugins/VideoWallpaper/weCond.ts` | Safe AST expression evaluator for Wallpaper Engine conditional properties | TypeScript |
+| `plugins/VideoWallpaper/mp4Vfs.ts` | Zero-copy virtual Range layout relocating MP4 `moov` atoms for faststart streaming | TypeScript |
+| `themes/LiquidGlass-Plus.theme.css` | Single-pass Liquid Glass tokens, symmetric dual-lobe specular rims, progressive scroll-edge feathering, `Regular`/`Clear` vars, zero idle keyframes | CSS |

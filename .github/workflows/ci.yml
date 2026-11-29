@@ -37,6 +37,20 @@ jobs:
           print("All checked plugin/script files are clean ASCII.")
           PY
 
+      - name: Check Theme CSS Brace Balance
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import pathlib, sys
+          for p in sorted(pathlib.Path("themes").glob("*.css")):
+              text = p.read_text(encoding="utf-8")
+              opens = text.count("{")
+              closes = text.count("}")
+              print(f"{p}: {{={opens} }}={closes}")
+              if opens != closes or opens == 0:
+                  sys.exit(1)
+          PY
+
       - name: Install Rust Toolchain & wasm32 Target
         uses: dtolnay/rust-toolchain@stable
         with:

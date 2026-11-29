@@ -1,19 +1,19 @@
 ﻿/**
  * @name Liquid Glass+
- * @description Tactile macOS Liquid Glass+ UI upgrade (optical SVG refraction lenses, specular rims, unified glass cards, spring physics, luminous text glow, and VideoWallpaper compatibility).
+ * @description Tactile macOS Liquid Glass+ UI upgrade (single-pass frosted glass optics, dual-lobe specular rims, Regular/Clear materials, unified glass cards, and VideoWallpaper integration).
  * @author Talya1412
- * @version 2.0.0
+ * @version 2.7.1
  * @website https://github.com/Talya1412/liquid-glass-plus
  * @source https://github.com/Talya1412/liquid-glass-plus
  * @updateUrl https://raw.githubusercontent.com/Talya1412/liquid-glass-plus/main/themes/LiquidGlass-Plus.theme.css
  */
 
 /* ==========================================================================
-   Liquid Glass+ v2.0 (Equicord / Vencord / BetterDiscord Theme Add-On)
-   - Deep curved optical SVG refraction lenses
-   - Vibrant translucent glass blend + Dark/Darker/Midnight & Light parity
-   - Unified inner card tokens, Profile/Account popout glass, Expression Picker fix
-   - Backdrop-safe Apple spring animations & luminous highlight text glow
+   Liquid Glass+ v2.7.1 (Equicord / Vencord / BetterDiscord Theme Add-On)
+   - Zero-idle-GPU single-pass blur + saturate translucent glass optics
+   - Symmetric dual-lobe specular rims & progressive scroll-edge feathering
+   - Regular / Clear glass materials + opt-in Rust WASM 2D SDF edge lenses
+   - Dark / Darker / Midnight & Light parity + spring motion & panel clipping
    ========================================================================== */
 
 /* --------------------------------------------------------------------------

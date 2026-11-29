@@ -2,15 +2,15 @@
 
 # Liquid Glass+ & VideoWallpaper
 
-**Tactile macOS Liquid Glass+ UI overhaul paired with a high-performance WebGL, WASM, and Rust-powered Wallpaper Engine bridge for Equicord.**
+**Tactile macOS Liquid Glass+ theme paired with a Rust WASM/WASAPI & WebWallGL Wallpaper Engine bridge for Equicord.**
 
 [![CI](https://img.shields.io/github/actions/workflow/status/Talya1412/liquid-glass-plus/ci.yml?branch=main&style=for-the-badge&label=CI)](https://github.com/Talya1412/liquid-glass-plus/actions)
-[![Release](https://img.shields.io/github/v/release/Talya1412/liquid-glass-plus?style=for-the-badge&color=0a84ff)](https://github.com/Talya1412/liquid-glass-plus/releases)
-[![WebWallGL](https://img.shields.io/badge/Engine-WebWallGL_v3.1.1-5e5ce6?style=for-the-badge)](plugins/VideoWallpaper/webwallgl.LICENSE.txt)
+[![Release](https://img.shields.io/github/v/release/Talya1412/liquid-glass-plus?style=for-the-badge&color=0a84ff)](https://github.com/Talya1412/liquid-glass-plus/releases/latest)
+[![Engine](https://img.shields.io/badge/Engine-WebWallGL_v3.1.1-5e5ce6?style=for-the-badge)](plugins/VideoWallpaper/webwallgl.LICENSE.txt)
 [![Rust](https://img.shields.io/badge/Hybrid-Rust_WASM_%2B_WASAPI-dea584?style=for-the-badge)](docs/ARCHITECTURE.md)
 [![License](https://img.shields.io/badge/License-MIT_%2F_GPL--3.0-30d158?style=for-the-badge)](LICENSE)
 
-[Features](#features) • [Preview](#preview) • [Quick Start](#quick-start) • [Architecture](docs/ARCHITECTURE.md) • [Changelog](CHANGELOG.md)
+[Preview](#preview) • [Features](#features) • [Quick Start](#quick-start) • [Tuning](#performance--visual-tuning) • [Slash Commands](#slash-commands) • [Architecture](docs/ARCHITECTURE.md) • [Changelog](CHANGELOG.md)
 
 </div>
 
@@ -23,12 +23,12 @@
     <td align="center" width="50%">
       <img src="docs/preview-home-glass.jpg" alt="Liquid Glass+ Home and Ambient Backdrop" />
       <br />
-      <sub><b>Liquid Glass+ UI</b> — Optical SVG refraction lenses, specular rims &amp; smooth accent morphing</sub>
+      <sub><b>Liquid Glass+ UI</b> — Single-pass translucent blur, dual-lobe specular bevels &amp; adaptive accent tinting</sub>
     </td>
     <td align="center" width="50%">
       <img src="docs/preview-videowallpaper-deck.jpg" alt="VideoWallpaper 3-Tab Control Deck" />
       <br />
-      <sub><b>VideoWallpaper Control Deck</b> — WE Library, Conditional Properties &amp; Live Audio/Media Sync</sub>
+      <sub><b>VideoWallpaper Control Deck</b> — Wallpaper Engine library, conditional properties &amp; live audio/media sync</sub>
     </td>
   </tr>
 </table>
@@ -42,20 +42,20 @@
     <td width="50%" valign="top">
 
 ### Liquid Glass+ Theme (`themes/`)
-- **Optical SVG Refraction & Chromatic Aberration**: True 2D SDF lens displacement filters (`#vw-sdf-composer`, `#vw-sdf-tool`, `#vw-sdf-glass` powered by Rust WASM `<feImage>` maps + pure CSS fallback), dual-lobe symmetric specular rims (`135deg` diagonal sheen), progressive chat scroll-edge feathering, and `Regular` / `Clear` glass materials.
-- **Ambient Bokeh Particles & Optical Feedback**: Dual-layer drifting bokeh stardust behind frosted glass panels, scroll-aware compositor isolation (`contain: layout style`), soft-masked sidebar edges, spring press squash, and flicker-free opacity transitions across menus/tooltips/panels.
-- **Smooth `--dapple-accent` Morphing**: CSS Houdini `@property` interpolates theme tints smoothly over `420ms` whenever switching Wallpaper Engine scenes.
-- **Full Theme Parity**: Balanced contrast tokens across `Dark`, `Darker`, `Midnight`, and `Light` Discord modes plus Expression Picker & Profile Popout fixes.
+- **Single-Pass Optics & Dual-Lobe Bevels**: Streamlined `blur() saturate()` glass tokens, symmetric top-left + bottom-right specular rim reflections, `135deg` diagonal sheen gradients, and pure CSS `drop-shadow` hover highlights.
+- **Regular & Clear Materials (`glassMaterial`)**: Balanced `Regular` frosted lens vs high-transparency `Clear` media glass with Rust WASM frame luminance hysteresis (`0.45` / `0.60`).
+- **Progressive Scroll Edge & Clean Clipping**: Header feather blur under scrolled chat messages, zero-drift idle stardust backdrop (`0%` idle re-blur), cleanly clipped rounded `.panels_` / nameplates, and `lg-fade-in` flicker-free popouts.
+- **Dark, Darker, Midnight & Light Parity**: Balanced contrast tokens across all Discord themes plus Expression Picker and Profile Popout polish.
 
     </td>
     <td width="50%" valign="top">
 
 ### VideoWallpaper Plugin (`plugins/VideoWallpaper/`)
-- **Live WebGL Scenes**: Runs packed `scene.pkg` and unpacked `scene.json` wallpapers interactively via **WebWallGL v3.1.1**, preserving click pulses (`>= 20ms`), scroll wheels, and smart focus handback.
+- **Live WebGL, Video, GIF & Web Scenes**: Runs Steam Wallpaper Engine `scene.pkg` / `scene.json` wallpapers interactively via **WebWallGL v3.1.1**, preserving click pulses (`>= 20ms`), mouse wheels, and smart focus handback.
 - **Hybrid Rust Core**:
-  - `texDecoder.wasm` (**13.1 KB** `#![no_std]`): Accelerates `LZ4` + `DXT1`/`DXT3`/`DXT5`/`RGBA`/`RG88`/`R8`, box downsampling, 4096-bucket dominant-color & luminance analysis, 2D SDF PNG lens generation, and PNG CRC32.
-  - `vw-audio-sidecar.exe`: Captures live Windows `WASAPI` loopback + 1024-pt Hann FFT with `bass`/`mid`/`treble`/`beat` telemetry and hardware media keys.
-- **Anti-Flicker Gate, Parallax, Slideshows & Control Deck**: Frame-verified stage reveal + GPU poster snapshots (`_gpu.jpg`), LongTask UI-pressure FPS throttling (`liveUiGuard`), 3D depth parallax, WE `preset` slideshows, `cursorFx` trails/ripples, modal occlusion throttling (`vw:occlusion`), conditional WE `general.properties` UI (`weCond.ts`), and `/wallpaper` slash commands.
+  - [`texDecoder.wasm`](plugins/VideoWallpaper/rust-wasm/src/lib.rs) (`13.1 KB`, `#![no_std]`): Accelerates `LZ4` + `DXT1`/`DXT3`/`DXT5`/`RGBA`/`RG88`/`R8`, box downsampling, 4096-bucket dominant-color & luminance extraction, 2D SDF lens PNG generation, and PNG CRC32.
+  - [`vw-audio-sidecar.exe`](plugins/VideoWallpaper/rust-audio/src/main.rs): Captures desktop `WASAPI` loopback + 1024-pt Hann FFT (`bass`/`mid`/`treble`/`beat`) and drives hardware `VK_MEDIA_*` keys.
+- **GPU-First Runtime & Controls**: Offscreen `48x27` `ctx.filter` ambient `contain` backdrop (`filter: none` in DOM), `1.0x`-capped Auto WebGL DPR, LongTask `liveUiGuard`, modal occlusion throttling, conditional WE properties (`weCond.ts`), and `/wallpaper` commands.
 
     </td>
   </tr>
@@ -66,35 +66,47 @@
 ## Quick Start
 
 ### 1. Download Ready-to-Use Release *(Recommended)*
-Grab **`VideoWallpaper-Win64.zip`** (or the full **`LiquidGlass-Plus.zip`**) from [GitHub Releases](https://github.com/Talya1412/liquid-glass-plus/releases) — includes prebuilt `texDecoder.wasm` and `vw-audio-sidecar.exe`.
+Grab **`VideoWallpaper-Win64-vX.Y.Z.zip`** (or the full **`LiquidGlass-Plus-vX.Y.Z.zip`**) from [GitHub Releases](https://github.com/Talya1412/liquid-glass-plus/releases/latest) — includes prebuilt `texDecoder.wasm` and `vw-audio-sidecar.exe`.
 
 ### 2. Install Theme (`Liquid Glass+`)
-1. Copy [`themes/LiquidGlass-Plus.theme.css`](themes/LiquidGlass-Plus.theme.css) into your Equicord **Themes** folder (or import the raw link into Online Themes).
-2. *(Optional)* Run [`scripts/install-sf-fonts.ps1`](scripts/install-sf-fonts.ps1) on Windows for authentic Apple SF Pro & SF Mono typography:
+1. Copy [`themes/LiquidGlass-Plus.theme.css`](themes/LiquidGlass-Plus.theme.css) into your Equicord **Themes** folder (or paste [`themes/QuickCSS-Snippet.css`](themes/QuickCSS-Snippet.css) into QuickCSS).
+2. *(Optional)* Run [`scripts/install-sf-fonts.ps1`](scripts/install-sf-fonts.ps1) on Windows for Apple SF Pro & SF Mono typography:
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\scripts\install-sf-fonts.ps1
    ```
 
-### 3. Install `VideoWallpaper` Userplugin (From Source)
+### 3. Install `VideoWallpaper` Plugin (From Source)
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\install-plugin.ps1 -EquicordDir "C:\path\to\Equicord"
 ```
-Then restart Discord / Equicord and enable **`VideoWallpaper`** in **Settings -> Plugins**.
+Restart Discord / Equicord and enable **`VideoWallpaper`** in **Settings -> Plugins -> VideoWallpaper**.
 
-> **Optional Rust Sidecar Build:** `install-plugin.ps1` automatically builds and installs `vw-audio-sidecar.exe` to `%APPDATA%\Equicord\bin\` if `cargo` is available. Otherwise, the plugin runs cleanly with built-in WebWallGL simulated spectrum fallback.
+> **Note:** [`scripts/install-plugin.ps1`](scripts/install-plugin.ps1) automatically builds `texDecoder.wasm` and `vw-audio-sidecar.exe` when `cargo` + `wasm32-unknown-unknown` / Windows GNU toolchain are present. Without Cargo, prebuilt binaries can still be used from Releases or fallback mode runs cleanly.
+
+---
+
+## Performance & Visual Tuning
+
+| Setting | Default | Notes |
+| --- | --- | --- |
+| **Glass Material** (`glassMaterial`) | `Regular` | `Regular` prioritizes text readability; `Clear` increases media transparency behind glass |
+| **SDF Edge Refraction** (`enableSdfRefraction`) | `Off` | Opt-in Rust WASM `<feDisplacementMap>` edge refraction on pills/menus (keep `Off` for maximum FPS) |
+| **Parallax Depth** (`parallaxDepth`) | `0` | Increase (`0.5`–`1.5`) for subtle mouse 3D pan; `0` avoids full-screen backdrop re-blur on mouse move |
+| **WebGL Render Scale** (`webglRenderScale`) | `Auto (<= 1.0x)` | Auto caps DPR at `1.0x` behind frosted Discord panels; choose `1.5x` or `2.0x` manually on HiDPI GPUs |
+| **Live UI Guard** (`liveUiGuard`) | `On` | Briefly throttles scene FPS to `15 FPS` during heavy chat scrolling or Discord main-thread stalls |
 
 ---
 
 ## Slash Commands
 
-Control playback directly from any Discord chat bar with **`/wallpaper`**:
+Control playback from any Discord chat input with **`/wallpaper`**:
 
-| Option | Effect |
+| Command | Action |
 | --- | --- |
 | `/wallpaper action:Status` | Shows active wallpaper, resolution, live FPS, and WASAPI audio state |
-| `/wallpaper action:Pause` / `Resume` | Toggles wallpaper rendering pause immediately |
+| `/wallpaper action:Pause` / `Resume` | Toggles wallpaper rendering immediately |
 | `/wallpaper action:Sync Wallpaper Engine` | Re-syncs from your active Steam Wallpaper Engine monitor |
-| `/wallpaper action:Next Wallpaper` | Advances or shuffles to the next Wallpaper Engine item |
+| `/wallpaper action:Next Wallpaper` | Advances or shuffles to the next Wallpaper Engine scene/preset |
 | `/wallpaper action:Mode: ...` | Switches between `Live WebGL`, `Living 4K`, `GIF Loop`, and `Still 4K` |
 
 ---
@@ -104,34 +116,34 @@ Control playback directly from any Discord chat bar with **`/wallpaper`**:
 ```text
 liquid-glass-plus/
 ├── .github/
-│   ├── workflows/ci.yml               # Pure-ASCII hygiene + Rust crate CI checks
+│   ├── workflows/ci.yml               # Pure-ASCII, theme CSS braces & Rust crate CI checks
 │   ├── ISSUE_TEMPLATE/                # Bug report & feature request forms
 │   └── PULL_REQUEST_TEMPLATE.md
 ├── docs/
-│   ├── ARCHITECTURE.md                # System data-flow & Mermaid component diagram
+│   ├── ARCHITECTURE.md                # Runtime data-flow & Mermaid component diagram
 │   └── preview-*.jpg                  # Showcase screenshots
 ├── plugins/
 │   └── VideoWallpaper/
-│       ├── index.tsx                  # Plugin frontend, Control Deck, Media & Commands
-│       ├── native.ts                  # Electron IPC bridge, HTTP server, WASM & WASAPI host
-│       ├── texDecoder.wasm            # Prebuilt Rust wasm32-unknown-unknown texture decoder
-│       ├── rust-wasm/                 # Rust #![no_std] WASM crate
-│       ├── rust-audio/                # Rust Windows WASAPI loopback + FFT + VK_MEDIA sidecar
+│       ├── index.tsx                  # Plugin controller, Control Deck, media & slash commands
+│       ├── native.ts                  # Electron IPC, HTTP Range server, PKGV/WASM & WASAPI host
+│       ├── texDecoder.wasm            # Prebuilt Rust #![no_std] WASM module (13.1 KB)
+│       ├── rust-wasm/                 # Rust wasm32-unknown-unknown crate
+│       ├── rust-audio/                # Rust Windows WASAPI loopback FFT + VK_MEDIA sidecar
 │       ├── sceneLive.html             # Sandboxed WebWallGL scene host
-│       ├── sceneRunner.js             # WebWallGL adapter (audio, media, wheel, pointer, bars)
-│       ├── mp4Vfs.ts                  # Zero-copy MP4 faststart range layout
-│       ├── weCond.ts                  # Safe WE property condition evaluator
+│       ├── sceneRunner.js             # WebWallGL adapter (audio, media, wheel, pointer, guard)
+│       ├── mp4Vfs.ts                  # Zero-copy MP4 faststart range builder
+│       ├── weCond.ts                  # Safe Wallpaper Engine property condition evaluator
 │       ├── weWebShim.js               # Wallpaper Engine web wallpaper API shim
 │       ├── weFocusGuard.js            # Focus-steal protection for interactive web scenes
 │       ├── webwallgl.global.min.js    # Bundled WebWallGL v3.1.1 (MIT)
 │       ├── webwallgl.LICENSE.txt
 │       └── styles.css                 # Liquid Glass Control Deck styles
 ├── scripts/
-│   ├── install-plugin.ps1             # Equicord installer + optional Rust sidecar builder
+│   ├── install-plugin.ps1             # Equicord installer + Rust WASM/WASAPI builder
 │   └── install-sf-fonts.ps1           # Windows SF Pro / SF Mono installer
 ├── themes/
-│   ├── LiquidGlass-Plus.theme.css     # Full theme file (@updateUrl enabled)
-│   └── QuickCSS-Snippet.css           # Direct QuickCSS paste snippet
+│   ├── LiquidGlass-Plus.theme.css     # Full Equicord / Vencord / BetterDiscord theme
+│   └── QuickCSS-Snippet.css           # Direct QuickCSS snippet mirror
 ├── CHANGELOG.md
 └── LICENSE
 ```
@@ -141,6 +153,7 @@ liquid-glass-plus/
 ---
 
 ## Credits & Licenses
+
 - **UI Theme & Equicord Bridge**: `Talya1412` ([MIT / GPL-3.0](LICENSE))
 - **Live Scene Engine**: [`oneincase/webwallgl`](https://github.com/oneincase/webwallgl) ([MIT](plugins/VideoWallpaper/webwallgl.LICENSE.txt))
 - **Architecture Inspiration**: [`elysia395/dsh-wallpaper-engine`](https://github.com/elysia395/dsh-wallpaper-engine)
