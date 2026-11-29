@@ -1851,10 +1851,10 @@ function VideoWallpaperControlDeck() {
     const previewVideoRef = React.useRef<HTMLVideoElement>(null);
     const [presetName, setPresetName] = React.useState("");
     const [isDragging, setIsDragging] = React.useState(false);
-    const [showWeBrowser, setShowWeBrowser] = React.useState(false);
-    const [showWeProps, setShowWeProps] = React.useState(true);
+    const [activeTab, setActiveTab] = React.useState<"we" | "props" | "looks">("we");
     const [weLoading, setWeLoading] = React.useState(false);
     const [weItems, setWeItems] = React.useState<WallpaperEngineItem[]>([]);
+    const [weScannedOnce, setWeScannedOnce] = React.useState(false);
     const [weFilter, setWeFilter] = React.useState<"all" | "animated" | "video">("all");
     const [weSearch, setWeSearch] = React.useState("");
     const [, forceRender] = React.useReducer(x => x + 1, 0);
@@ -1879,6 +1879,8 @@ function VideoWallpaperControlDeck() {
         "weAutoSync",
         "weAllowScenePreview",
         "weSceneMode",
+        "webglFps",
+        "webglRenderScale",
         "weSyncAccentColor",
         "weMonitor",
         "weCustomPath"
@@ -1904,26 +1906,33 @@ function VideoWallpaperControlDeck() {
         else void el.play().catch(() => {});
     }, [previewSrc, previewKind, s.playbackRate, s.paused]);
 
-    const loadWeLibrary = async () => {
+    const loadWeLibrary = React.useCallback(async (silent = false) => {
         if (!Native?.listWallpaperEngineLibrary) {
-            showToast({ text: "Native bridge unavailable (rebuild Equicord Desktop)", variant: "critical" });
+            if (!silent) showToast({ text: "Native bridge unavailable (rebuild Equicord Desktop)", variant: "critical" });
             return;
         }
         setWeLoading(true);
         try {
             const res = await Native.listWallpaperEngineLibrary(s.weCustomPath, s.weMonitor);
+            setWeScannedOnce(true);
             if (res.ok && res.found) {
                 setWeItems(res.items);
-                setShowWeBrowser(true);
-            } else {
+            } else if (!silent) {
                 showToast({ text: res.error || "Wallpaper Engine library not found", variant: "critical" });
             }
         } catch (err) {
-            showToast({ text: `Failed to read WE library: ${String(err)}`, variant: "critical" });
+            setWeScannedOnce(true);
+            if (!silent) showToast({ text: `Failed to read WE library: ${String(err)}`, variant: "critical" });
         } finally {
             setWeLoading(false);
         }
-    };
+    }, [s.weCustomPath, s.weMonitor]);
+
+    React.useEffect(() => {
+        if (activeTab === "we" && !weScannedOnce && !weLoading && Native?.listWallpaperEngineLibrary) {
+            void loadWeLibrary(true);
+        }
+    }, [activeTab, weScannedOnce, weLoading, loadWeLibrary]);
 
     const handleVideoFile = async (file?: File | null) => {
         if (!file) return;
@@ -1975,6 +1984,17 @@ function VideoWallpaperControlDeck() {
         ? `${snap.resolution}${fpsTag} | ${s.playbackRate}x`
         : `${s.playbackRate}x${fpsTag}`;
 
+    const schema = snap.weOverride?.importedSettings?.propertiesSchema || [];
+    const propOverrides = snap.activePropOverrides || {};
+    const hasPropOverrides = Object.keys(propOverrides).length > 0;
+    const folderKey = snap.weOverride?.folderPath?.toLowerCase() || "";
+    const mergedPropValues: Record<string, unknown> = {
+        ...(snap.weOverride?.importedSettings?.rawProperties || {}),
+        ...propOverrides
+    };
+    const visibleProps = schema.filter(p => weEvalCondition(p.condition, mergedPropValues));
+    const interactivePropsCount = visibleProps.filter(p => p.type !== "text").length;
+
     const filteredWeItems = weItems.filter(item => {
         const isNative60 = item.weType === "video" || item.hasEmbeddedMp4 || item.mediaKind === "web" || Boolean(item.sceneLiveUrl);
         const isAnyAnimated = isNative60 || item.hasAnimatedPreview;
@@ -1990,18 +2010,26 @@ function VideoWallpaperControlDeck() {
     const weVideoCount = weItems.filter(i => i.weType === "video" || i.hasEmbeddedMp4 || i.mediaKind === "web" || Boolean(i.sceneLiveUrl)).length;
     const weAnimCount = weItems.filter(i => i.weType === "video" || i.hasEmbeddedMp4 || i.mediaKind === "web" || Boolean(i.sceneLiveUrl) || i.hasAnimatedPreview).length;
 
+    const lookHints: Record<string, string> = {
+        crystal: "Sharp glass",
+        frosted: "Soft blur",
+        ambient: "0.6x calm",
+        night: "Low glare"
+    };
+
     return (
         <div className="vc-vw-panel">
             <div className="vc-vw-header">
-                <div>
+                <div className="vc-vw-header-copy">
                     <Heading tag="h5">VideoWallpaper Control Deck</Heading>
-                    <Paragraph>
-                        Drag &amp; drop or choose a local video file, sync directly from Wallpaper Engine, and tune optical filters for Liquid Glass+.
-                    </Paragraph>
+                    <span className="vc-vw-subcopy">
+                        Live Wallpaper Engine scenes, local HD video &amp; optical glass filters.
+                    </span>
                 </div>
                 <span className="vc-vw-badge" data-state={snap.status}>
                     <span className="vc-vw-badge-dot" />
                     {snap.detail}
+                    {fpsTag}
                 </span>
             </div>
 
@@ -2034,7 +2062,7 @@ function VideoWallpaperControlDeck() {
                     />
                 )}
                 {previewSrc && previewKind === "web" && (
-                    snap.weOverride?.isWebWallGl && snap.weOverride?.previewUrl ? (
+                    snap.weOverride?.previewUrl ? (
                         <img
                             className="vc-vw-preview-video"
                             src={snap.weOverride.previewUrl}
@@ -2092,7 +2120,7 @@ function VideoWallpaperControlDeck() {
                 <Notice variant="danger">{snap.errorMessage}</Notice>
             )}
 
-            <div className="vc-vw-actions">
+            <div className="vc-vw-toolbar-row">
                 <input
                     ref={fileInputRef}
                     className="vc-vw-hidden-input"
@@ -2107,267 +2135,153 @@ function VideoWallpaperControlDeck() {
                     accept="application/json,.json"
                     onChange={e => void onImportPicked(e)}
                 />
-                <Button variant="primary" size="small" onClick={() => fileInputRef.current?.click()}>
-                    Choose Local Video...
-                </Button>
-                {snap.localMeta && (
-                    <Button variant="dangerSecondary" size="small" onClick={() => void clearLocalVideo()}>
-                        Clear Local Video
+                <div className="vc-vw-actions">
+                    <Button variant="primary" size="xs" onClick={() => fileInputRef.current?.click()}>
+                        Local Video...
                     </Button>
-                )}
-                <Button
-                    variant="secondary"
-                    size="small"
-                    onClick={() => {
-                        settings.store.paused = !settings.store.paused;
-                        apply();
-                    }}
-                >
-                    {s.paused ? "Resume" : "Pause"}
-                </Button>
-                <Button variant="secondary" size="small" onClick={resetVisualFilters}>
-                    Reset Filters
-                </Button>
-            </div>
-
-            <div className="vc-vw-we-box">
-                <div className="vc-vw-we-head">
-                    <div className="vc-vw-we-status">
-                        <span className="vc-vw-we-title">
-                            Wallpaper Engine Sync
-                            {snap.weStatus.found ? ` (${snap.weStatus.monitor})` : ""}
-                        </span>
-                        <span className="vc-vw-we-sub">
-                            {snap.weStatus.found
-                                ? `Active in WE: ${snap.weStatus.activeTitle} [${snap.weStatus.activeType.toUpperCase()}]`
-                                : Native?.getActiveWallpaperEngine
-                                    ? snap.weStatus.error || "Click Sync Active or Browse Library to detect Wallpaper Engine"
-                                    : "Native helper requires Equicord Desktop"}
-                        </span>
-                    </div>
-                    <div className="vc-vw-we-controls">
-                        <Button
-                            variant="primary"
-                            size="xs"
-                            onClick={() => void syncFromWallpaperEngine({ silent: false, forceRefresh: true })}
-                        >
-                            Sync Active
+                    {snap.localMeta && (
+                        <Button variant="dangerSecondary" size="xs" onClick={() => void clearLocalVideo()}>
+                            Clear Local
                         </Button>
-                        <Button
-                            variant={s.weAutoSync ? "positive" : "secondary"}
-                            size="xs"
-                            onClick={() => {
-                                const next = !s.weAutoSync;
-                                settings.store.weAutoSync = next;
-                                syncWeAutoWatcher();
-                                if (next) void syncFromWallpaperEngine({ silent: false, forceRefresh: true });
-                                else showToast({ text: "Wallpaper Engine Auto-Sync turned off", variant: "default" });
-                            }}
-                        >
-                            {s.weAutoSync ? "Auto-Sync: ON" : "Auto-Sync: OFF"}
-                        </Button>
-                        <Button
-                            variant="secondary"
-                            size="xs"
-                            onClick={() => {
-                                const order = ["webgl", "living", "animated", "static"] as const;
-                                const nextIdx = (order.indexOf((s.weSceneMode as any) || "webgl") + 1) % order.length;
-                                settings.store.weSceneMode = order[nextIdx];
-                                if (activeWeOverride) {
-                                    void syncFromWallpaperEngine({ silent: false, forceRefresh: true });
-                                }
-                            }}
-                        >
-                            {s.weSceneMode === "living"
-                                ? "Scene: Living 4K"
-                                : s.weSceneMode === "animated"
-                                    ? "Scene: Animated GIF"
-                                    : s.weSceneMode === "static"
-                                        ? "Scene: Still Only"
-                                        : "Scene: Live WebGL"}
-                        </Button>
-                        <Button
-                            variant="secondary"
-                            size="xs"
-                            onClick={() => {
-                                if (showWeBrowser) setShowWeBrowser(false);
-                                else void loadWeLibrary();
-                            }}
-                        >
-                            {weLoading ? "Scanning..." : showWeBrowser ? "Hide WE Library" : "Browse WE Library"}
-                        </Button>
-                        {snap.weOverride && (
-                            <Button variant="dangerSecondary" size="xs" onClick={() => void clearWeOverride(false)}>
-                                Exit WE Sync
-                            </Button>
-                        )}
-                    </div>
+                    )}
+                    <Button
+                        variant="secondary"
+                        size="xs"
+                        onClick={() => {
+                            settings.store.paused = !settings.store.paused;
+                            apply();
+                        }}
+                    >
+                        {s.paused ? "Resume" : "Pause"}
+                    </Button>
+                    <Button variant="secondary" size="xs" onClick={resetVisualFilters}>
+                        Reset Filters
+                    </Button>
                 </div>
 
-                {snap.weOverride?.importedSettings?.propertiesSchema && snap.weOverride.importedSettings.propertiesSchema.length > 0 && (() => {
-                    const schema = snap.weOverride.importedSettings.propertiesSchema;
-                    const overrides = snap.activePropOverrides || {};
-                    const hasOverrides = Object.keys(overrides).length > 0;
-                    const folderKey = snap.weOverride.folderPath.toLowerCase();
-                    const mergedValues: Record<string, unknown> = {
-                        ...(snap.weOverride.importedSettings.rawProperties || {}),
-                        ...overrides
-                    };
-                    const visibleSchema = schema.filter(p => weEvalCondition(p.condition, mergedValues));
-                    const interactiveCount = visibleSchema.filter(p => p.type !== "text").length;
-                    if (visibleSchema.length === 0) return null;
+                <div className="vc-vw-segmented">
+                    {(["cover", "contain", "fill"] as const).map(mode => (
+                        <button
+                            key={mode}
+                            type="button"
+                            className="vc-vw-seg-btn"
+                            data-active={s.fitMode === mode}
+                            onClick={() => {
+                                settings.store.fitMode = mode;
+                                handleVisualSettingChange();
+                            }}
+                        >
+                            {mode === "cover" ? "Cover" : mode === "contain" ? "Contain" : "Stretch"}
+                        </button>
+                    ))}
+                </div>
+            </div>
 
-                    return (
-                        <div className="vc-vw-props-box">
-                            <div className="vc-vw-we-head">
-                                <div className="vc-vw-we-status">
-                                    <span className="vc-vw-we-title" style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                                        {snap.activeAccentColor && (
-                                            <span
-                                                className="vc-vw-accent-dot"
-                                                style={{ background: snap.activeAccentColor }}
-                                                title={`Scheme Color: ${snap.activeAccentColor}`}
-                                            />
-                                        )}
-                                        Wallpaper Properties ({interactiveCount})
-                                    </span>
-                                    <span className="vc-vw-we-sub">
-                                        {snap.weOverride.title} - Live Wallpaper Engine Properties
-                                    </span>
-                                </div>
-                                <div className="vc-vw-we-controls">
-                                    {hasOverrides && (
-                                        <Button variant="secondary" size="xs" onClick={() => void resetWePropertyOverrides()}>
-                                            Reset WE Props
-                                        </Button>
-                                    )}
-                                    <Button variant="secondary" size="xs" onClick={() => setShowWeProps(v => !v)}>
-                                        {showWeProps ? "Collapse" : "Expand"}
-                                    </Button>
-                                </div>
-                            </div>
+            <div className="vc-vw-tabs" role="tablist">
+                <button
+                    type="button"
+                    role="tab"
+                    className="vc-vw-tab"
+                    data-active={activeTab === "we"}
+                    aria-selected={activeTab === "we"}
+                    onClick={() => setActiveTab("we")}
+                >
+                    <span>Wallpaper Engine</span>
+                    {weItems.length > 0 && <span className="vc-vw-tab-count">{weItems.length}</span>}
+                </button>
+                <button
+                    type="button"
+                    role="tab"
+                    className="vc-vw-tab"
+                    data-active={activeTab === "props"}
+                    aria-selected={activeTab === "props"}
+                    onClick={() => setActiveTab("props")}
+                >
+                    <span>Properties</span>
+                    {interactivePropsCount > 0 && <span className="vc-vw-tab-count">{interactivePropsCount}</span>}
+                </button>
+                <button
+                    type="button"
+                    role="tab"
+                    className="vc-vw-tab"
+                    data-active={activeTab === "looks"}
+                    aria-selected={activeTab === "looks"}
+                    onClick={() => setActiveTab("looks")}
+                >
+                    <span>Looks &amp; Library</span>
+                    {snap.library.length > 0 && <span className="vc-vw-tab-count">{snap.library.length}</span>}
+                </button>
+            </div>
 
-                            {showWeProps && (
-                                <div className="vc-vw-props-grid">
-                                    {visibleSchema.map(prop => {
-                                        if (prop.type === "text") {
-                                            return (
-                                                <div key={`${folderKey}:sec:${prop.key}`} className="vc-vw-prop-section">
-                                                    {prop.label}
-                                                </div>
-                                            );
-                                        }
-
-                                        const curVal = prop.key in overrides ? overrides[prop.key] : prop.value;
-
-                                        if (prop.type === "bool") {
-                                            const checked = Boolean(curVal);
-                                            return (
-                                                <label key={`${folderKey}:${prop.key}`} className="vc-vw-prop-row">
-                                                    <span className="vc-vw-prop-label" title={prop.label}>{prop.label}</span>
-                                                    <button
-                                                        type="button"
-                                                        className="vc-vw-prop-switch"
-                                                        data-checked={checked}
-                                                        aria-pressed={checked}
-                                                        onClick={() => updateWePropertyValue(prop.key, !checked)}
-                                                    >
-                                                        {checked ? "ON" : "OFF"}
-                                                    </button>
-                                                </label>
-                                            );
-                                        }
-
-                                        if (prop.type === "slider") {
-                                            const num = Number.isFinite(Number(curVal)) ? Number(curVal) : 0;
-                                            const min = prop.min ?? 0;
-                                            const max = prop.max ?? Math.max(100, num);
-                                            const step = prop.step && prop.step > 0 ? prop.step : 0.01;
-                                            const decimals = step < 1 ? (prop.precision ?? 2) : 0;
-                                            return (
-                                                <div key={`${folderKey}:${prop.key}`} className="vc-vw-prop-row vc-vw-prop-row-col">
-                                                    <div className="vc-vw-prop-head">
-                                                        <span className="vc-vw-prop-label" title={prop.label}>{prop.label}</span>
-                                                        <span className="vc-vw-prop-val">{num.toFixed(decimals)}</span>
-                                                    </div>
-                                                    <input
-                                                        className="vc-vw-prop-range"
-                                                        type="range"
-                                                        min={min}
-                                                        max={max}
-                                                        step={step}
-                                                        value={num}
-                                                        onChange={e => updateWePropertyValue(prop.key, Number(e.target.value))}
-                                                    />
-                                                </div>
-                                            );
-                                        }
-
-                                        if (prop.type === "color") {
-                                            const hex = rgbTripletToHex(curVal);
-                                            return (
-                                                <label key={`${folderKey}:${prop.key}`} className="vc-vw-prop-row">
-                                                    <span className="vc-vw-prop-label" title={prop.label}>{prop.label}</span>
-                                                    <span className="vc-vw-prop-color-wrap">
-                                                        <span className="vc-vw-prop-val">{hex.toUpperCase()}</span>
-                                                        <input
-                                                            className="vc-vw-prop-color"
-                                                            type="color"
-                                                            value={hex}
-                                                            onChange={e => updateWePropertyValue(prop.key, hexToRgbTriplet(e.target.value))}
-                                                        />
-                                                    </span>
-                                                </label>
-                                            );
-                                        }
-
-                                        if (prop.type === "combo" && prop.options && prop.options.length > 0) {
-                                            const visOpts = prop.options.filter(opt => weEvalCondition(opt.condition, mergedValues));
-                                            const activeOpts = visOpts.length > 0 ? visOpts : prop.options;
-                                            const selectedIdx = Math.max(0, activeOpts.findIndex(opt => opt.value === curVal || String(opt.value) === String(curVal)));
-                                            return (
-                                                <label key={`${folderKey}:${prop.key}`} className="vc-vw-prop-row vc-vw-prop-row-col">
-                                                    <span className="vc-vw-prop-label" title={prop.label}>{prop.label}</span>
-                                                    <select
-                                                        className="vc-vw-prop-select"
-                                                        value={String(selectedIdx)}
-                                                        onChange={e => {
-                                                            const opt = activeOpts[Number(e.target.value)];
-                                                            if (opt) updateWePropertyValue(prop.key, opt.value);
-                                                        }}
-                                                    >
-                                                        {activeOpts.map((opt, idx) => (
-                                                            <option key={`${idx}:${opt.label}`} value={String(idx)}>
-                                                                {opt.label}
-                                                            </option>
-                                                        ))}
-                                                    </select>
-                                                </label>
-                                            );
-                                        }
-
-                                        return (
-                                            <label key={`${folderKey}:${prop.key}`} className="vc-vw-prop-row vc-vw-prop-row-col">
-                                                <span className="vc-vw-prop-label" title={prop.label}>{prop.label}</span>
-                                                <input
-                                                    className="vc-vw-prop-input"
-                                                    type="text"
-                                                    value={String(curVal ?? "")}
-                                                    onChange={e => updateWePropertyValue(prop.key, e.target.value)}
-                                                />
-                                            </label>
-                                        );
-                                    })}
-                                </div>
+            {activeTab === "we" && (
+                <div className="vc-vw-surface">
+                    <div className="vc-vw-we-head">
+                        <div className="vc-vw-we-status">
+                            <span className="vc-vw-we-title">
+                                {snap.activeAccentColor && (
+                                    <span className="vc-vw-accent-dot" style={{ background: snap.activeAccentColor }} title={`Accent: ${snap.activeAccentColor}`} />
+                                )}
+                                {snap.weStatus.found
+                                    ? `${snap.weStatus.activeTitle} [${snap.weStatus.activeType.toUpperCase()}]`
+                                    : "Wallpaper Engine Sync"}
+                                {snap.weStatus.found ? ` - ${snap.weStatus.monitor}` : ""}
+                            </span>
+                            <span className="vc-vw-we-sub">
+                                {snap.weStatus.found
+                                    ? "Pick any wallpaper below or sync active monitor automatically"
+                                    : Native?.getActiveWallpaperEngine
+                                        ? snap.weStatus.error || "Click Sync Active to detect Wallpaper Engine"
+                                        : "Native helper requires Equicord Desktop"}
+                            </span>
+                        </div>
+                        <div className="vc-vw-we-controls">
+                            <Button variant="primary" size="xs" onClick={() => void syncFromWallpaperEngine({ silent: false, forceRefresh: true })}>
+                                Sync Active
+                            </Button>
+                            <Button
+                                variant={s.weAutoSync ? "positive" : "secondary"}
+                                size="xs"
+                                onClick={() => {
+                                    const next = !s.weAutoSync;
+                                    settings.store.weAutoSync = next;
+                                    syncWeAutoWatcher();
+                                    if (next) void syncFromWallpaperEngine({ silent: false, forceRefresh: true });
+                                    else showToast({ text: "Wallpaper Engine Auto-Sync turned off", variant: "default" });
+                                }}
+                            >
+                                {s.weAutoSync ? "Auto-Sync: ON" : "Auto-Sync: OFF"}
+                            </Button>
+                            {snap.weOverride && (
+                                <Button variant="dangerSecondary" size="xs" onClick={() => void clearWeOverride(false)}>
+                                    Exit WE
+                                </Button>
                             )}
                         </div>
-                    );
-                })()}
+                    </div>
 
-                {snap.weStatus.monitors.length > 1 && (
                     <div className="vc-vw-we-toolbar">
-                        <span className="vc-vw-lib-sub">Monitor:</span>
-                        {snap.weStatus.monitors.map(mon => (
+                        <div className="vc-vw-segmented">
+                            {([
+                                ["webgl", "Live WebGL"],
+                                ["living", "Living 4K"],
+                                ["animated", "GIF"],
+                                ["static", "Still"]
+                            ] as const).map(([modeVal, label]) => (
+                                <button
+                                    key={modeVal}
+                                    type="button"
+                                    className="vc-vw-seg-btn"
+                                    data-active={(s.weSceneMode || "webgl") === modeVal}
+                                    onClick={() => {
+                                        settings.store.weSceneMode = modeVal;
+                                        if (activeWeOverride) void syncFromWallpaperEngine({ silent: false, forceRefresh: true });
+                                    }}
+                                >
+                                    {label}
+                                </button>
+                            ))}
+                        </div>
+                        {snap.weStatus.monitors.length > 1 && snap.weStatus.monitors.map(mon => (
                             <Button
                                 key={mon}
                                 variant={(s.weMonitor === mon || (s.weMonitor === "auto" && snap.weStatus.monitor === mon)) ? "primary" : "secondary"}
@@ -2381,59 +2295,46 @@ function VideoWallpaperControlDeck() {
                             </Button>
                         ))}
                     </div>
-                )}
 
-                {showWeBrowser && (
-                    <>
-                        <div className="vc-vw-we-toolbar">
-                            <input
-                                className="vc-vw-name-input"
-                                type="text"
-                                placeholder="Search Wallpaper Engine workshop/projects..."
-                                value={weSearch}
-                                onChange={e => setWeSearch(e.target.value)}
-                            />
-                            <Button
-                                variant={weFilter === "all" ? "primary" : "secondary"}
-                                size="xs"
-                                onClick={() => setWeFilter("all")}
-                            >
-                                All ({weItems.length})
-                            </Button>
-                            <Button
-                                variant={weFilter === "animated" ? "primary" : "secondary"}
-                                size="xs"
-                                onClick={() => setWeFilter("animated")}
-                            >
-                                Animated ({weAnimCount})
-                            </Button>
-                            <Button
-                                variant={weFilter === "video" ? "primary" : "secondary"}
-                                size="xs"
-                                onClick={() => setWeFilter("video")}
-                            >
-                                60 FPS Video/Web ({weVideoCount})
-                            </Button>
-                            <Button variant="secondary" size="xs" onClick={() => void loadWeLibrary()}>
-                                Refresh
-                            </Button>
-                        </div>
-                        <div className="vc-vw-we-grid">
+                    <div className="vc-vw-we-toolbar">
+                        <input
+                            className="vc-vw-name-input"
+                            type="text"
+                            placeholder="Search Wallpaper Engine library..."
+                            value={weSearch}
+                            onChange={e => setWeSearch(e.target.value)}
+                        />
+                        <Button variant={weFilter === "all" ? "primary" : "secondary"} size="xs" onClick={() => setWeFilter("all")}>
+                            All ({weItems.length})
+                        </Button>
+                        <Button variant={weFilter === "animated" ? "primary" : "secondary"} size="xs" onClick={() => setWeFilter("animated")}>
+                            Animated ({weAnimCount})
+                        </Button>
+                        <Button variant={weFilter === "video" ? "primary" : "secondary"} size="xs" onClick={() => setWeFilter("video")}>
+                            WebGL/Video ({weVideoCount})
+                        </Button>
+                        <Button variant="secondary" size="xs" onClick={() => void loadWeLibrary(false)}>
+                            {weLoading ? "..." : "Refresh"}
+                        </Button>
+                    </div>
+
+                    {weItems.length > 0 ? (
+                        <div className="vc-vw-we-grid vc-vw-scroll">
                             {filteredWeItems.map(item => {
                                 const badgeText = item.weType === "video"
-                                    ? "VIDEO HD"
-                                    : item.hasEmbeddedMp4
-                                        ? "SCENE MP4"
-                                        : item.mediaKind === "web"
-                                            ? "WEB LIVE"
-                                            : item.hasAnimatedPreview
-                                                ? "SCENE GIF / 4K"
-                                                : item.sceneResolution
-                                                    ? `SCENE ${item.sceneResolution}`
-                                                    : "SCENE 3D";
+                                    ? "VIDEO"
+                                    : item.weType === "web"
+                                        ? "WEB LIVE"
+                                        : item.hasEmbeddedMp4
+                                            ? "SCENE MP4"
+                                            : item.sceneLiveUrl
+                                                ? "WEBGL"
+                                                : item.hasAnimatedPreview
+                                                    ? "GIF"
+                                                    : "SCENE";
                                 const badgeKind = (item.weType === "video" || item.hasEmbeddedMp4)
                                     ? "video"
-                                    : item.mediaKind === "web"
+                                    : (item.weType === "web" || item.sceneLiveUrl)
                                         ? "web"
                                         : item.hasAnimatedPreview
                                             ? "gif"
@@ -2450,15 +2351,12 @@ function VideoWallpaperControlDeck() {
                                             {(item.previewUrl || item.sceneFullUrl) && (
                                                 <img className="vc-vw-we-thumb" src={item.previewUrl || item.sceneFullUrl} alt="" loading="lazy" />
                                             )}
-                                            <span className="vc-vw-we-kind" data-kind={badgeKind}>
-                                                {badgeText}
-                                            </span>
+                                            <span className="vc-vw-we-kind" data-kind={badgeKind}>{badgeText}</span>
                                         </div>
                                         <div className="vc-vw-we-card-meta">
                                             <span className="vc-vw-lib-name" title={item.title}>{item.title}</span>
                                             <span className="vc-vw-lib-sub">
                                                 {item.isActive ? "Active - " : ""}
-                                                {item.importedSettings?.schemeColor ? `${item.importedSettings.schemeColor.toUpperCase()} - ` : ""}
                                                 {formatBytes(item.fileSize)}
                                             </span>
                                         </div>
@@ -2466,89 +2364,293 @@ function VideoWallpaperControlDeck() {
                                 );
                             })}
                         </div>
-                    </>
-                )}
-            </div>
-
-            <div className="vc-vw-section-label">Look Presets for Liquid Glass+</div>
-            <div className="vc-vw-presets">
-                {LOOK_PRESETS.map(preset => (
-                    <Button
-                        key={preset.id}
-                        variant="secondary"
-                        size="xs"
-                        onClick={() => {
-                            applyFilterValues(preset.filters);
-                            handleVisualSettingChange();
-                            showToast({ text: `Applied look: ${preset.label}`, variant: "success" });
-                        }}
-                    >
-                        {preset.label}
-                    </Button>
-                ))}
-            </div>
-
-            <div className="vc-vw-section-header">
-                <span className="vc-vw-section-label">Saved Wallpaper Library ({snap.library.length})</span>
-                <div className="vc-vw-actions">
-                    <Button variant="secondary" size="xs" onClick={exportUrlPresets}>
-                        Export JSON
-                    </Button>
-                    <Button variant="secondary" size="xs" onClick={() => importInputRef.current?.click()}>
-                        Import JSON
-                    </Button>
+                    ) : (
+                        <div className="vc-vw-empty-box">
+                            <span>{weLoading ? "Scanning Wallpaper Engine folders..." : "No wallpapers loaded yet."}</span>
+                            {!weLoading && (
+                                <Button variant="secondary" size="xs" onClick={() => void loadWeLibrary(false)}>
+                                    Scan Wallpaper Engine Library
+                                </Button>
+                            )}
+                        </div>
+                    )}
                 </div>
-            </div>
+            )}
 
-            <div className="vc-vw-save-row">
-                <input
-                    className="vc-vw-name-input"
-                    type="text"
-                    placeholder="Preset name (leave blank to auto-name)..."
-                    value={presetName}
-                    onChange={e => setPresetName(e.target.value)}
-                />
-                <Button
-                    variant="secondary"
-                    size="small"
-                    onClick={() => {
-                        void saveCurrentToLibrary(presetName).then(() => setPresetName(""));
-                    }}
-                >
-                    Save Current
-                </Button>
-            </div>
-
-            {snap.library.length > 0 && (
-                <div className="vc-vw-library">
-                    {snap.library.map(item => (
-                        <div
-                            key={item.id}
-                            className="vc-vw-lib-item"
-                            data-active={snap.activePresetId === item.id}
-                            onClick={() => void activateLibraryPreset(item)}
-                        >
-                            <div className="vc-vw-lib-info">
-                                <span className="vc-vw-lib-name">{item.name}</span>
-                                <span className="vc-vw-lib-sub">
-                                    {item.kind === "local"
-                                        ? `Local - ${formatBytes(item.fileSize || 0)}`
-                                        : "Remote URL"}
-                                </span>
+            {activeTab === "props" && (
+                <div className="vc-vw-surface">
+                    {snap.weOverride && visibleProps.length > 0 ? (
+                        <>
+                            <div className="vc-vw-we-head">
+                                <div className="vc-vw-we-status">
+                                    <span className="vc-vw-we-title">
+                                        {snap.activeAccentColor && (
+                                            <span className="vc-vw-accent-dot" style={{ background: snap.activeAccentColor }} title={`Scheme Color: ${snap.activeAccentColor}`} />
+                                        )}
+                                        {snap.weOverride.title}
+                                    </span>
+                                    <span className="vc-vw-we-sub">
+                                        {interactivePropsCount} native Wallpaper Engine properties (changes apply live)
+                                    </span>
+                                </div>
+                                {hasPropOverrides && (
+                                    <Button variant="secondary" size="xs" onClick={() => void resetWePropertyOverrides()}>
+                                        Reset WE Props
+                                    </Button>
+                                )}
                             </div>
+
+                            <div className="vc-vw-props-grid vc-vw-scroll">
+                                {visibleProps.map(prop => {
+                                    if (prop.type === "text") {
+                                        return (
+                                            <div key={`${folderKey}:sec:${prop.key}`} className="vc-vw-prop-section">
+                                                {prop.label}
+                                            </div>
+                                        );
+                                    }
+
+                                    const curVal = prop.key in propOverrides ? propOverrides[prop.key] : prop.value;
+
+                                    if (prop.type === "bool") {
+                                        const checked = Boolean(curVal);
+                                        return (
+                                            <label key={`${folderKey}:${prop.key}`} className="vc-vw-prop-row">
+                                                <span className="vc-vw-prop-label" title={prop.label}>{prop.label}</span>
+                                                <button
+                                                    type="button"
+                                                    className="vc-vw-prop-switch"
+                                                    data-checked={checked}
+                                                    aria-pressed={checked}
+                                                    aria-label={prop.label}
+                                                    onClick={() => updateWePropertyValue(prop.key, !checked)}
+                                                />
+                                            </label>
+                                        );
+                                    }
+
+                                    if (prop.type === "slider") {
+                                        const num = Number.isFinite(Number(curVal)) ? Number(curVal) : 0;
+                                        const min = prop.min ?? 0;
+                                        const max = prop.max ?? Math.max(100, num);
+                                        const step = prop.step && prop.step > 0 ? prop.step : 0.01;
+                                        const decimals = step < 1 ? (prop.precision ?? 2) : 0;
+                                        return (
+                                            <div key={`${folderKey}:${prop.key}`} className="vc-vw-prop-row vc-vw-prop-row-col">
+                                                <div className="vc-vw-prop-head">
+                                                    <span className="vc-vw-prop-label" title={prop.label}>{prop.label}</span>
+                                                    <span className="vc-vw-prop-val">{num.toFixed(decimals)}</span>
+                                                </div>
+                                                <input
+                                                    className="vc-vw-prop-range"
+                                                    type="range"
+                                                    min={min}
+                                                    max={max}
+                                                    step={step}
+                                                    value={num}
+                                                    onChange={e => updateWePropertyValue(prop.key, Number(e.target.value))}
+                                                />
+                                            </div>
+                                        );
+                                    }
+
+                                    if (prop.type === "color") {
+                                        const hex = rgbTripletToHex(curVal);
+                                        return (
+                                            <label key={`${folderKey}:${prop.key}`} className="vc-vw-prop-row">
+                                                <span className="vc-vw-prop-label" title={prop.label}>{prop.label}</span>
+                                                <span className="vc-vw-prop-color-wrap">
+                                                    <span className="vc-vw-prop-val">{hex.toUpperCase()}</span>
+                                                    <input
+                                                        className="vc-vw-prop-color"
+                                                        type="color"
+                                                        value={hex}
+                                                        onChange={e => updateWePropertyValue(prop.key, hexToRgbTriplet(e.target.value))}
+                                                    />
+                                                </span>
+                                            </label>
+                                        );
+                                    }
+
+                                    if (prop.type === "combo" && prop.options && prop.options.length > 0) {
+                                        const visOpts = prop.options.filter(opt => weEvalCondition(opt.condition, mergedPropValues));
+                                        const activeOpts = visOpts.length > 0 ? visOpts : prop.options;
+                                        const selectedIdx = Math.max(0, activeOpts.findIndex(opt => opt.value === curVal || String(opt.value) === String(curVal)));
+                                        return (
+                                            <label key={`${folderKey}:${prop.key}`} className="vc-vw-prop-row vc-vw-prop-row-col">
+                                                <span className="vc-vw-prop-label" title={prop.label}>{prop.label}</span>
+                                                <select
+                                                    className="vc-vw-prop-select"
+                                                    value={String(selectedIdx)}
+                                                    onChange={e => {
+                                                        const opt = activeOpts[Number(e.target.value)];
+                                                        if (opt) updateWePropertyValue(prop.key, opt.value);
+                                                    }}
+                                                >
+                                                    {activeOpts.map((opt, idx) => (
+                                                        <option key={`${idx}:${opt.label}`} value={String(idx)}>
+                                                            {opt.label}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </label>
+                                        );
+                                    }
+
+                                    return (
+                                        <label key={`${folderKey}:${prop.key}`} className="vc-vw-prop-row vc-vw-prop-row-col">
+                                            <span className="vc-vw-prop-label" title={prop.label}>{prop.label}</span>
+                                            <input
+                                                className="vc-vw-prop-input"
+                                                type="text"
+                                                value={String(curVal ?? "")}
+                                                onChange={e => updateWePropertyValue(prop.key, e.target.value)}
+                                            />
+                                        </label>
+                                    );
+                                })}
+                            </div>
+                        </>
+                    ) : (
+                        <div className="vc-vw-empty-box">
+                            <span>
+                                {snap.weOverride
+                                    ? `"${snap.weOverride.title}" has no configurable Wallpaper Engine properties.`
+                                    : "Sync a Wallpaper Engine wallpaper to customize its native properties here."}
+                            </span>
+                            {!snap.weOverride && (
+                                <Button variant="primary" size="xs" onClick={() => void syncFromWallpaperEngine({ silent: false, forceRefresh: true })}>
+                                    Sync Active Wallpaper
+                                </Button>
+                            )}
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {activeTab === "looks" && (
+                <div className="vc-vw-surface">
+                    <div className="vc-vw-section-label">Look Presets for Liquid Glass+</div>
+                    <div className="vc-vw-looks-grid">
+                        {LOOK_PRESETS.map(preset => (
                             <button
-                                className="vc-vw-lib-del"
+                                key={preset.id}
                                 type="button"
-                                aria-label={`Delete ${item.name}`}
-                                onClick={e => {
-                                    e.stopPropagation();
-                                    void deleteLibraryPreset(item.id);
+                                className="vc-vw-look-btn"
+                                onClick={() => {
+                                    applyFilterValues(preset.filters);
+                                    handleVisualSettingChange();
+                                    showToast({ text: `Applied look: ${preset.label}`, variant: "success" });
                                 }}
                             >
-                                x
+                                <span className="vc-vw-look-title">{preset.label}</span>
+                                <span className="vc-vw-look-hint">{lookHints[preset.id] || "Preset"}</span>
                             </button>
+                        ))}
+                    </div>
+
+                    <div className="vc-vw-perf-bar">
+                        <div className="vc-vw-perf-group">
+                            <span className="vc-vw-perf-label">WebGL FPS</span>
+                            <div className="vc-vw-segmented">
+                                {([60, 30, 15] as const).map(fpsVal => (
+                                    <button
+                                        key={fpsVal}
+                                        type="button"
+                                        className="vc-vw-seg-btn"
+                                        data-active={(Number(s.webglFps) || 60) === fpsVal}
+                                        onClick={() => {
+                                            settings.store.webglFps = fpsVal;
+                                            syncSceneFrameState();
+                                        }}
+                                    >
+                                        {fpsVal}
+                                    </button>
+                                ))}
+                            </div>
                         </div>
-                    ))}
+                        <div className="vc-vw-perf-group">
+                            <span className="vc-vw-perf-label">Render Scale</span>
+                            <div className="vc-vw-segmented">
+                                {([
+                                    [0, "Auto"],
+                                    [1, "1.0x"],
+                                    [0.75, "0.75x"]
+                                ] as const).map(([dprVal, lbl]) => (
+                                    <button
+                                        key={lbl}
+                                        type="button"
+                                        className="vc-vw-seg-btn"
+                                        data-active={(Number(s.webglRenderScale) || 0) === dprVal}
+                                        onClick={() => {
+                                            settings.store.webglRenderScale = dprVal;
+                                            syncSceneFrameState();
+                                        }}
+                                    >
+                                        {lbl}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="vc-vw-section-header">
+                        <span className="vc-vw-section-label">Saved Presets ({snap.library.length})</span>
+                        <div className="vc-vw-actions">
+                            <Button variant="secondary" size="xs" onClick={exportUrlPresets}>Export JSON</Button>
+                            <Button variant="secondary" size="xs" onClick={() => importInputRef.current?.click()}>Import JSON</Button>
+                        </div>
+                    </div>
+
+                    <div className="vc-vw-save-row">
+                        <input
+                            className="vc-vw-name-input"
+                            type="text"
+                            placeholder="Preset name (leave blank to auto-name)..."
+                            value={presetName}
+                            onChange={e => setPresetName(e.target.value)}
+                        />
+                        <Button
+                            variant="primary"
+                            size="xs"
+                            onClick={() => {
+                                void saveCurrentToLibrary(presetName).then(() => setPresetName(""));
+                            }}
+                        >
+                            Save Current
+                        </Button>
+                    </div>
+
+                    {snap.library.length > 0 && (
+                        <div className="vc-vw-library">
+                            {snap.library.map(item => (
+                                <div
+                                    key={item.id}
+                                    className="vc-vw-lib-item"
+                                    data-active={snap.activePresetId === item.id}
+                                    onClick={() => void activateLibraryPreset(item)}
+                                >
+                                    <div className="vc-vw-lib-info">
+                                        <span className="vc-vw-lib-name">{item.name}</span>
+                                        <span className="vc-vw-lib-sub">
+                                            {item.kind === "local" ? `Local - ${formatBytes(item.fileSize || 0)}` : "Remote URL"}
+                                        </span>
+                                    </div>
+                                    <button
+                                        className="vc-vw-lib-del"
+                                        type="button"
+                                        aria-label={`Delete ${item.name}`}
+                                        onClick={e => {
+                                            e.stopPropagation();
+                                            void deleteLibraryPreset(item.id);
+                                        }}
+                                    >
+                                        x
+                                    </button>
+                                </div>
+                            ))}
+                        </div>
+                    )}
                 </div>
             )}
         </div>
