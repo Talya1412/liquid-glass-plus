@@ -27,16 +27,18 @@ html:root {
   --dp-lens-tool: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cfilter%20id%3D'l'%20x%3D'0'%20y%3D'0'%20width%3D'2400'%20height%3D'44'%20filterUnits%3D'userSpaceOnUse'%20primitiveUnits%3D'userSpaceOnUse'%20color-interpolation-filters%3D'sRGB'%3E%3CfeFlood%20flood-color%3D'rgb(128%2C128%2C0)'%20x%3D'0'%20y%3D'0'%20width%3D'2400'%20height%3D'44'%20result%3D'n'%2F%3E%3CfeFlood%20flood-color%3D'rgb(128%2C255%2C0)'%20x%3D'0'%20y%3D'0'%20width%3D'2400'%20height%3D'10'%20result%3D't'%2F%3E%3CfeFlood%20flood-color%3D'rgb(128%2C0%2C0)'%20x%3D'0'%20y%3D'34'%20width%3D'2400'%20height%3D'10'%20result%3D'b'%2F%3E%3CfeMerge%20result%3D'm0'%3E%3CfeMergeNode%20in%3D'n'%2F%3E%3CfeMergeNode%20in%3D't'%2F%3E%3CfeMergeNode%20in%3D'b'%2F%3E%3C%2FfeMerge%3E%3CfeGaussianBlur%20in%3D'm0'%20stdDeviation%3D'5'%20result%3D'm'%2F%3E%3CfeDisplacementMap%20in%3D'SourceGraphic'%20in2%3D'm'%20scale%3D'44'%20xChannelSelector%3D'R'%20yChannelSelector%3D'G'%2F%3E%3C%2Ffilter%3E%3C%2Fsvg%3E#l");
   --dp-lens-glass: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cfilter%20id%3D'l'%20x%3D'0'%20y%3D'0'%20width%3D'1920'%20height%3D'960'%20filterUnits%3D'userSpaceOnUse'%20primitiveUnits%3D'userSpaceOnUse'%20color-interpolation-filters%3D'sRGB'%3E%3CfeFlood%20flood-color%3D'rgb(128%2C128%2C0)'%20x%3D'0'%20y%3D'0'%20width%3D'1920'%20height%3D'960'%20result%3D'n'%2F%3E%3CfeFlood%20flood-color%3D'rgb(128%2C255%2C0)'%20x%3D'0'%20y%3D'0'%20width%3D'1920'%20height%3D'12'%20result%3D't'%2F%3E%3CfeMerge%20result%3D'm0'%3E%3CfeMergeNode%20in%3D'n'%2F%3E%3CfeMergeNode%20in%3D't'%2F%3E%3C%2FfeMerge%3E%3CfeGaussianBlur%20in%3D'm0'%20stdDeviation%3D'5'%20result%3D'm'%2F%3E%3CfeDisplacementMap%20in%3D'SourceGraphic'%20in2%3D'm'%20scale%3D'32'%20xChannelSelector%3D'R'%20yChannelSelector%3D'G'%2F%3E%3C%2Ffilter%3E%3C%2Fsvg%3E#l");
 
-  /* Accent, spacing & corner overrides */
+  /* Accent, material, spacing & corner overrides */
   --dapple-accent: #0071e3;
   --dapple-gap: 9px;
   --dapple-corners: 22px;
+  --lg-blur-scale: 1;
+  --lg-dim: 0;
 
   /* Crisp optical refraction + vibrant color blend for Liquid Glass controls */
-  --dp-control-filter: var(--dp-lens-tool, blur(0)) blur(3px) saturate(calc(2.45 * var(--dp-sat))) contrast(1.06) brightness(1.06);
-  --dp-control-filter-tall: var(--dp-lens-composer, blur(0)) blur(4px) saturate(calc(2.45 * var(--dp-sat))) contrast(1.06) brightness(1.06);
-  --dp-chip-filter: var(--dp-lens-glass, blur(0)) blur(12px) saturate(calc(2.35 * var(--dp-sat))) contrast(1.05) brightness(0.92);
-  --dp-btn-filter: blur(8px) saturate(calc(2.25 * var(--dp-sat))) contrast(1.06) brightness(1.04);
+  --dp-control-filter: var(--dp-lens-tool, blur(0)) blur(calc(3px * var(--lg-blur-scale, 1))) saturate(calc(2.45 * var(--dp-sat))) contrast(1.06) brightness(1.06);
+  --dp-control-filter-tall: var(--dp-lens-composer, blur(0)) blur(calc(4px * var(--lg-blur-scale, 1))) saturate(calc(2.45 * var(--dp-sat))) contrast(1.06) brightness(1.06);
+  --dp-chip-filter: var(--dp-lens-glass, blur(0)) blur(calc(12px * var(--lg-blur-scale, 1))) saturate(calc(2.35 * var(--dp-sat))) contrast(1.05) brightness(0.92);
+  --dp-btn-filter: blur(calc(8px * var(--lg-blur-scale, 1))) saturate(calc(2.25 * var(--dp-sat))) contrast(1.06) brightness(1.04);
 }
 
 /* --------------------------------------------------------------------------
@@ -45,65 +47,66 @@ html:root {
 html.theme-dark,
 html.theme-darker,
 html.theme-midnight {
-  --dp-panel-filter: blur(13px) saturate(calc(2.35 * var(--dp-sat))) contrast(1.05) brightness(0.88);
-  --dp-dock-filter: blur(11px) saturate(calc(2.45 * var(--dp-sat))) contrast(1.05) brightness(0.96);
-  --dp-content-filter: blur(16px) saturate(calc(2.2 * var(--dp-sat))) contrast(1.04) brightness(0.78);
-  --dp-menu-filter: var(--dp-lens-glass, blur(0)) blur(20px) saturate(calc(2.35 * var(--dp-sat))) contrast(1.06) brightness(0.84);
-  --dp-sheet-filter: blur(26px) saturate(calc(2.25 * var(--dp-sat))) contrast(1.05) brightness(0.78);
+  --dp-panel-filter: blur(calc(13px * var(--lg-blur-scale, 1))) saturate(calc(2.35 * var(--dp-sat))) contrast(1.05) brightness(0.88);
+  --dp-dock-filter: blur(calc(11px * var(--lg-blur-scale, 1))) saturate(calc(2.45 * var(--dp-sat))) contrast(1.05) brightness(0.96);
+  --dp-content-filter: blur(calc(16px * var(--lg-blur-scale, 1))) saturate(calc(2.2 * var(--dp-sat))) contrast(1.04) brightness(0.78);
+  --dp-menu-filter: var(--dp-lens-glass, blur(0)) blur(calc(20px * var(--lg-blur-scale, 1))) saturate(calc(2.35 * var(--dp-sat))) contrast(1.06) brightness(0.84);
+  --dp-sheet-filter: blur(calc(26px * var(--lg-blur-scale, 1))) saturate(calc(2.25 * var(--dp-sat))) contrast(1.05) brightness(0.78);
 
-  --dp-panel-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.04) 32%, rgba(255, 255, 255, 0.01) 60%, rgba(255, 255, 255, 0.08) 100%), color-mix(in srgb, var(--dp-accent) 7%, rgba(16, 20, 32, 0.15));
-  --dp-dock-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.06) 42%, rgba(255, 255, 255, 0.15) 100%), color-mix(in srgb, var(--dp-accent) 8%, rgba(14, 18, 30, 0.16));
-  --dp-content-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.03) 28%, rgba(255, 255, 255, 0.05) 100%), color-mix(in srgb, var(--dp-accent) 4%, rgba(12, 15, 26, 0.20));
-  --dp-control-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0.07) 55%, rgba(255, 255, 255, 0.15)), color-mix(in srgb, var(--dp-accent) 9%, rgba(20, 24, 38, 0.18));
-  --dp-composer-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.06) 52%, rgba(255, 255, 255, 0.14)), color-mix(in srgb, var(--dp-accent) 7%, rgba(18, 22, 34, 0.22));
-  --dp-menu-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.20) 0%, rgba(255, 255, 255, 0.04) 38%, rgba(255, 255, 255, 0.09) 100%), color-mix(in srgb, var(--dp-accent) 7%, rgba(18, 22, 36, 0.34));
-  --dp-sheet-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.03) 36%, rgba(255, 255, 255, 0.07) 100%), color-mix(in srgb, var(--dp-accent) 6%, rgba(16, 20, 32, 0.38));
+  --dp-panel-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.04) 34%, transparent 60%, rgba(255, 255, 255, 0.09) 100%), color-mix(in srgb, var(--dp-accent) 7%, rgba(16, 20, 32, calc(0.14 + var(--lg-dim, 0))));
+  --dp-dock-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.06) 40%, rgba(255, 255, 255, 0.16) 100%), color-mix(in srgb, var(--dp-accent) 8%, rgba(14, 18, 30, calc(0.15 + var(--lg-dim, 0))));
+  --dp-content-bg: linear-gradient(140deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.03) 30%, rgba(255, 255, 255, 0.05) 100%), color-mix(in srgb, var(--dp-accent) 4%, rgba(12, 15, 26, calc(0.18 + var(--lg-dim, 0))));
+  --dp-control-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.07) 52%, rgba(255, 255, 255, 0.16) 100%), color-mix(in srgb, var(--dp-accent) 9%, rgba(20, 24, 38, calc(0.16 + var(--lg-dim, 0))));
+  --dp-composer-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.06) 50%, rgba(255, 255, 255, 0.14) 100%), color-mix(in srgb, var(--dp-accent) 7%, rgba(18, 22, 34, calc(0.20 + var(--lg-dim, 0))));
+  --dp-menu-bg: linear-gradient(140deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.04) 38%, rgba(255, 255, 255, 0.09) 100%), color-mix(in srgb, var(--dp-accent) 7%, rgba(18, 22, 36, calc(0.32 + var(--lg-dim, 0))));
+  --dp-sheet-bg: linear-gradient(140deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.03) 36%, rgba(255, 255, 255, 0.07) 100%), color-mix(in srgb, var(--dp-accent) 6%, rgba(16, 20, 32, calc(0.36 + var(--lg-dim, 0))));
   --dp-edge: rgba(12, 16, 26, 0.20);
 
-  --lg-card-bg: linear-gradient(150deg, rgba(255, 255, 255, 0.15), rgba(255, 255, 255, 0.03) 52%, rgba(255, 255, 255, 0.07));
-  --lg-card-shadow: inset 0 0 0 1px var(--dp-hairline), inset 0 1px 0 rgba(255, 255, 255, 0.30), var(--dp-depth-low);
-  --lg-profile-shell-bg: linear-gradient(150deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.03) 48%, rgba(255, 255, 255, 0.08)), color-mix(in srgb, var(--profile-gradient-primary-color, var(--dp-accent)) 16%, rgba(16, 20, 32, 0.34));
-  --lg-profile-panel-bg: linear-gradient(150deg, rgba(255, 255, 255, 0.15), rgba(255, 255, 255, 0.03) 50%, rgba(255, 255, 255, 0.07)), color-mix(in srgb, var(--dp-accent) 6%, rgba(16, 20, 32, 0.28));
+  --lg-card-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.03) 50%, rgba(255, 255, 255, 0.08));
+  --lg-card-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.36), inset 0 -0.8px 0 rgba(255, 255, 255, 0.12), var(--dp-depth-low);
+  --lg-profile-shell-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.03) 48%, rgba(255, 255, 255, 0.08)), color-mix(in srgb, var(--profile-gradient-primary-color, var(--dp-accent)) 16%, rgba(16, 20, 32, 0.34));
+  --lg-profile-panel-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.03) 50%, rgba(255, 255, 255, 0.07)), color-mix(in srgb, var(--dp-accent) 6%, rgba(16, 20, 32, 0.28));
 
-  --dp-panel-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.32), inset 0 1.5px 1.5px rgba(255, 255, 255, 0.62), inset 0 -1px 1px rgba(255, 255, 255, 0.14);
-  --dp-content-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.24), inset 0 1.5px 1.5px rgba(255, 255, 255, 0.44), inset 0 -1px 1px rgba(255, 255, 255, 0.08);
-  --dp-chip-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.38), inset 0 1.5px 2px rgba(255, 255, 255, 0.68), inset 0 -1px 1px rgba(255, 255, 255, 0.20);
-  --dp-control-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.36), inset 0 1.5px 2px rgba(255, 255, 255, 0.68), inset 0 -1px 1px rgba(255, 255, 255, 0.20), var(--dp-depth-mid);
-  --dp-menu-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.34), inset 0 1.5px 1.5px rgba(255, 255, 255, 0.56), inset 0 -1px 1px rgba(255, 255, 255, 0.12), var(--dp-depth-high);
-  --dp-sheet-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.32), inset 0 1.5px 1.5px rgba(255, 255, 255, 0.52), 0 32px 96px rgba(0, 0, 0, 0.55);
+  /* Symmetric dual-lobe specular bevel: lit top-left rim + opposing internal bottom-right reflection */
+  --dp-panel-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18), inset 0 1.25px 0 rgba(255, 255, 255, 0.62), inset 1.25px 0 0 rgba(255, 255, 255, 0.32), inset 0 -1px 0 rgba(255, 255, 255, 0.20), inset -1px 0 0 rgba(255, 255, 255, 0.14);
+  --dp-content-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.15), inset 0 1.25px 0 rgba(255, 255, 255, 0.46), inset 1px 0 0 rgba(255, 255, 255, 0.24), inset 0 -0.8px 0 rgba(255, 255, 255, 0.12);
+  --dp-chip-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.20), inset 0 1.5px 0 rgba(255, 255, 255, 0.68), inset 1.25px 0 0 rgba(255, 255, 255, 0.36), inset 0 -1px 0 rgba(255, 255, 255, 0.24), inset -1px 0 0 rgba(255, 255, 255, 0.16);
+  --dp-control-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.20), inset 0 1.5px 0 rgba(255, 255, 255, 0.70), inset 1.25px 0 0 rgba(255, 255, 255, 0.38), inset 0 -1px 0 rgba(255, 255, 255, 0.24), inset -1px 0 0 rgba(255, 255, 255, 0.16), var(--dp-depth-mid);
+  --dp-menu-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.20), inset 0 1.25px 0 rgba(255, 255, 255, 0.58), inset 1px 0 0 rgba(255, 255, 255, 0.30), inset 0 -1px 0 rgba(255, 255, 255, 0.18), inset -1px 0 0 rgba(255, 255, 255, 0.12), var(--dp-depth-high);
+  --dp-sheet-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.20), inset 0 1.25px 0 rgba(255, 255, 255, 0.54), inset 1px 0 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(255, 255, 255, 0.16), 0 32px 96px rgba(0, 0, 0, 0.55);
 }
 
 html.theme-light {
-  --dp-panel-filter: blur(14px) saturate(calc(2.1 * var(--dp-sat))) contrast(var(--dp-lift-panel, 0.5)) brightness(1.16);
-  --dp-dock-filter: blur(12px) saturate(calc(2.15 * var(--dp-sat))) contrast(0.68) brightness(1.18);
-  --dp-content-filter: blur(18px) saturate(calc(1.95 * var(--dp-sat))) contrast(var(--dp-lift-content, 0.44)) brightness(1.16);
-  --dp-menu-filter: var(--dp-lens-glass, blur(0)) blur(22px) saturate(calc(2.0 * var(--dp-sat))) contrast(0.55) brightness(1.24);
-  --dp-sheet-filter: blur(28px) saturate(calc(1.95 * var(--dp-sat))) contrast(0.52) brightness(1.24);
-  --dp-chip-filter: var(--dp-lens-glass, blur(0)) blur(14px) saturate(calc(2.1 * var(--dp-sat))) contrast(var(--dp-lift-panel, 0.5)) brightness(1.18);
-  --dp-control-filter: var(--dp-lens-tool, blur(0)) blur(4px) saturate(calc(2.15 * var(--dp-sat))) contrast(0.66) brightness(1.18);
-  --dp-control-filter-tall: var(--dp-lens-composer, blur(0)) blur(6px) saturate(calc(2.1 * var(--dp-sat))) contrast(0.62) brightness(1.18);
-  --dp-btn-filter: blur(10px) saturate(calc(2.0 * var(--dp-sat))) contrast(0.68) brightness(1.16);
+  --dp-panel-filter: blur(calc(14px * var(--lg-blur-scale, 1))) saturate(calc(2.1 * var(--dp-sat))) contrast(var(--dp-lift-panel, 0.5)) brightness(1.16);
+  --dp-dock-filter: blur(calc(12px * var(--lg-blur-scale, 1))) saturate(calc(2.15 * var(--dp-sat))) contrast(0.68) brightness(1.18);
+  --dp-content-filter: blur(calc(18px * var(--lg-blur-scale, 1))) saturate(calc(1.95 * var(--dp-sat))) contrast(var(--dp-lift-content, 0.44)) brightness(1.16);
+  --dp-menu-filter: var(--dp-lens-glass, blur(0)) blur(calc(22px * var(--lg-blur-scale, 1))) saturate(calc(2.0 * var(--dp-sat))) contrast(0.55) brightness(1.24);
+  --dp-sheet-filter: blur(calc(28px * var(--lg-blur-scale, 1))) saturate(calc(1.95 * var(--dp-sat))) contrast(0.52) brightness(1.24);
+  --dp-chip-filter: var(--dp-lens-glass, blur(0)) blur(calc(14px * var(--lg-blur-scale, 1))) saturate(calc(2.1 * var(--dp-sat))) contrast(var(--dp-lift-panel, 0.5)) brightness(1.18);
+  --dp-control-filter: var(--dp-lens-tool, blur(0)) blur(calc(4px * var(--lg-blur-scale, 1))) saturate(calc(2.15 * var(--dp-sat))) contrast(0.66) brightness(1.18);
+  --dp-control-filter-tall: var(--dp-lens-composer, blur(0)) blur(calc(6px * var(--lg-blur-scale, 1))) saturate(calc(2.1 * var(--dp-sat))) contrast(0.62) brightness(1.18);
+  --dp-btn-filter: blur(calc(10px * var(--lg-blur-scale, 1))) saturate(calc(2.0 * var(--dp-sat))) contrast(0.68) brightness(1.16);
 
-  --dp-panel-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.54) 0%, rgba(255, 255, 255, 0.16) 40%, rgba(255, 255, 255, 0.08) 100%), color-mix(in srgb, var(--dp-accent) 4%, rgba(255, 255, 255, 0.28));
-  --dp-dock-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.64) 0%, rgba(255, 255, 255, 0.22) 44%, rgba(255, 255, 255, 0.36) 100%), color-mix(in srgb, var(--dp-accent) 5%, rgba(248, 250, 255, 0.28));
-  --dp-content-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0.14) 35%, rgba(255, 255, 255, 0.08) 100%), rgba(255, 255, 255, 0.36);
-  --dp-control-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.68), rgba(255, 255, 255, 0.34) 55%, rgba(255, 255, 255, 0.48)), color-mix(in srgb, var(--dp-accent) 6%, rgba(248, 250, 255, 0.30));
-  --dp-composer-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.42) 52%, rgba(255, 255, 255, 0.56)), color-mix(in srgb, var(--dp-accent) 5%, rgba(250, 252, 255, 0.36));
-  --dp-menu-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.58) 0%, rgba(255, 255, 255, 0.20) 42%, rgba(255, 255, 255, 0.14) 100%), rgba(248, 250, 255, 0.58);
-  --dp-sheet-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.18) 38%, rgba(255, 255, 255, 0.24) 100%), rgba(248, 250, 255, 0.68);
+  --dp-panel-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.16) 40%, rgba(255, 255, 255, 0.08) 100%), color-mix(in srgb, var(--dp-accent) 4%, rgba(255, 255, 255, calc(0.28 + var(--lg-dim, 0))));
+  --dp-dock-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.66) 0%, rgba(255, 255, 255, 0.22) 44%, rgba(255, 255, 255, 0.36) 100%), color-mix(in srgb, var(--dp-accent) 5%, rgba(248, 250, 255, calc(0.28 + var(--lg-dim, 0))));
+  --dp-content-bg: linear-gradient(140deg, rgba(255, 255, 255, 0.44) 0%, rgba(255, 255, 255, 0.14) 35%, rgba(255, 255, 255, 0.08) 100%), rgba(255, 255, 255, calc(0.36 + var(--lg-dim, 0)));
+  --dp-control-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.70), rgba(255, 255, 255, 0.34) 55%, rgba(255, 255, 255, 0.48)), color-mix(in srgb, var(--dp-accent) 6%, rgba(248, 250, 255, calc(0.30 + var(--lg-dim, 0))));
+  --dp-composer-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.74), rgba(255, 255, 255, 0.42) 52%, rgba(255, 255, 255, 0.56)), color-mix(in srgb, var(--dp-accent) 5%, rgba(250, 252, 255, calc(0.36 + var(--lg-dim, 0))));
+  --dp-menu-bg: linear-gradient(140deg, rgba(255, 255, 255, 0.58) 0%, rgba(255, 255, 255, 0.20) 42%, rgba(255, 255, 255, 0.14) 100%), rgba(248, 250, 255, calc(0.58 + var(--lg-dim, 0)));
+  --dp-sheet-bg: linear-gradient(140deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.18) 38%, rgba(255, 255, 255, 0.24) 100%), rgba(248, 250, 255, calc(0.68 + var(--lg-dim, 0)));
   --dp-edge: rgba(245, 248, 255, 0.58);
 
-  --lg-card-bg: linear-gradient(150deg, rgba(255, 255, 255, 0.58), rgba(255, 255, 255, 0.20) 52%, rgba(255, 255, 255, 0.30));
+  --lg-card-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.58), rgba(255, 255, 255, 0.20) 52%, rgba(255, 255, 255, 0.30));
   --lg-card-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.96), var(--dp-depth-low);
-  --lg-profile-shell-bg: linear-gradient(150deg, rgba(255, 255, 255, 0.56), rgba(255, 255, 255, 0.18) 48%, rgba(255, 255, 255, 0.28)), color-mix(in srgb, var(--profile-gradient-primary-color, var(--dp-accent)) 14%, rgba(248, 250, 255, 0.56));
-  --lg-profile-panel-bg: linear-gradient(150deg, rgba(255, 255, 255, 0.52), rgba(255, 255, 255, 0.16) 50%, rgba(255, 255, 255, 0.24)), color-mix(in srgb, var(--dp-accent) 6%, rgba(248, 250, 255, 0.48));
+  --lg-profile-shell-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.56), rgba(255, 255, 255, 0.18) 48%, rgba(255, 255, 255, 0.28)), color-mix(in srgb, var(--profile-gradient-primary-color, var(--dp-accent)) 14%, rgba(248, 250, 255, 0.56));
+  --lg-profile-panel-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.52), rgba(255, 255, 255, 0.16) 50%, rgba(255, 255, 255, 0.24)), color-mix(in srgb, var(--dp-accent) 6%, rgba(248, 250, 255, 0.48));
 
-  --dp-panel-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.85), inset 0 1.5px 1.5px rgba(255, 255, 255, 1);
-  --dp-content-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.72), inset 0 1.5px 1px rgba(255, 255, 255, 0.94);
-  --dp-chip-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.88), inset 0 1.5px 1.5px rgba(255, 255, 255, 1);
-  --dp-control-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.90), inset 0 1.5px 1.5px rgba(255, 255, 255, 1), var(--dp-depth-mid);
-  --dp-menu-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.88), inset 0 1.5px 1px rgba(255, 255, 255, 1), 0 0 0 0.5px rgba(0, 0, 0, 0.08), var(--dp-depth-high);
-  --dp-sheet-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.86), inset 0 1.5px 1.5px rgba(255, 255, 255, 1), 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 30px 90px rgba(40, 50, 90, 0.28);
+  --dp-panel-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.72), inset 0 1.5px 0 rgba(255, 255, 255, 1), inset 1px 0 0 rgba(255, 255, 255, 0.85), inset 0 -1px 0 rgba(255, 255, 255, 0.65);
+  --dp-content-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.68), inset 0 1.5px 0 rgba(255, 255, 255, 0.96), inset 1px 0 0 rgba(255, 255, 255, 0.75);
+  --dp-chip-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.78), inset 0 1.5px 0 rgba(255, 255, 255, 1), inset 1px 0 0 rgba(255, 255, 255, 0.88), inset 0 -1px 0 rgba(255, 255, 255, 0.68);
+  --dp-control-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.82), inset 0 1.5px 0 rgba(255, 255, 255, 1), inset 1px 0 0 rgba(255, 255, 255, 0.90), inset 0 -1px 0 rgba(255, 255, 255, 0.72), var(--dp-depth-mid);
+  --dp-menu-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.80), inset 0 1.5px 0 rgba(255, 255, 255, 1), inset 1px 0 0 rgba(255, 255, 255, 0.85), 0 0 0 0.5px rgba(0, 0, 0, 0.08), var(--dp-depth-high);
+  --dp-sheet-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.78), inset 0 1.5px 0 rgba(255, 255, 255, 1), inset 1px 0 0 rgba(255, 255, 255, 0.82), 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 30px 90px rgba(40, 50, 90, 0.28);
 }
 
 /* --------------------------------------------------------------------------
@@ -330,6 +333,20 @@ html.theme-light {
 }
 :is([class^="upperContainer_"], [class*=" upperContainer_"]) :is([class^="toolbar_"], [class*=" toolbar_"]) :is([class^="iconWrapper_"], [class*=" iconWrapper_"]):active {
   transform: scale(0.92);
+}
+
+/* Progressive Scroll Edge Blur behind chat header (ScrollEdgeBlur-style) */
+:is([class^="chat_"], [class*=" chat_"]) > :is([class^="subtitleContainer_"], [class*=" subtitleContainer_"])::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 -22px;
+  z-index: -1;
+  pointer-events: none;
+  border-start-start-radius: var(--dp-r-panel);
+  border-start-end-radius: var(--dp-r-panel);
+  backdrop-filter: blur(calc(7px * var(--lg-blur-scale, 1)));
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.65) 48%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.65) 48%, transparent 100%);
 }
 
 :is([class^="chatHeaderBar_"], [class*=" chatHeaderBar_"]) {

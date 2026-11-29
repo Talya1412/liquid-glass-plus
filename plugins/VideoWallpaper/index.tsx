@@ -53,6 +53,8 @@ const SCRIM_ID = "equicord-video-wallpaper-scrim";
 const FX_CANVAS_ID = "equicord-video-wallpaper-fx";
 const STYLE_ID = "equicord-video-wallpaper-style";
 const ACCENT_STYLE_ID = "equicord-video-wallpaper-accent";
+const MATERIAL_STYLE_ID = "equicord-video-wallpaper-material";
+const SDF_SVG_ID = "equicord-vw-sdf-svg";
 const LOCAL_VIDEO_KEY = "VideoWallpaper_localVideo";
 const LIBRARY_KEY = "VideoWallpaper_library";
 const WE_SYNC_KEY = "VideoWallpaper_weOverride";
@@ -273,6 +275,8 @@ let activeSlideIndex = 0;
 let activeSlideTimer: number | null = null;
 let extractedDominantColor: string | null = null;
 let analyzedColorKey = "";
+let isOverLightBackdrop = false;
+let sdfLensesInjected = false;
 let snapshotCaptureTimer: number | null = null;
 let isUiPressureThrottled = false;
 let uiPressureTimer: number | null = null;
@@ -420,6 +424,115 @@ function getEffectiveWeRawProperties(override: StoredWeOverride | null = activeW
     return { ...(base || {}), ...(userOv || {}) };
 }
 
+function syncGlassMaterialVars() {
+    if (!isPluginRunning || !document.head) return;
+    const mat = (settings.store.glassMaterial || "regular") as "regular" | "clear";
+    const blurScale = mat === "clear" ? "0.35" : "1";
+    const baseDim = mat === "clear" ? 0.14 : (isOverLightBackdrop ? 0.08 : 0);
+    const lensOverride = sdfLensesInjected
+        ? [
+            "  --dp-lens-composer: url(\"#vw-sdf-composer\") !important;",
+            "  --dp-lens-tool: url(\"#vw-sdf-tool\") !important;",
+            "  --dp-lens-glass: url(\"#vw-sdf-glass\") !important;"
+        ].join("\n")
+        : "";
+    const css = [
+        "html:root:root {",
+        `  --lg-blur-scale: ${blurScale} !important;`,
+        `  --lg-dim: ${baseDim.toFixed(2)} !important;`,
+        lensOverride,
+        "}"
+    ].filter(Boolean).join("\n");
+
+    let el = document.getElementById(MATERIAL_STYLE_ID) as HTMLStyleElement | null;
+    if (!el) {
+        el = document.createElement("style");
+        el.id = MATERIAL_STYLE_ID;
+        document.head.appendChild(el);
+    }
+    if (el.textContent !== css) el.textContent = css;
+}
+
+function updateBackdropLuminanceHysteresis(luma: number) {
+    if (!Number.isFinite(luma)) return;
+    if (!isOverLightBackdrop && luma >= 0.60) {
+        isOverLightBackdrop = true;
+        syncGlassMaterialVars();
+    } else if (isOverLightBackdrop && luma <= 0.45) {
+        isOverLightBackdrop = false;
+        syncGlassMaterialVars();
+    }
+}
+
+async function ensureSdfSvgLenses() {
+    if (!isPluginRunning || sdfLensesInjected || !document.body || !Native?.generateSdfLensDataUri) return;
+    try {
+        const [composerUri, toolUri, glassUri] = await Promise.all([
+            Native.generateSdfLensDataUri(240, 84, 28, 20, 0.78),
+            Native.generateSdfLensDataUri(220, 44, 22, 14, 0.72),
+            Native.generateSdfLensDataUri(220, 160, 22, 18, 0.65)
+        ]);
+        if (!isPluginRunning || !composerUri || !toolUri || !glassUri || !document.body) return;
+
+        let svg = document.getElementById(SDF_SVG_ID) as SVGSVGElement | null;
+        if (!svg) {
+            const ns = "http://www.w3.org/2000/svg";
+            svg = document.createElementNS(ns, "svg") as SVGSVGElement;
+            svg.id = SDF_SVG_ID;
+            svg.setAttribute("width", "0");
+            svg.setAttribute("height", "0");
+            svg.setAttribute("aria-hidden", "true");
+            Object.assign(svg.style, {
+                position: "fixed",
+                width: "0px",
+                height: "0px",
+                opacity: "0",
+                pointerEvents: "none"
+            });
+
+            const addFilter = (id: string, href: string, scale: number) => {
+                const filter = document.createElementNS(ns, "filter");
+                filter.id = id;
+                filter.setAttribute("filterUnits", "objectBoundingBox");
+                filter.setAttribute("x", "0%");
+                filter.setAttribute("y", "0%");
+                filter.setAttribute("width", "100%");
+                filter.setAttribute("height", "100%");
+                filter.setAttribute("color-interpolation-filters", "sRGB");
+
+                const feImg = document.createElementNS(ns, "feImage");
+                feImg.setAttribute("x", "0");
+                feImg.setAttribute("y", "0");
+                feImg.setAttribute("width", "100%");
+                feImg.setAttribute("height", "100%");
+                feImg.setAttribute("preserveAspectRatio", "none");
+                feImg.setAttribute("href", href);
+                feImg.setAttribute("result", "sdfmap");
+
+                const feDisp = document.createElementNS(ns, "feDisplacementMap");
+                feDisp.setAttribute("in", "SourceGraphic");
+                feDisp.setAttribute("in2", "sdfmap");
+                feDisp.setAttribute("scale", String(scale));
+                feDisp.setAttribute("xChannelSelector", "R");
+                feDisp.setAttribute("yChannelSelector", "G");
+
+                filter.appendChild(feImg);
+                filter.appendChild(feDisp);
+                svg!.appendChild(filter);
+            };
+
+            addFilter("vw-sdf-composer", composerUri, 30);
+            addFilter("vw-sdf-tool", toolUri, 24);
+            addFilter("vw-sdf-glass", glassUri, 20);
+            document.body.appendChild(svg);
+        }
+        sdfLensesInjected = true;
+        syncGlassMaterialVars();
+    } catch {
+        // fallback cleanly to inline CSS SVG filters
+    }
+}
+
 function syncDynamicAccent() {
     const rawProps = getEffectiveWeRawProperties();
     const rawScheme = rawProps?.schemecolor ?? rawProps?.schemeColor;
@@ -464,9 +577,12 @@ async function analyzeAndCacheMediaFrame(sourceEl: HTMLVideoElement | HTMLImageE
         ctx64.drawImage(sourceEl, 0, 0, 64, 64);
         const rgba = ctx64.getImageData(0, 0, 64, 64).data;
         const res = await Native.analyzeRgbaDominantColor(new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength), 64, 64);
-        if (isPluginRunning && res?.ok && res.vivid && analyzedColorKey === colorKey) {
-            extractedDominantColor = res.hex;
-            syncDynamicAccent();
+        if (isPluginRunning && res?.ok && analyzedColorKey === colorKey) {
+            updateBackdropLuminanceHysteresis(res.luma);
+            if (res.vivid) {
+                extractedDominantColor = res.hex;
+                syncDynamicAccent();
+            }
         }
         if (snapshotKey && Native?.saveWallpaperSnapshot && sourceEl instanceof HTMLVideoElement) {
             const w = 320;
@@ -1755,9 +1871,12 @@ function handleWebFrameMessage(ev: MessageEvent) {
             if (analyzedColorKey !== colorKey) {
                 analyzedColorKey = colorKey;
                 void Native.analyzeRgbaDominantColor(data.rgba64, 64, 64).then(res => {
-                    if (isPluginRunning && res?.ok && res.vivid && analyzedColorKey === colorKey) {
-                        extractedDominantColor = res.hex;
-                        syncDynamicAccent();
+                    if (isPluginRunning && res?.ok && analyzedColorKey === colorKey) {
+                        updateBackdropLuminanceHysteresis(res.luma);
+                        if (res.vivid) {
+                            extractedDominantColor = res.hex;
+                            syncDynamicAccent();
+                        }
                     }
                 }).catch(() => undefined);
             }
@@ -3003,6 +3122,10 @@ function cleanup() {
     }
     fxTrailPoints.length = 0;
     fxBurstRings.length = 0;
+    document.getElementById(SDF_SVG_ID)?.remove();
+    document.getElementById(MATERIAL_STYLE_ID)?.remove();
+    sdfLensesInjected = false;
+    isOverLightBackdrop = false;
     document.getElementById(FX_CANVAS_ID)?.remove();
     if (activeSlideTimer !== null) {
         window.clearInterval(activeSlideTimer);
@@ -4360,6 +4483,15 @@ const settings = definePluginSettings({
         default: true,
         onChange: syncDynamicAccent
     },
+    glassMaterial: {
+        type: OptionType.SELECT,
+        description: "Apple Liquid Glass surface material: Regular (readability-first frosted lens) or Clear (high-transparency media glass)",
+        options: [
+            { label: "Regular - Balanced Frosted Lens (Recommended)", value: "regular", default: true },
+            { label: "Clear - High-Transparency Media Glass", value: "clear" }
+        ],
+        onChange: syncGlassMaterialVars
+    },
     enableClickRipple: {
         type: OptionType.BOOLEAN,
         description: "Show a tactile chromatic shockwave ripple on Discord UI & Control Deck clicks",
@@ -4557,6 +4689,8 @@ export default definePlugin({
             cachedVw = window.innerWidth || 1;
             cachedVh = window.innerHeight || 1;
             detectGpuAdapterOnce();
+            syncGlassMaterialVars();
+            void ensureSdfSvgLenses();
             syncWeAutoWatcher();
             syncWeRotationTimer();
             void syncAudioSidecarState(true);

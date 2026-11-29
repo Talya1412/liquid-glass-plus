@@ -282,6 +282,7 @@ interface TexWasmExports {
     wasm_crc32(ptr: number, len: number, initial: number): number;
     wasm_downsample_rgba(srcPtr: number, srcW: number, srcH: number, dstW: number, dstH: number): number;
     wasm_analyze_dominant_color(rgbaPtr: number, width: number, height: number, outMetaPtr: number): number;
+    wasm_generate_sdf_lens_rgba(width: number, height: number, radius: number, bezel: number, gravStrength: number): number;
 }
 
 let texWasmExports: TexWasmExports | null | undefined;
@@ -3073,5 +3074,68 @@ export async function saveWallpaperSnapshot(_?: IpcMainInvokeEvent, cacheKey = "
         return true;
     } catch {
         return false;
+    }
+}
+
+const sdfLensCache = new Map<string, string>();
+
+export async function generateSdfLensDataUri(
+    _?: IpcMainInvokeEvent,
+    width = 240,
+    height = 84,
+    radius = 28,
+    bevel = 20,
+    gravStrength = 0.75
+): Promise<string | null> {
+    const w = Math.max(16, Math.min(512, Math.round(width)));
+    const h = Math.max(16, Math.min(512, Math.round(height)));
+    const r = Math.max(2, Math.min(Math.min(w, h) * 0.5, Number(radius) || 20));
+    const bev = Math.max(2, Math.min(Math.min(w, h) * 0.5, Number(bevel) || 16));
+    const grav = Math.max(0, Math.min(1, Number(gravStrength) || 0.75));
+    const key = `${w}x${h}:${r.toFixed(1)}:${bev.toFixed(1)}:${grav.toFixed(2)}`;
+    const hit = sdfLensCache.get(key);
+    if (hit) return hit;
+
+    const wasm = getTexWasm();
+    if (!wasm || !wasm.wasm_generate_sdf_lens_rgba || !wasm.wasm_prepare_png_scanlines) return null;
+
+    try {
+        wasm.wasm_reset();
+        const rgbaPtr = wasm.wasm_generate_sdf_lens_rgba(w, h, r, bev, grav);
+        if (!rgbaPtr) return null;
+        const scanPtr = wasm.wasm_prepare_png_scanlines(rgbaPtr, w, h);
+        if (!scanPtr) return null;
+        const scanLen = (w * 4 + 1) * h;
+        const scanSlice = Buffer.from(wasm.memory.buffer, scanPtr, scanLen);
+        const idat = zlib.deflateSync(scanSlice, { level: 9 });
+        wasm.wasm_reset();
+
+        const ihdr = Buffer.allocUnsafe(13);
+        ihdr.writeUInt32BE(w, 0);
+        ihdr.writeUInt32BE(h, 4);
+        ihdr[8] = 8;
+        ihdr[9] = 6;
+        ihdr[10] = 0;
+        ihdr[11] = 0;
+        ihdr[12] = 0;
+
+        const png = Buffer.concat([
+            Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+            makePngChunk("IHDR", ihdr, wasm),
+            makePngChunk("IDAT", idat, wasm),
+            makePngChunk("IEND", Buffer.alloc(0), wasm)
+        ]);
+        const uri = `data:image/png;base64,${png.toString("base64")}`;
+        setBoundedCache(sdfLensCache, key, uri, 16);
+        return uri;
+    } catch {
+        texWasmExports = undefined;
+        return null;
+    } finally {
+        try {
+            texWasmExports?.wasm_reset();
+        } catch {
+            // ignore
+        }
     }
 }

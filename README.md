@@ -42,7 +42,7 @@
     <td width="50%" valign="top">
 
 ### Liquid Glass+ Theme (`themes/`)
-- **Optical SVG Refraction & Chromatic Aberration**: Curved displacement filters (`--dp-lens-composer`, `--dp-lens-tool`, `--dp-lens-glass`) plus SVG RGB dispersion (`--dp-lens-chroma`) and cyan/magenta prismatic glass rims.
+- **Optical SVG Refraction & Chromatic Aberration**: True 2D SDF lens displacement filters (`#vw-sdf-composer`, `#vw-sdf-tool`, `#vw-sdf-glass` powered by Rust WASM `<feImage>` maps + pure CSS fallback), dual-lobe symmetric specular rims (`135deg` diagonal sheen), progressive chat scroll-edge feathering, and `Regular` / `Clear` glass materials.
 - **Ambient Bokeh Particles & Optical Feedback**: Dual-layer drifting bokeh stardust behind frosted glass panels, scroll-aware compositor isolation (`contain: layout style`), soft-masked sidebar edges, spring press squash, and flicker-free opacity transitions across menus/tooltips/panels.
 - **Smooth `--dapple-accent` Morphing**: CSS Houdini `@property` interpolates theme tints smoothly over `420ms` whenever switching Wallpaper Engine scenes.
 - **Full Theme Parity**: Balanced contrast tokens across `Dark`, `Darker`, `Midnight`, and `Light` Discord modes plus Expression Picker & Profile Popout fixes.
@@ -53,7 +53,7 @@
 ### VideoWallpaper Plugin (`plugins/VideoWallpaper/`)
 - **Live WebGL Scenes**: Runs packed `scene.pkg` and unpacked `scene.json` wallpapers interactively via **WebWallGL v3.1.1**, preserving click pulses (`>= 20ms`), scroll wheels, and smart focus handback.
 - **Hybrid Rust Core**:
-  - `texDecoder.wasm` (**11.3 KB** `#![no_std]`): Accelerates `LZ4` + `DXT1`/`DXT3`/`DXT5`/`RGBA`/`RG88`/`R8`, box downsampling, quantized dominant-color accent extraction, and PNG CRC32.
+  - `texDecoder.wasm` (**13.1 KB** `#![no_std]`): Accelerates `LZ4` + `DXT1`/`DXT3`/`DXT5`/`RGBA`/`RG88`/`R8`, box downsampling, 4096-bucket dominant-color & luminance analysis, 2D SDF PNG lens generation, and PNG CRC32.
   - `vw-audio-sidecar.exe`: Captures live Windows `WASAPI` loopback + 1024-pt Hann FFT with `bass`/`mid`/`treble`/`beat` telemetry and hardware media keys.
 - **Anti-Flicker Gate, Parallax, Slideshows & Control Deck**: Frame-verified stage reveal + GPU poster snapshots (`_gpu.jpg`), LongTask UI-pressure FPS throttling (`liveUiGuard`), 3D depth parallax, WE `preset` slideshows, `cursorFx` trails/ripples, modal occlusion throttling (`vw:occlusion`), conditional WE `general.properties` UI (`weCond.ts`), and `/wallpaper` slash commands.
 

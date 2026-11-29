@@ -735,3 +735,97 @@ pub extern "C" fn wasm_analyze_dominant_color(
 
     rgb
 }
+
+#[inline]
+fn sqrt_f32(x: f32) -> f32 {
+    if x <= 0.0 {
+        return 0.0;
+    }
+    let mut y = f32::from_bits(0x1fbd_1df5 + (x.to_bits() >> 1));
+    y = 0.5 * (y + x / y);
+    y = 0.5 * (y + x / y);
+    0.5 * (y + x / y)
+}
+
+#[inline]
+fn sdf_rounded_box(px: f32, py: f32, half_w: f32, half_h: f32, radius: f32) -> f32 {
+    let qx = px.abs() - (half_w - radius);
+    let qy = py.abs() - (half_h - radius);
+    let ox = if qx > 0.0 { qx } else { 0.0 };
+    let oy = if qy > 0.0 { qy } else { 0.0 };
+    let inside = if qx > qy { qx } else { qy };
+    let clamp_in = if inside < 0.0 { inside } else { 0.0 };
+    sqrt_f32(ox * ox + oy * oy) + clamp_in - radius
+}
+
+/// Generates an RGBA 2D SDF lens displacement map for SVG <feDisplacementMap>
+/// using inward bezel compression and inverse-quadratic gravitational slope:
+/// R = 128 + dx * 127, G = 128 + dy * 127, B = 128, A = 255.
+#[no_mangle]
+pub extern "C" fn wasm_generate_sdf_lens_rgba(
+    width: usize,
+    height: usize,
+    radius: f32,
+    bevel: f32,
+    grav_strength: f32,
+) -> *mut u8 {
+    if width < 4 || height < 4 || width > MAX_DIM || height > MAX_DIM {
+        return core::ptr::null_mut();
+    }
+    let Some(byte_len) = width.checked_mul(height).and_then(|v| v.checked_mul(4)) else {
+        return core::ptr::null_mut();
+    };
+    let out_ptr = wasm_alloc(byte_len);
+    if out_ptr.is_null() {
+        return core::ptr::null_mut();
+    }
+    let out = unsafe { slice::from_raw_parts_mut(out_ptr, byte_len) };
+
+    let cx = (width as f32) * 0.5;
+    let cy = (height as f32) * 0.5;
+    let half_w = cx;
+    let half_h = cy;
+    let max_r = if half_w < half_h { half_w } else { half_h };
+    let r = radius.clamp(1.0, max_r);
+    let bev = bevel.clamp(2.0, max_r);
+    let grav = grav_strength.clamp(0.0, 1.0);
+
+    for y in 0..height {
+        let py = (y as f32) + 0.5 - cy;
+        for x in 0..width {
+            let px = (x as f32) + 0.5 - cx;
+            let d = sdf_rounded_box(px, py, half_w, half_h, r);
+            let inset = -d;
+
+            let mut dx = 0.0f32;
+            let mut dy = 0.0f32;
+            if inset >= 0.0 && inset < bev {
+                let gx = sdf_rounded_box(px + 1.0, py, half_w, half_h, r)
+                    - sdf_rounded_box(px - 1.0, py, half_w, half_h, r);
+                let gy = sdf_rounded_box(px, py + 1.0, half_w, half_h, r)
+                    - sdf_rounded_box(px, py - 1.0, half_w, half_h, r);
+                let glen = sqrt_f32(gx * gx + gy * gy);
+                if glen > 0.0001 {
+                    let nx = gx / glen;
+                    let ny = gy / glen;
+                    let t = (inset / bev).clamp(0.0, 1.0);
+                    let edge = 1.0 - t;
+                    let quad_slope = edge * edge;
+                    let inv_denom = 1.0 + 4.0 * t;
+                    let inv_pow = ((1.0 / (inv_denom * inv_denom)) - 0.04) / 0.96;
+                    let slope = quad_slope * (1.0 - grav) + inv_pow * grav;
+                    dx = -nx * slope;
+                    dy = -ny * slope;
+                }
+            }
+
+            let i = (y * width + x) * 4;
+            out[i] = (128.0 + dx * 127.0).clamp(0.0, 255.0) as u8;
+            out[i + 1] = (128.0 + dy * 127.0).clamp(0.0, 255.0) as u8;
+            out[i + 2] = 128;
+            out[i + 3] = 255;
+        }
+    }
+
+    out_ptr
+}
