@@ -19,10 +19,17 @@
 /* --------------------------------------------------------------------------
    01. Wallpapers, Optical Lenses & Tunable Knobs
    -------------------------------------------------------------------------- */
+@property --dapple-accent {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #0071e3;
+}
+
 html:root {
   /* Optional custom wallpapers */
   /* --dp-wallpaper-dark: url("https://example.com/dark.jpg"); */
   /* --dp-wallpaper-light: url("https://example.com/light.jpg"); */
+  transition: --dapple-accent 420ms cubic-bezier(0.22, 1, 0.36, 1);
 
   /* High-curvature Liquid Glass optical displacement lenses */
   --dp-lens-composer: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cfilter%20id%3D'l'%20x%3D'0'%20y%3D'0'%20width%3D'4000'%20height%3D'400'%20filterUnits%3D'userSpaceOnUse'%20primitiveUnits%3D'userSpaceOnUse'%20color-interpolation-filters%3D'sRGB'%3E%3CfeFlood%20flood-color%3D'rgb(128%2C128%2C0)'%20x%3D'0'%20y%3D'0'%20width%3D'4000'%20height%3D'400'%20result%3D'n'%2F%3E%3CfeFlood%20flood-color%3D'rgb(128%2C255%2C0)'%20x%3D'0'%20y%3D'0'%20width%3D'4000'%20height%3D'16'%20result%3D't'%2F%3E%3CfeMerge%20result%3D'm0'%3E%3CfeMergeNode%20in%3D'n'%2F%3E%3CfeMergeNode%20in%3D't'%2F%3E%3C%2FfeMerge%3E%3CfeGaussianBlur%20in%3D'm0'%20stdDeviation%3D'7'%20result%3D'm'%2F%3E%3CfeDisplacementMap%20in%3D'SourceGraphic'%20in2%3D'm'%20scale%3D'58'%20xChannelSelector%3D'R'%20yChannelSelector%3D'G'%2F%3E%3C%2Ffilter%3E%3C%2Fsvg%3E#l");

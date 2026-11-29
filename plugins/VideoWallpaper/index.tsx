@@ -6,6 +6,12 @@
 
 import "./styles.css";
 
+import {
+    ApplicationCommandInputType,
+    ApplicationCommandOptionType,
+    findOption,
+    sendBotMessage
+} from "@api/Commands";
 import * as DataStore from "@api/DataStore";
 import { definePluginSettings } from "@api/Settings";
 import { Button } from "@components/Button";
@@ -19,11 +25,15 @@ import {
     AccessibilityStore,
     MaskedLink,
     Menu,
+    PresenceStore,
     React,
     ReactDOM,
     showToast,
+    SpotifyStore,
+    StreamerModeStore,
     ThemeStore,
     Tooltip,
+    UserStore,
     WindowStore
 } from "@webpack/common";
 
@@ -244,6 +254,15 @@ let prevVideoFpsAt = 0;
 let warmSlot: { url: string; el: HTMLVideoElement; timer: number; } | null = null;
 let warmHoverTimer: number | null = null;
 let contextLostRetries = 0;
+let mediaSyncTimer: number | null = null;
+let lastMediaSignature = "";
+let pointerDownAtMs = 0;
+let delayedPointerUpTimer: number | null = null;
+let focusLastHostEl: HTMLElement | null = null;
+let focusLastUseAt = 0;
+let focusLastGestureAt = 0;
+let focusLastHandbackAt = 0;
+let focusHandbackTimer: number | null = null;
 
 const DEFAULT_FILTERS: FilterSnapshot = {
     brightness: 0.7,
@@ -501,6 +520,9 @@ function shouldPause(): { paused: boolean; reason: string; } {
     }
     if (settings.store.pauseDuringFullscreen && document.fullscreenElement) {
         return { paused: true, reason: "Paused (Fullscreen)" };
+    }
+    if (settings.store.pauseDuringStreamerMode && StreamerModeStore?.enabled) {
+        return { paused: true, reason: "Paused (Streamer Mode)" };
     }
     if (settings.store.pauseWhenUnfocused && (!WindowStore.isFocused() || document.visibilityState === "hidden")) {
         return { paused: true, reason: "Paused (Unfocused)" };
@@ -816,14 +838,144 @@ function getEffectiveVolume(): number {
 function getWebWallGlOptions() {
     const fps = Number(settings.store.webglFps) || 60;
     const renderDpr = Number(settings.store.webglRenderScale) || 0;
+    const videoTexScale = Number(settings.store.webglVideoTexScale) || 0;
     const antiAliasing = (settings.store.webglAntiAliasing || "off") as "off" | "fxaa" | "msaa2";
     const particles = (settings.store.webglParticles || "high") as "high" | "medium" | "low" | "off";
     const postProcessing = (settings.store.webglPostProcessing || "high") as "high" | "medium" | "low" | "off";
     return {
         fps,
         renderDpr,
+        videoTexScale,
         quality: { antiAliasing, particles, postProcessing }
     };
+}
+
+interface NowPlayingMediaPayload {
+    hasMedia: boolean;
+    playing: boolean;
+    state: 0 | 1 | 2;
+    title: string;
+    artist: string;
+    album: string;
+    albumArtist: string;
+    position: number;
+    duration: number;
+    thumbnail?: string;
+}
+
+function readActiveMediaSession(): NowPlayingMediaPayload {
+    if (!settings.store.weMediaSync) {
+        return { hasMedia: false, playing: false, state: 0, title: "", artist: "", album: "", albumArtist: "", position: 0, duration: 0 };
+    }
+    try {
+        const spTrack = SpotifyStore?.getTrack?.() as any;
+        if (spTrack && spTrack.name) {
+            const playing = Boolean((SpotifyStore as any)?.isPlaying);
+            const durSec = Math.max(0, Math.round((Number(spTrack.duration) || 0) / 1000));
+            const rawPos = Number((SpotifyStore as any)?.position ?? (SpotifyStore as any)?.mPosition ?? 0) || 0;
+            const posSec = Math.max(0, Math.min(durSec || 999999, Math.round(rawPos / 1000)));
+            const artists = Array.isArray(spTrack.artists)
+                ? spTrack.artists.map((a: any) => a?.name).filter(Boolean).join(", ")
+                : "";
+            return {
+                hasMedia: true,
+                playing,
+                state: playing ? 1 : 2,
+                title: String(spTrack.name || ""),
+                artist: artists,
+                album: String(spTrack.album?.name || ""),
+                albumArtist: artists,
+                position: posSec,
+                duration: durSec,
+                thumbnail: spTrack.album?.image?.url ? String(spTrack.album.image.url) : undefined
+            };
+        }
+    } catch {
+        // fallback to PresenceStore
+    }
+    try {
+        const uid = UserStore?.getCurrentUser?.()?.id;
+        const acts = uid ? (PresenceStore?.getActivities?.(uid) as any[]) : null;
+        if (Array.isArray(acts)) {
+            const musicAct = acts.find(a => a && a.type === 2 && (a.details || a.name));
+            if (musicAct) {
+                const start = Number(musicAct.timestamps?.start) || 0;
+                const end = Number(musicAct.timestamps?.end) || 0;
+                const durSec = end > start ? Math.round((end - start) / 1000) : 0;
+                const posSec = start > 0 ? Math.max(0, Math.round((Date.now() - start) / 1000)) : 0;
+                let thumb: string | undefined;
+                const lgImg = String(musicAct.assets?.large_image || "");
+                if (lgImg.startsWith("spotify:")) {
+                    thumb = `https://i.scdn.co/image/${lgImg.slice("spotify:".length)}`;
+                } else if (lgImg.startsWith("mp:external/")) {
+                    const httpsIdx = lgImg.indexOf("/https/");
+                    if (httpsIdx >= 0) thumb = `https://${lgImg.slice(httpsIdx + 7)}`;
+                }
+                return {
+                    hasMedia: true,
+                    playing: true,
+                    state: 1,
+                    title: String(musicAct.details || musicAct.name || ""),
+                    artist: String(musicAct.state || ""),
+                    album: String(musicAct.assets?.large_text || ""),
+                    albumArtist: String(musicAct.state || ""),
+                    position: durSec > 0 ? Math.min(durSec, posSec) : posSec,
+                    duration: durSec,
+                    thumbnail: thumb
+                };
+            }
+        }
+    } catch {
+        // ignore presence read errors
+    }
+    return { hasMedia: false, playing: false, state: 0, title: "", artist: "", album: "", albumArtist: "", position: 0, duration: 0 };
+}
+
+function pushCurrentMediaSnapshot(force = false) {
+    if (!isPluginRunning || currentActiveKind !== "web") return;
+    const media = readActiveMediaSession();
+    const sig = `${media.hasMedia}|${media.state}|${media.title}|${media.artist}|${media.album}|${Math.floor(media.position)}|${media.duration}|${media.thumbnail || ""}`;
+    if (!force && sig === lastMediaSignature) return;
+    lastMediaSignature = sig;
+
+    if (activeWeOverride?.isWebWallGl) {
+        postToWebFrame({ type: "vw:media", media });
+        return;
+    }
+
+    postToWebFrame({
+        __we: 1,
+        op: "media",
+        ev: { op: "status", enabled: media.hasMedia }
+    });
+    postToWebFrame({
+        __we: 1,
+        op: "media",
+        ev: { op: "playback", state: media.state }
+    });
+    postToWebFrame({
+        __we: 1,
+        op: "media",
+        ev: {
+            op: "properties",
+            title: media.title,
+            artist: media.artist,
+            album: media.album,
+            albumArtist: media.albumArtist
+        }
+    });
+    postToWebFrame({
+        __we: 1,
+        op: "media",
+        ev: { op: "timeline", position: media.position, duration: media.duration }
+    });
+    if (media.thumbnail) {
+        postToWebFrame({
+            __we: 1,
+            op: "media",
+            ev: { op: "thumbnail", thumbnail: media.thumbnail }
+        });
+    }
 }
 
 function syncSceneFrameState(overridePause?: boolean) {
@@ -841,6 +993,7 @@ function syncSceneFrameState(overridePause?: boolean) {
             fit: getWebWallGlFit(),
             fps: opts.fps,
             renderDpr: opts.renderDpr,
+            videoTexScale: opts.videoTexScale,
             quality: opts.quality,
             audioUrl: currentAudioUrl,
             properties: props
@@ -856,7 +1009,7 @@ function syncSceneFrameState(overridePause?: boolean) {
     }
 }
 
-function handlePointerMoveForScene(e: MouseEvent) {
+function handlePointerMoveForScene(e: MouseEvent, overrideButtons?: number) {
     if (!isPluginRunning || currentActiveKind !== "web") return;
     if (shouldPause().paused) return;
     const vw = window.innerWidth || 1;
@@ -865,7 +1018,7 @@ function handlePointerMoveForScene(e: MouseEvent) {
     pendingPointerCoords = {
         u: isWebGl ? Math.max(0, Math.min(1, e.clientX / vw)) : e.clientX,
         v: isWebGl ? Math.max(0, Math.min(1, e.clientY / vh)) : e.clientY,
-        buttons: e.buttons || 0
+        buttons: overrideButtons !== undefined ? overrideButtons : (e.buttons || 0)
     };
     if (pointerRafId !== null) return;
     pointerRafId = window.requestAnimationFrame(() => {
@@ -891,6 +1044,101 @@ function handlePointerMoveForScene(e: MouseEvent) {
     });
 }
 
+function handlePointerDownForScene(e: MouseEvent) {
+    focusLastGestureAt = Date.now();
+    if (e.button !== 0) return;
+    pointerDownAtMs = Date.now();
+    if (delayedPointerUpTimer !== null) {
+        window.clearTimeout(delayedPointerUpTimer);
+        delayedPointerUpTimer = null;
+    }
+    handlePointerMoveForScene(e, 1);
+}
+
+function handlePointerUpForScene(e: MouseEvent) {
+    focusLastGestureAt = Date.now();
+    if (e.button !== 0) return;
+    const elapsed = Date.now() - pointerDownAtMs;
+    if (elapsed < 16) {
+        const cx = e.clientX;
+        const cy = e.clientY;
+        delayedPointerUpTimer = window.setTimeout(() => {
+            delayedPointerUpTimer = null;
+            handlePointerMoveForScene({ clientX: cx, clientY: cy, buttons: 0 } as MouseEvent, 0);
+        }, 20);
+        return;
+    }
+    handlePointerMoveForScene(e, 0);
+}
+
+function handleWheelForScene(e: WheelEvent) {
+    if (!isPluginRunning || currentActiveKind !== "web") return;
+    if (shouldPause().paused) return;
+    if (activeWeOverride?.isWebWallGl) {
+        postToWebFrame({
+            type: "vw:wheel",
+            dx: e.deltaX,
+            dy: e.deltaY,
+            mode: e.deltaMode,
+            mods: 0
+        });
+    } else {
+        postToWebFrame({
+            __we: 1,
+            op: "wheel",
+            x: e.clientX,
+            y: e.clientY,
+            dx: e.deltaX,
+            dy: e.deltaY,
+            mode: e.deltaMode,
+            mods: 0
+        });
+    }
+}
+
+function handleFocusInForHandback(e: FocusEvent) {
+    const el = e.target as HTMLElement | null;
+    if (!el || el === document.body || el === document.documentElement) return;
+    if (el.id === WEB_ID) return;
+    focusLastHostEl = el;
+    focusLastUseAt = Date.now();
+}
+
+function handleKeyUseForHandback(e: KeyboardEvent) {
+    focusLastGestureAt = Date.now();
+    const el = focusLastHostEl;
+    if (!el || !(e.target instanceof Node)) return;
+    if (e.target === el || el.contains(e.target)) {
+        focusLastUseAt = Date.now();
+    }
+}
+
+function handleFocusOutForHandback(e: FocusEvent) {
+    if (!isPluginRunning || currentActiveKind !== "web") return;
+    const prev = e.target as HTMLElement | null;
+    if (!prev || prev !== focusLastHostEl) return;
+
+    if (focusHandbackTimer !== null) {
+        window.clearTimeout(focusHandbackTimer);
+    }
+    focusHandbackTimer = window.setTimeout(() => {
+        focusHandbackTimer = null;
+        if (!isPluginRunning) return;
+        const active = document.activeElement;
+        if (!active || active.id !== WEB_ID) return;
+        const now = Date.now();
+        if (now - focusLastGestureAt < 1000) return;
+        if (!focusLastHostEl?.isConnected || now - focusLastUseAt > 120_000) return;
+        if (now - focusLastHandbackAt < 300) return;
+        focusLastHandbackAt = now;
+        try {
+            focusLastHostEl.focus({ preventScroll: true });
+        } catch {
+            // ignore focus restoration failure
+        }
+    }, 0);
+}
+
 function handlePointerLeaveForScene() {
     if (!isPluginRunning || currentActiveKind !== "web") return;
     if (activeWeOverride?.isWebWallGl) {
@@ -900,11 +1148,50 @@ function handlePointerLeaveForScene() {
     }
 }
 
+function dispatchMediaControlAction(action: string) {
+    if (action === "play" || action === "pause" || action === "playPause") {
+        try {
+            const sp = SpotifyStore as any;
+            if (sp?.getTrack?.()) {
+                const wantPlay = action === "play" ? true : action === "pause" ? false : !sp.isPlaying;
+                if (typeof sp.setPlaying === "function") {
+                    sp.setPlaying(wantPlay);
+                    return;
+                }
+            }
+        } catch {
+            // fallback to native hardware media key
+        }
+    } else if (action === "skipNext" || action === "skipPrevious") {
+        try {
+            const sp = SpotifyStore as any;
+            if (sp?.getTrack?.()) {
+                if (action === "skipNext" && typeof sp.next === "function") {
+                    sp.next();
+                    return;
+                }
+                if (action === "skipPrevious" && typeof sp.prev === "function") {
+                    sp.prev();
+                    return;
+                }
+            }
+        } catch {
+            // fallback to native hardware media key
+        }
+    }
+    void Native?.sendWallpaperEngineMediaControl?.(action);
+}
+
 function handleWebFrameMessage(ev: MessageEvent) {
     if (!isPluginRunning || typeof ev.origin !== "string" || !ev.origin.startsWith("http://127.0.0.1:")) return;
     const data = ev.data;
     if (!data || typeof data !== "object") return;
     if (activeSceneLoadId && data.loadId !== activeSceneLoadId) return;
+
+    if (data.type === "vw:media-control" && typeof data.action === "string") {
+        dispatchMediaControlAction(data.action);
+        return;
+    }
 
     if (data.type === "vw:stats") {
         if (currentActiveKind !== "web" || !activeWeOverride?.isWebWallGl) return;
@@ -929,6 +1216,7 @@ function handleWebFrameMessage(ev: MessageEvent) {
         retireInactiveStages("web");
         if (web) web.style.opacity = String(settings.store.videoOpacity);
         syncSceneFrameState();
+        pushCurrentMediaSnapshot(true);
         updatePlaybackState();
         return;
     }
@@ -1408,7 +1696,7 @@ function buildSceneLiveFrameUrl(item: WallpaperEngineItem): string {
     const timeoutMs = Math.max(20000, Math.min(60000, 20000 + Math.round(((item.fileSize || 0) / (1024 * 1024)) * 120)));
     const loadId = item.id || item.folderPath.toLowerCase();
     const vol = shouldPause().paused ? 0 : getEffectiveVolume();
-    let url = `${item.sceneLiveUrl.replace(/&audioUrl=[^&]*/g, "")}&fit=${fit}&fps=${opts.fps}&renderDpr=${opts.renderDpr}&volume=${vol}`
+    let url = `${item.sceneLiveUrl.replace(/&audioUrl=[^&]*/g, "")}&fit=${fit}&fps=${opts.fps}&renderDpr=${opts.renderDpr}&videoTexScale=${opts.videoTexScale}&volume=${vol}`
         + `&aa=${opts.quality.antiAliasing}&particles=${opts.quality.particles}&post=${opts.quality.postProcessing}`
         + `&timeoutMs=${timeoutMs}&paused=${paused}&loadId=${encodeURIComponent(loadId)}`;
     if (currentAudioUrl) {
@@ -1636,7 +1924,7 @@ async function syncFromWallpaperEngine(opts?: { silent?: boolean; forceRefresh?:
             activeSceneItemCache = item;
             const chosen = resolveWeMediaSelection(item);
             const propsChanged = JSON.stringify(activeWeOverride.importedSettings || {}) !== JSON.stringify(item.importedSettings || {});
-            const stripTransientParams = (u: string) => u.replace(/&(fit|paused|props|fps|renderDpr|aa|particles|post|timeoutMs|audioUrl)=[^&]*/g, "");
+            const stripTransientParams = (u: string) => u.replace(/&(fit|paused|props|fps|renderDpr|videoTexScale|aa|particles|post|timeoutMs|audioUrl)=[^&]*/g, "");
             const sourceChanged = chosen
                 ? (chosen.kind !== activeWeOverride.mediaKind
                     || Boolean(chosen.isWebWallGl) !== Boolean(activeWeOverride.isWebWallGl)
@@ -2008,12 +2296,22 @@ function cleanup() {
     WindowStore.removeChangeListener(updatePlaybackState);
     ThemeStore.removeChangeListener(apply);
     AccessibilityStore.removeChangeListener(updatePlaybackState);
+    StreamerModeStore?.removeChangeListener?.(updatePlaybackState);
+    SpotifyStore?.removeChangeListener?.(handleMediaStoreChange);
+    PresenceStore?.removeChangeListener?.(handleMediaStoreChange);
     document.removeEventListener("visibilitychange", handleVisibilityOrFocusSync);
     document.removeEventListener("fullscreenchange", updatePlaybackState);
+    document.removeEventListener("focusin", handleFocusInForHandback, true);
+    document.removeEventListener("focusout", handleFocusOutForHandback, true);
+    document.removeEventListener("keydown", handleKeyUseForHandback, true);
     window.removeEventListener("resize", handleWindowResize);
     window.removeEventListener("message", handleWebFrameMessage);
     window.removeEventListener("mousemove", handlePointerMoveForScene);
+    window.removeEventListener("mousedown", handlePointerDownForScene, true);
+    window.removeEventListener("mouseup", handlePointerUpForScene, true);
+    window.removeEventListener("wheel", handleWheelForScene);
     document.removeEventListener("mouseleave", handlePointerLeaveForScene);
+    window.removeEventListener("blur", handlePointerLeaveForScene);
     reducedMotionQuery?.removeEventListener("change", updatePlaybackState);
     reducedMotionQuery = null;
 
@@ -2021,6 +2319,20 @@ function cleanup() {
         window.cancelAnimationFrame(pointerRafId);
         pointerRafId = null;
     }
+    if (delayedPointerUpTimer !== null) {
+        window.clearTimeout(delayedPointerUpTimer);
+        delayedPointerUpTimer = null;
+    }
+    if (focusHandbackTimer !== null) {
+        window.clearTimeout(focusHandbackTimer);
+        focusHandbackTimer = null;
+    }
+    if (mediaSyncTimer !== null) {
+        window.clearInterval(mediaSyncTimer);
+        mediaSyncTimer = null;
+    }
+    focusLastHostEl = null;
+    lastMediaSignature = "";
     pendingPointerCoords = null;
     activeSceneItemCache = null;
     activeSceneLoadId = "";
@@ -3125,6 +3437,12 @@ const settings = definePluginSettings({
         default: true,
         onChange: updatePlaybackState
     },
+    pauseDuringStreamerMode: {
+        type: OptionType.BOOLEAN,
+        description: "Automatically pause background wallpaper when Discord Streamer Mode is active",
+        default: false,
+        onChange: updatePlaybackState
+    },
     respectReducedMotion: {
         type: OptionType.BOOLEAN,
         description: "Pause video playback when Discord or OS Reduce Motion is enabled",
@@ -3188,6 +3506,17 @@ const settings = definePluginSettings({
         ],
         onChange: () => syncSceneFrameState()
     },
+    webglVideoTexScale: {
+        type: OptionType.SELECT,
+        description: "Resolution scale for embedded video textures inside WebGL Scene wallpapers",
+        options: [
+            { label: "Auto (Adaptive)", value: 0, default: true },
+            { label: "1.0x (Original Quality)", value: 1 },
+            { label: "0.75x (Balanced VRAM)", value: 0.75 },
+            { label: "0.5x (Half Resolution Eco)", value: 0.5 }
+        ],
+        onChange: () => syncSceneFrameState()
+    },
     webglParticles: {
         type: OptionType.SELECT,
         description: "Particle density for Live WebGL Scene wallpapers (snow, embers, bokeh)",
@@ -3234,6 +3563,12 @@ const settings = definePluginSettings({
             void syncAudioSidecarState(true);
         }
     },
+    weMediaSync: {
+        type: OptionType.BOOLEAN,
+        description: "Forward Spotify / Discord Now Playing track, album cover, and playback state to WE wallpapers",
+        default: true,
+        onChange: () => pushCurrentMediaSnapshot(true)
+    },
     weMonitor: {
         type: OptionType.STRING,
         description: "Target Wallpaper Engine monitor ID (leave as 'auto' or set e.g. Monitor0, Monitor1)",
@@ -3246,12 +3581,75 @@ const settings = definePluginSettings({
     }
 });
 
+function handleMediaStoreChange() {
+    pushCurrentMediaSnapshot(false);
+}
+
 export default definePlugin({
     name: "VideoWallpaper",
     description: "Plays a looping remote, local, or Wallpaper Engine video/preview behind Discord with optical controls, library presets, and smart auto-pause",
     authors: [{ name: "talya1412", id: 935942283214344302n }],
     settings,
     settingsAboutComponent: VideoWallpaperControlDeck,
+    commands: [
+        {
+            name: "wallpaper",
+            description: "Inspect or control VideoWallpaper & Wallpaper Engine live playback",
+            inputType: ApplicationCommandInputType.BUILT_IN,
+            options: [
+                {
+                    name: "action",
+                    description: "Action to run (status, pause, resume, sync, webgl, living, animated, static)",
+                    type: ApplicationCommandOptionType.STRING,
+                    required: true,
+                    choices: [
+                        { label: "Status", name: "Status", value: "status" },
+                        { label: "Pause", name: "Pause", value: "pause" },
+                        { label: "Resume", name: "Resume", value: "resume" },
+                        { label: "Sync Wallpaper Engine", name: "Sync Wallpaper Engine", value: "sync" },
+                        { label: "Mode: Live WebGL", name: "Mode: Live WebGL", value: "webgl" },
+                        { label: "Mode: Living 4K", name: "Mode: Living 4K", value: "living" },
+                        { label: "Mode: GIF Loop", name: "Mode: GIF Loop", value: "animated" },
+                        { label: "Mode: Still 4K", name: "Mode: Still 4K", value: "static" }
+                    ]
+                }
+            ],
+            execute(args, ctx) {
+                const action = findOption<string>(args, "action", "status");
+                if (action === "pause") {
+                    settings.store.paused = true;
+                    updatePlaybackState();
+                    sendBotMessage(ctx.channel.id, { content: "VideoWallpaper paused." });
+                    return;
+                }
+                if (action === "resume") {
+                    settings.store.paused = false;
+                    updatePlaybackState();
+                    sendBotMessage(ctx.channel.id, { content: "VideoWallpaper resumed." });
+                    return;
+                }
+                if (action === "sync") {
+                    void syncFromWallpaperEngine({ silent: false, forceRefresh: true });
+                    sendBotMessage(ctx.channel.id, { content: "Syncing active Wallpaper Engine wallpaper..." });
+                    return;
+                }
+                if (action === "webgl" || action === "living" || action === "animated" || action === "static") {
+                    settings.store.weSceneMode = action;
+                    if (activeWeOverride) void reapplyCurrentWeWallpaper(false);
+                    sendBotMessage(ctx.channel.id, { content: `Switched Wallpaper Engine scene mode to \`${action}\`.` });
+                    return;
+                }
+                const snap = getSnapshot();
+                const title = snap.weOverride?.title || snap.localMeta?.name || "Custom Video URL";
+                const fpsPart = snap.liveFps != null ? ` @ ${snap.liveFps} FPS` : "";
+                const resPart = snap.resolution ? ` (${snap.resolution})` : "";
+                const audioPart = snap.audioSyncRunning ? " | WASAPI Audio: ON" : "";
+                sendBotMessage(ctx.channel.id, {
+                    content: `**VideoWallpaper**: \`${title}\`${resPart}${fpsPart} — ${snap.detail}${audioPart}`
+                });
+            }
+        }
+    ],
 
     toolboxActions() {
         const { paused, pauseWhenUnfocused, weAutoSync } = settings.use(["paused", "pauseWhenUnfocused", "weAutoSync"]);
@@ -3319,12 +3717,27 @@ export default definePlugin({
         WindowStore.addChangeListener(updatePlaybackState);
         ThemeStore.addChangeListener(apply);
         AccessibilityStore.addChangeListener(updatePlaybackState);
+        StreamerModeStore?.addChangeListener?.(updatePlaybackState);
+        SpotifyStore?.addChangeListener?.(handleMediaStoreChange);
+        PresenceStore?.addChangeListener?.(handleMediaStoreChange);
         document.addEventListener("visibilitychange", handleVisibilityOrFocusSync);
         document.addEventListener("fullscreenchange", updatePlaybackState);
+        document.addEventListener("focusin", handleFocusInForHandback, true);
+        document.addEventListener("focusout", handleFocusOutForHandback, true);
+        document.addEventListener("keydown", handleKeyUseForHandback, true);
         window.addEventListener("resize", handleWindowResize);
         window.addEventListener("message", handleWebFrameMessage);
         window.addEventListener("mousemove", handlePointerMoveForScene, { passive: true });
+        window.addEventListener("mousedown", handlePointerDownForScene, { capture: true, passive: true });
+        window.addEventListener("mouseup", handlePointerUpForScene, { capture: true, passive: true });
+        window.addEventListener("wheel", handleWheelForScene, { capture: true, passive: true });
         document.addEventListener("mouseleave", handlePointerLeaveForScene);
+        window.addEventListener("blur", handlePointerLeaveForScene);
+
+        mediaSyncTimer = window.setInterval(() => {
+            if (!isPluginRunning || currentActiveKind !== "web") return;
+            pushCurrentMediaSnapshot(false);
+        }, 1500);
 
         const init = () => {
             if (!isPluginRunning) return;

@@ -1,0 +1,12 @@
+name: Feature Request
+description: Suggest an improvement for VideoWallpaper or Liquid Glass+
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What would you like added?
+      placeholder: Describe the feature or visual upgrade clearly.
+    validations:
+      required: true

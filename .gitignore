@@ -15,6 +15,13 @@ quickCss.css
 node_modules/
 dist/
 
+# Rust build artifacts & Windows sidecar executables
+**/target/
+*.exe
+*.pdb
+*.rlib
+*.rmeta
+
 # Local media / personal wallpaper assets
 *.mp4
 *.webm

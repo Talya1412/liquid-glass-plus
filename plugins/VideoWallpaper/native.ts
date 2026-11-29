@@ -503,7 +503,7 @@ function decodeTexPayloadToRgba(
         return rgba;
     }
 
-    if (format === 4) {
+    if (format === 4 || format === 6) {
         const blocksX = Math.max(1, Math.ceil(mipW / 4));
         const blocksY = Math.max(1, Math.ceil(mipH / 4));
         for (let by = 0; by < blocksY; by++) {
@@ -799,7 +799,7 @@ function resolvePrimarySceneAsset(pkgPath: string): SceneFullAsset | null {
                 const w = info.imgW || info.mipW;
                 const h = info.imgH || info.mipH;
                 if (w < 640 || h < 360) continue;
-                if (info.kind === "raw" && ![0, 4, 7, 8, 9].includes(info.format)) continue;
+                if (info.kind === "raw" && ![0, 4, 6, 7, 8, 9].includes(info.format)) continue;
 
                 let score = 0;
                 if (info.kind === "mp4") score += 1000;
@@ -2503,4 +2503,33 @@ export async function setWallpaperEngineAudioSync(
         running: Boolean(audioUrl),
         audioUrl
     };
+}
+
+export async function sendWallpaperEngineMediaControl(
+    _?: IpcMainInvokeEvent,
+    action?: string
+): Promise<{ ok: boolean; error?: string; }> {
+    const clean = String(action || "").trim();
+    if (!["play", "pause", "playPause", "skipNext", "skipPrevious", "stop"].includes(clean)) {
+        return { ok: false, error: "Unsupported media control action" };
+    }
+    try {
+        if (audioSidecarProc && audioSidecarPort > 0) {
+            const url = `http://127.0.0.1:${audioSidecarPort}/media-control?token=${AUDIO_TOKEN}&action=${encodeURIComponent(clean)}`;
+            const res = await fetch(url, { method: "GET" });
+            if (res.ok) return { ok: true };
+        }
+        if (process.platform === "win32") {
+            const keyCode = clean === "skipNext" ? 176 : clean === "skipPrevious" ? 177 : clean === "stop" ? 178 : 179;
+            await execFileAsync(
+                "powershell",
+                ["-NoProfile", "-NonInteractive", "-Command", `(New-Object -ComObject WScript.Shell).SendKeys([char]${keyCode})`],
+                { windowsHide: true }
+            );
+            return { ok: true };
+        }
+        return { ok: false, error: "Media key trigger unavailable" };
+    } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
 }

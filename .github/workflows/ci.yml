@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  hygiene-and-rust:
+    name: Hygiene & Rust Verification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check Pure ASCII Plugin Sources
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import pathlib, sys
+          roots = [
+              pathlib.Path("plugins/VideoWallpaper"),
+              pathlib.Path("scripts"),
+          ]
+          exts = {".ts", ".tsx", ".js", ".rs", ".ps1", ".css", ".html", ".toml"}
+          bad = []
+          for r in roots:
+              for p in r.rglob("*"):
+                  if p.is_file() and p.suffix.lower() in exts and "target" not in p.parts:
+                      data = p.read_bytes()
+                      non_ascii = [i for i, b in enumerate(data) if b > 127]
+                      if non_ascii:
+                          bad.append((str(p), len(non_ascii)))
+          if bad:
+              print("Non-ASCII bytes found:", bad)
+              sys.exit(1)
+          print("All checked plugin/script files are clean ASCII.")
+          PY
+
+      - name: Install Rust Toolchain & wasm32 Target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Check Rust WASM Texture Decoder Crate
+        working-directory: plugins/VideoWallpaper/rust-wasm
+        run: cargo check --target wasm32-unknown-unknown --release
+
+      - name: Check Rust Windows Audio Sidecar Crate (x86_64-pc-windows-gnu)
+        working-directory: plugins/VideoWallpaper/rust-audio
+        run: |
+          rustup target add x86_64-pc-windows-gnu
+          cargo check --target x86_64-pc-windows-gnu

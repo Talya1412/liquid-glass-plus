@@ -1,0 +1,28 @@
+name: Bug Report
+description: Report a rendering glitch, wallpaper freeze, or plugin crash
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - VideoWallpaper Plugin (Scenes / WebGL)
+        - VideoWallpaper Plugin (Video / Web / Properties)
+        - Rust WASAPI Audio Sidecar / WASM Decoder
+        - Liquid Glass+ Theme CSS
+    validations:
+      required: true
+  - type: input
+    id: wallpaper
+    attributes:
+      label: Wallpaper Name / Workshop ID (if applicable)
+      placeholder: "e.g. [ikkia] Ellen Joe (3385355952)"
+  - type: textarea
+    id: steps
+    attributes:
+      label: What happened & how to reproduce?
+      placeholder: Describe what happened and include console errors or screenshots if possible.
+    validations:
+      required: true

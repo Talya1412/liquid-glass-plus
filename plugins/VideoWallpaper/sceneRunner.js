@@ -84,11 +84,84 @@
     const audioLeft = new Float32Array(64);
     const audioRight = new Float32Array(64);
     const audioSnapshot = { left: audioLeft, right: audioRight };
+    const hiddenAudioLayers = new Set();
+
+    const syncAudioBarsVisibility = wantVisible => {
+        try {
+            const layers = globalThis.__scene && globalThis.__scene.layers;
+            if (!Array.isArray(layers)) return;
+            for (let i = 0; i < layers.length; i++) {
+                const layer = layers[i];
+                if (!layer || typeof layer.image !== "string") continue;
+                if (layer.image.indexOf("composelayer") < 0) continue;
+                const fx = Array.isArray(layer.effects) ? layer.effects : [];
+                let hasBars = false;
+                for (let j = 0; j < fx.length; j++) {
+                    if (fx[j] && typeof fx[j].file === "string" && fx[j].file.indexOf("Simple_Audio_Bars") >= 0) {
+                        hasBars = true;
+                        break;
+                    }
+                }
+                if (!hasBars) continue;
+                if (!wantVisible) {
+                    layer.visible = false;
+                    if (layer.visibleSelf !== undefined) layer.visibleSelf = false;
+                    hiddenAudioLayers.add(layer);
+                } else if (hiddenAudioLayers.has(layer)) {
+                    layer.visible = true;
+                    if (layer.visibleSelf !== undefined) layer.visibleSelf = true;
+                    hiddenAudioLayers.delete(layer);
+                }
+            }
+        } catch {
+            // ignore layer introspection failure
+        }
+    };
+
+    const mediaControls = {
+        play: () => postMsg({ type: "vw:media-control", action: "play" }),
+        pause: () => postMsg({ type: "vw:media-control", action: "pause" }),
+        playPause: () => postMsg({ type: "vw:media-control", action: "playPause" }),
+        skipNext: () => postMsg({ type: "vw:media-control", action: "skipNext" }),
+        skipPrevious: () => postMsg({ type: "vw:media-control", action: "skipPrevious" })
+    };
+
+    const applyMediaSnapshot = media => {
+        if (!settled || typeof scene.setMedia !== "function") return;
+        try {
+            if (!media || !media.hasMedia) {
+                if (typeof ww.createMediaSource === "function") {
+                    scene.setMedia(ww.createMediaSource({ hasMedia: false, state: 0 }, mediaControls));
+                } else {
+                    scene.setMedia(null);
+                }
+                return;
+            }
+            if (typeof ww.createMediaSource === "function") {
+                scene.setMedia(ww.createMediaSource({
+                    hasMedia: true,
+                    playing: Boolean(media.playing),
+                    state: Number.isFinite(Number(media.state)) ? Number(media.state) : (media.playing ? 1 : 2),
+                    title: String(media.title || ""),
+                    artist: String(media.artist || ""),
+                    album: String(media.album || ""),
+                    albumArtist: String(media.albumArtist || media.artist || ""),
+                    position: Number(media.position) || 0,
+                    duration: Number(media.duration) || 0,
+                    hasThumbnail: Boolean(media.thumbnail),
+                    thumbnail: media.thumbnail ? String(media.thumbnail) : undefined
+                }, mediaControls));
+            }
+        } catch {
+            // ignore unsupported media update
+        }
+    };
 
     const uninstallAudioSource = () => {
         audioHealthy = false;
         audioLeft.fill(0);
         audioRight.fill(0);
+        syncAudioBarsVisibility(false);
         if (audioInstalled) {
             audioInstalled = false;
             try {
@@ -136,7 +209,10 @@
                 audioLeft.set(f32.subarray(0, 64));
                 audioRight.set(f32.subarray(64, 128));
                 audioFailCount = 0;
-                audioHealthy = true;
+                if (!audioHealthy) {
+                    audioHealthy = true;
+                    syncAudioBarsVisibility(true);
+                }
             })
             .catch(() => {
                 audioFailCount++;
@@ -168,10 +244,13 @@
         postProcessing: normalizeTier(params.get("post"))
     };
 
+    let currentVideoTexScale = Math.max(0, Math.min(1, Number(params.get("videoTexScale")) || 0));
+
     const scene = ww.createScene(host, {
         fit: normalizeFit(params.get("fit")),
         fps: initialFps,
         renderDpr: currentDpr,
+        videoTexScale: currentVideoTexScale,
         quality: currentQuality,
         volume: currentVolume,
         autoplay: !desiredPaused,
@@ -259,6 +338,7 @@
         postEvent("ready", { width, height });
         startStatsLoop();
         syncAudioLoop(audioUrl);
+        if (!audioUrl) syncAudioBarsVisibility(false);
     }).catch(fail);
 
     window.addEventListener("message", ev => {
@@ -289,6 +369,13 @@
                 if (Math.abs(nextDpr - currentDpr) > 0.01) {
                     currentDpr = nextDpr;
                     scene.setRenderDpr(nextDpr);
+                }
+            }
+            if (typeof data.videoTexScale === "number" && Number.isFinite(data.videoTexScale)) {
+                const nextVts = Math.max(0, Math.min(1, data.videoTexScale));
+                if (Math.abs(nextVts - currentVideoTexScale) > 0.01) {
+                    currentVideoTexScale = nextVts;
+                    if (typeof scene.setVideoTexScale === "function") scene.setVideoTexScale(nextVts);
                 }
             }
             if (data.quality && typeof data.quality === "object") {
@@ -330,6 +417,27 @@
                 } catch {
                     // ignore invalid properties
                 }
+            }
+            return;
+        }
+
+        if (data.type === "vw:media") {
+            applyMediaSnapshot(data.media);
+            return;
+        }
+
+        if (data.type === "vw:occlusion" && typeof scene.setOcclusion === "function") {
+            try {
+                scene.setOcclusion(data.occlusion || null);
+            } catch {
+                // ignore occlusion update failure
+            }
+            return;
+        }
+
+        if (data.type === "vw:wheel" && typeof scene.pushWheel === "function") {
+            if (settled && !desiredPaused) {
+                scene.pushWheel(Number(data.dx) || 0, Number(data.dy) || 0, Number(data.mode) || 0, Number(data.mods) || 0);
             }
             return;
         }

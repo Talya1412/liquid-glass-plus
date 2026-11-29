@@ -83,6 +83,24 @@ const WAVE_FORMAT_PCM: u16 = 0x0001;
 const WAVE_FORMAT_IEEE_FLOAT: u16 = 0x0003;
 const WAVE_FORMAT_EXTENSIBLE: u16 = 0xFFFE;
 
+#[link(name = "user32")]
+extern "system" {
+    fn keybd_event(bVk: u8, bScan: u8, dwFlags: u32, dwExtraInfo: usize);
+}
+
+const VK_MEDIA_NEXT_TRACK: u8 = 0xB0;
+const VK_MEDIA_PREV_TRACK: u8 = 0xB1;
+const VK_MEDIA_STOP: u8 = 0xB2;
+const VK_MEDIA_PLAY_PAUSE: u8 = 0xB3;
+const KEYEVENTF_KEYUP: u32 = 0x0002;
+
+fn trigger_media_key(vk: u8) {
+    unsafe {
+        keybd_event(vk, 0, 0, 0);
+        keybd_event(vk, 0, KEYEVENTF_KEYUP, 0);
+    }
+}
+
 #[link(name = "ole32")]
 extern "system" {
     fn CoInitializeEx(pvReserved: *mut c_void, dwCoInit: u32) -> i32;
@@ -686,9 +704,32 @@ fn handle_client(
         }
 
         if path == "/health" {
-            let active = shared.lock().map(|s| s.active_audio).unwrap_or(false);
-            let body = format!("{{\"ok\":true,\"pid\":{},\"activeAudio\":{}}}", process::id(), active);
+            let (active, peak) = shared.lock().map(|s| (s.active_audio, s.peak)).unwrap_or((false, 0.0));
+            let body = format!("{{\"ok\":true,\"pid\":{},\"activeAudio\":{},\"peak\":{:.4}}}", process::id(), active, peak);
             write_http_response(&mut stream, "200 OK", "application/json", body.as_bytes(), keep_alive);
+        } else if path == "/media-control" {
+            let action = extract_query_param(target, "action").unwrap_or("");
+            let triggered = match action {
+                "play" | "pause" | "playPause" => {
+                    trigger_media_key(VK_MEDIA_PLAY_PAUSE);
+                    true
+                }
+                "skipNext" => {
+                    trigger_media_key(VK_MEDIA_NEXT_TRACK);
+                    true
+                }
+                "skipPrevious" => {
+                    trigger_media_key(VK_MEDIA_PREV_TRACK);
+                    true
+                }
+                "stop" => {
+                    trigger_media_key(VK_MEDIA_STOP);
+                    true
+                }
+                _ => false,
+            };
+            let body = format!("{{\"ok\":{triggered},\"action\":\"{action}\"}}");
+            write_http_response(&mut stream, if triggered { "200 OK" } else { "400 Bad Request" }, "application/json", body.as_bytes(), keep_alive);
         } else if path == "/spectrum" {
             last_poll_ms.store(current_millis(), Ordering::Relaxed);
             let mut raw_bytes = [0u8; BANDS * SAMPLE_CHANNELS * 4];

@@ -232,7 +232,8 @@ fn decode_tex_to_rgba(
             }
             Some(rgba)
         }
-        4 => {
+        4 | 6 => {
+            // Both DXT5 (4) and DXT3 (6) are 16 bytes/block with color data at byte offset +8
             rgba.fill(255);
             let blocks_x = ((mip_w + 3) / 4).max(1);
             let blocks_y = ((mip_h + 3) / 4).max(1);
