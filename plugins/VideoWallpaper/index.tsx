@@ -632,6 +632,10 @@ async function paintCachedSnapshotBackdrop(cacheKey: string, expectedSource: str
             if (!backdropCtx) backdropCtx = backdrop.getContext("2d", { alpha: false });
             if (backdropCtx) {
                 backdropCtx.drawImage(poster, 0, 0, backdrop.width, backdrop.height);
+                if (!expectedSource && backdrop.style.display === "none") {
+                    backdrop.style.display = "block";
+                    backdrop.style.opacity = String(settings.store.videoOpacity);
+                }
             }
         };
         poster.src = dataUrl;
@@ -2837,6 +2841,15 @@ async function loadStoredData() {
         libraryPresets = Array.isArray(lib) ? lib : [];
         wePropOverrides = propOverrides && typeof propOverrides === "object" ? propOverrides : {};
 
+        if (weStored?.folderPath) {
+            if (weStored.importedSettings?.schemeColor) {
+                activeWeOverride = weStored;
+                syncDynamicAccent();
+            }
+            if (document.body) ensureDomElements();
+            void paintCachedSnapshotBackdrop(`we:${weStored.folderPath.toLowerCase()}`, "");
+        }
+
         if ((weStored?.folderPath || weStored?.mediaPath) && Native?.resolveWallpaperEngineMediaUrl) {
             const resolved = await Native.resolveWallpaperEngineMediaUrl(
                 weStored.folderPath || weStored.mediaPath,
@@ -4738,17 +4751,21 @@ export default definePlugin({
 
         occlusionTimer = window.setInterval(pollOverlayOcclusion, 1000);
 
+        void Native?.warmVideoWallpaperRuntime?.(settings.store.weCustomPath);
+        void loadStoredData();
+
         const init = () => {
             if (!isPluginRunning) return;
             cachedVw = window.innerWidth || 1;
             cachedVh = window.innerHeight || 1;
-            detectGpuAdapterOnce();
+            window.setTimeout(() => {
+                if (isPluginRunning) detectGpuAdapterOnce();
+            }, 1400);
             syncGlassMaterialVars();
             if (settings.store.enableSdfRefraction) void ensureSdfSvgLenses();
             syncWeAutoWatcher();
             syncWeRotationTimer();
             void syncAudioSidecarState(true);
-            void loadStoredData();
         };
 
         if (document.body) init();

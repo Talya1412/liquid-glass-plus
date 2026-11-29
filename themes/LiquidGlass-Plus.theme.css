@@ -2,14 +2,14 @@
  * @name Liquid Glass+
  * @description Tactile macOS Liquid Glass+ UI upgrade (curved Fresnel crystal bevels, Rust-extracted directional lighting, adaptive caustic vibrancy, single-pass frosted optics, Regular/Clear materials, and VideoWallpaper integration).
  * @author Talya1412
- * @version 2.8.1
+ * @version 2.9.0
  * @website https://github.com/Talya1412/liquid-glass-plus
  * @source https://github.com/Talya1412/liquid-glass-plus
  * @updateUrl https://raw.githubusercontent.com/Talya1412/liquid-glass-plus/main/themes/LiquidGlass-Plus.theme.css
  */
 
 /* ==========================================================================
-   Liquid Glass+ v2.8.1 (Equicord / Vencord / BetterDiscord Theme Add-On)
+   Liquid Glass+ v2.9.0 (Equicord / Vencord / BetterDiscord Theme Add-On)
    - Curved 1px Fresnel crystal bevels tracking Rust-extracted light direction
    - Adaptive caustic vibrancy & contrast legibility halo over live scenes
    - Zero-idle-GPU single-pass blur + saturate translucent glass optics
@@ -181,6 +181,19 @@ html.theme-light {
   box-shadow: 0 0 8px color-mix(in srgb, var(--dp-label) 45%, transparent);
   transition: height var(--dp-spring-t) var(--dp-spring), opacity var(--dp-snap-t) var(--dp-snap);
 }
+[data-list-id="guildsnav"] :is([class^="wrapper_"], [class*=" wrapper_"]) :is([class^="childWrapper_"], [class*=" childWrapper_"]),
+[data-list-id="guildsnav"] :is([class^="wrapper_"], [class*=" wrapper_"]) img {
+  transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1), filter 180ms ease;
+}
+[data-list-id="guildsnav"] :is([class^="wrapper_"], [class*=" wrapper_"]):hover :is([class^="childWrapper_"], [class*=" childWrapper_"]),
+[data-list-id="guildsnav"] :is([class^="wrapper_"], [class*=" wrapper_"]):hover img {
+  transform: translateY(-1.5px) scale(1.06);
+}
+[data-list-id="guildsnav"] :is([class^="wrapper_"], [class*=" wrapper_"]):active :is([class^="childWrapper_"], [class*=" childWrapper_"]),
+[data-list-id="guildsnav"] :is([class^="wrapper_"], [class*=" wrapper_"]):active img {
+  transform: scale(0.91);
+  transition-duration: 95ms;
+}
 :is([class^="numberBadge_"], [class*=" numberBadge_"]) {
   animation: lg-badge-pop var(--dp-spring-t) var(--dp-spring);
 }
@@ -189,15 +202,18 @@ html.theme-light {
    05. Sidebar (Channels & DM Source Lists), Voice Users & User Dock
    -------------------------------------------------------------------------- */
 [data-fullscreen] :is([class^="sidebarList_"], [class*=" sidebarList_"]) :is([class^="bannerImg_"], [class*=" bannerImg_"]) {
+  border-radius: var(--dp-r-panel) var(--dp-r-panel) 0 0 !important;
   mask-image: linear-gradient(to bottom, #000 52%, transparent 100%);
   -webkit-mask-image: linear-gradient(to bottom, #000 52%, transparent 100%);
 }
 
 :is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="link_"], [class*=" link_"]) {
-  transition: background-color var(--dp-snap-t) var(--dp-snap), transform var(--dp-snap-t) var(--dp-snap), box-shadow var(--dp-snap-t) var(--dp-snap);
+  border-radius: var(--dp-r-row) !important;
+  corner-shape: squircle;
+  transition: background-color var(--dp-snap-t) var(--dp-snap), transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow var(--dp-snap-t) var(--dp-snap);
 }
 :is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="link_"], [class*=" link_"]) svg {
-  transition: transform var(--dp-snap-t) var(--dp-snap);
+  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 :is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="link_"], [class*=" link_"]):hover {
   background: var(--dp-fill-3) !important;
@@ -205,7 +221,7 @@ html.theme-light {
   transform: translateX(3px);
 }
 :is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="link_"], [class*=" link_"]):hover svg {
-  transform: scale(1.12);
+  transform: scale(1.14) rotate(-4deg);
 }
 
 :is([class^="modeSelected_"], [class*=" modeSelected_"]) :is([class^="link_"], [class*=" link_"]) {
@@ -296,11 +312,13 @@ html.theme-light {
   overflow: hidden !important;
 }
 [data-fullscreen] :is([class^="panels_"], [class*=" panels_"]) button {
-  border-radius: 10px;
-  transition: background-color var(--dp-snap-t) var(--dp-snap), transform var(--dp-snap-t) var(--dp-snap);
+  border-radius: 12px;
+  corner-shape: squircle;
+  transition: background-color var(--dp-snap-t) var(--dp-snap), transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 [data-fullscreen] :is([class^="panels_"], [class*=" panels_"]) button:hover {
   background: var(--dp-fill-2) !important;
+  transform: scale(1.06);
 }
 [data-fullscreen] :is([class^="panels_"], [class*=" panels_"]) button:active {
   transform: scale(0.92);
@@ -314,6 +332,7 @@ html.theme-light {
    06. Toolbar, Search Bar, Channel Notices & Chat Transcript
    -------------------------------------------------------------------------- */
 :is([class^="upperContainer_"], [class*=" upperContainer_"]) :is([class^="toolbar_"], [class*=" toolbar_"]) :is([class^="searchBar_"], [class*=" searchBar_"]) {
+  border-radius: var(--dp-capsule) !important;
   transition: width var(--dp-spring-t) var(--dp-spring), box-shadow var(--dp-snap-t) var(--dp-snap), background-color var(--dp-snap-t) var(--dp-snap);
 }
 :is([class^="upperContainer_"], [class*=" upperContainer_"]) :is([class^="toolbar_"], [class*=" toolbar_"]) :is([class^="searchBar_"], [class*=" searchBar_"]):focus-within {
@@ -414,38 +433,40 @@ html.theme-light {
 :is([class^="attachment_"], [class*=" attachment_"]),
 :is([class^="wrapperAudio_"], [class*=" wrapperAudio_"]),
 :is([class^="forwardPreview_"], [class*=" forwardPreview_"]) {
-  border-radius: 14px !important;
+  border-radius: 16px !important;
+  corner-shape: squircle;
   border: 1px solid transparent !important;
   background: var(--lg-card-bg) padding-box, var(--lg-fresnel-edge) border-box !important;
   box-shadow: var(--lg-card-shadow) !important;
-  transition: box-shadow var(--dp-snap-t) var(--dp-snap);
+  transition: box-shadow var(--dp-snap-t) var(--dp-snap), transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 :is([class^="embedFull_"], [class*=" embedFull_"]):hover,
 :is([class^="attachment_"], [class*=" attachment_"]):hover,
 :is([class^="forwardPreview_"], [class*=" forwardPreview_"]):hover {
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.24), var(--lg-card-shadow) !important;
+  transform: translateY(-1px);
 }
 :is([class^="embedThumbnail_"], [class*=" embedThumbnail_"]),
 :is([class^="embedImage_"], [class*=" embedImage_"]) {
-  border-radius: 10px !important;
+  border-radius: 12px !important;
   overflow: hidden;
 }
 
 :is([class^="markup_"], [class*=" markup_"]) pre {
-  border-radius: 12px;
+  border-radius: 15px;
 }
 :is([class^="markup_"], [class*=" markup_"]) code {
-  border-radius: 6px;
+  border-radius: 8px;
   border: 1px solid var(--dp-hairline);
 }
 :is([class^="markup_"], [class*=" markup_"]) pre > code,
 :is([class^="codeContainer_"], [class*=" codeContainer_"]) {
-  border-radius: 12px !important;
+  border-radius: 15px !important;
   border: 1px solid var(--dp-hairline) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 :is([class^="codeActions_"], [class*=" codeActions_"]) {
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--dp-fill-2);
   border: 1px solid var(--dp-hairline);
 }
@@ -453,7 +474,7 @@ html.theme-light {
 :is([class^="blockquoteContainer_"], [class*=" blockquoteContainer_"]) {
   padding-block: 4px;
   padding-inline-end: 10px;
-  border-radius: 10px;
+  border-radius: 13px;
   background: var(--dp-fill-4);
 }
 :is([class^="blockquoteDivider_"], [class*=" blockquoteDivider_"]) {
@@ -462,8 +483,12 @@ html.theme-light {
 }
 
 :is([class^="imageWrapper_"], [class*=" imageWrapper_"]),
-:is([class^="assetWrapper_"], [class*=" assetWrapper_"]) {
-  border-radius: 14px !important;
+:is([class^="assetWrapper_"], [class*=" assetWrapper_"]),
+:is([class^="mediaPlayer_"], [class*=" mediaPlayer_"]),
+:is([class^="gif_"], [class*=" gif_"]),
+:is([class^="stickerAsset_"], [class*=" stickerAsset_"]) {
+  border-radius: 16px !important;
+  corner-shape: squircle;
   overflow: hidden;
   box-shadow: 0 0 0 1px var(--dp-hairline), 0 6px 20px rgba(0, 0, 0, 0.16);
 }
@@ -562,6 +587,8 @@ html.theme-light {
    07. Composer Capsule, Reply Shelf & Typing Pill
    -------------------------------------------------------------------------- */
 form.form :is([class^="channelTextArea_"], [class*=" channelTextArea_"]) {
+  border-radius: 24px !important;
+  corner-shape: squircle;
   transition: box-shadow var(--dp-snap-t) var(--dp-snap);
 }
 form.form :is([class^="stackedBars_"], [class*=" stackedBars_"]) {
@@ -713,12 +740,16 @@ button[data-mana-component="button"]:is([class^="critical-primary_"], [class*=" 
 /* --------------------------------------------------------------------------
    10. Menus, Tooltips, Expression Picker, Soundboard & Scrollbars
    -------------------------------------------------------------------------- */
-/* Backdrop-safe menu/tooltip/modal entry: opacity-only avoids Chromium blur-layer flicker */
+/* Backdrop-safe menu/tooltip/modal entry: opacity-only on menu/tooltip, spring rise on sheets */
 [role="menu"] {
+  border-radius: var(--dp-r-menu) !important;
+  corner-shape: squircle;
   animation: lg-fade-in 140ms cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
 [role="menu"] [role^="menuitem"] {
-  transition: background-color var(--dp-snap-t) var(--dp-snap), transform var(--dp-snap-t) var(--dp-snap);
+  border-radius: var(--dp-r-menu-row) !important;
+  corner-shape: squircle;
+  transition: background-color var(--dp-snap-t) var(--dp-snap), transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 [role="menu"] [role^="menuitem"]:is([class^="focused_"], [class*=" focused_"]),
 [role="menu"] [role^="menuitem"]:hover {
@@ -729,10 +760,15 @@ button[data-mana-component="button"]:is([class^="critical-primary_"], [class*=" 
   border-color: var(--dp-hairline) !important;
 }
 [role="tooltip"] {
+  border-radius: 12px !important;
+  corner-shape: squircle;
   animation: lg-fade-in 140ms cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
 [data-mana-component$="modal"] {
-  animation: lg-fade-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  border-radius: var(--dp-r-sheet) !important;
+  corner-shape: squircle;
+  overflow: hidden;
+  animation: lg-sheet-spring 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 :is([class*="roles_"], [class*="rolesList_"], [class*="roleListContainer_"]) :is([class^="role_"], [class*=" role_"]),
@@ -791,11 +827,13 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
   background: transparent !important;
 }
 :is([class^="emojiItem_"], [class*=" emojiItem_"]) {
-  border-radius: 10px;
-  transition: background-color var(--dp-snap-t) var(--dp-snap);
+  border-radius: 12px;
+  corner-shape: squircle;
+  transition: background-color var(--dp-snap-t) var(--dp-snap), transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 :is([class^="emojiItem_"], [class*=" emojiItem_"]):hover {
   background: var(--dp-fill-2);
+  transform: scale(1.12);
 }
 :is([class^="navButton_"], [class*=" navButton_"]) {
   border-radius: var(--dp-capsule) !important;
@@ -922,22 +960,26 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 .vc-notification-root,
 :is([class^="toast_"], [class*=" toast_"]) {
   border-radius: var(--dp-r-card) !important;
+  corner-shape: squircle;
   background: var(--dp-menu-bg) !important;
   backdrop-filter: var(--dp-menu-filter) !important;
   box-shadow: var(--dp-menu-shadow) !important;
   border: 0 !important;
+  animation: lg-sheet-spring 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Spotlight Quick Switcher (Ctrl + K) */
 :is([class^="quickswitcher_"], [class*=" quickswitcher_"]) {
   border-radius: var(--dp-r-sheet) !important;
+  corner-shape: squircle;
   background: var(--dp-sheet-bg) !important;
   backdrop-filter: var(--dp-sheet-filter) !important;
   box-shadow: var(--dp-sheet-shadow) !important;
-  animation: lg-fade-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: lg-sheet-spring 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 :is([class^="quickswitcher_"], [class*=" quickswitcher_"]) :is([class^="input_"], [class*=" input_"]) {
-  border-radius: 14px !important;
+  border-radius: 16px !important;
+  corner-shape: squircle;
   background: var(--dp-fill-3) !important;
   border: 1px solid var(--dp-hairline) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
@@ -947,9 +989,12 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 0 0 2px color-mix(in srgb, var(--dp-tint) 50%, transparent) !important;
 }
 :is([class^="result_"], [class*=" result_"]) {
-  border-radius: 11px !important;
+  border-radius: 13px !important;
   corner-shape: squircle;
-  transition: background-color var(--dp-snap-t) var(--dp-snap);
+  transition: background-color var(--dp-snap-t) var(--dp-snap), transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+:is([class^="result_"], [class*=" result_"]):hover {
+  transform: translateX(2px);
 }
 :is([class^="result_"], [class*=" result_"])[aria-selected="true"] {
   background: var(--dp-selected-bg) !important;
@@ -980,7 +1025,8 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 }
 [data-mana-component$="modal"] :is([class^="input_"], [class*=" input_"]):not([type="checkbox"]):not([type="radio"]),
 [data-mana-component$="modal"] :is([class^="select_"], [class*=" select_"]) {
-  border-radius: 12px !important;
+  border-radius: 14px !important;
+  corner-shape: squircle;
   border: 1px solid var(--dp-hairline) !important;
   background: var(--dp-fill-4) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
@@ -1098,6 +1144,17 @@ html[data-vw-active="true"]:is(.theme-dark, .theme-darker, .theme-midnight) [dat
 @keyframes lg-fade-in {
   from {
     opacity: 0;
+  }
+}
+
+@keyframes lg-sheet-spring {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.972);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
   }
 }
 

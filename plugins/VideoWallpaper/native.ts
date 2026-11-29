@@ -181,6 +181,7 @@ const SERVER_TOKEN = randomBytes(24).toString("hex");
 let serverPort: number | null = null;
 let serverStartPromise: Promise<number> | null = null;
 let cachedDiscovery: { key: string; at: number; paths: DiscoveredPaths | null; } | null = null;
+const discoveryInFlight = new Map<string, Promise<DiscoveredPaths | null>>();
 interface WebFolderEntry {
     baseDir: string;
     entryRel: string;
@@ -195,7 +196,8 @@ const decodedPngCache = new Map<string, Buffer>();
 const sceneAssetCache = new Map<string, { mtimeMs: number; asset: SceneFullAsset | null; }>();
 const sceneAudioCache = new Map<string, { mtimeMs: number; asset: SceneAudioAsset | null; }>();
 const projectJsonCache = new Map<string, { mtimeMs: number; proj: Record<string, any>; }>();
-const pkgHeaderCache = new Map<string, { mtimeMs: number; dataStart: number; entries: PkgEntry[]; }>();
+const pkgHeaderCache = new Map<string, { mtimeMs: number; dataStart: number; entries: PkgEntry[]; entryMap: Map<string, PkgEntry>; }>();
+const weConfigCache = new Map<string, { mtimeMs: number; parsed: ParsedWeConfig; }>();
 const webHtmlCache = new Map<string, { mtimeMs: number; propsSig: string; buf: Buffer; }>();
 let activeWeAssetsDir: string | null = null;
 let weAssetsNamesCache: { dir: string; at: number; names: string[]; } | null = null;
@@ -638,14 +640,14 @@ function downsampleRgba2x(rgba: Buffer, width: number, height: number): { buf: B
     return { buf: out, width: nw, height: nh };
 }
 
-function parsePkgHeader(pkgPath: string): { dataStart: number; entries: PkgEntry[]; } | null {
+function parsePkgHeader(pkgPath: string): { dataStart: number; entries: PkgEntry[]; entryMap: Map<string, PkgEntry>; } | null {
     const cacheKey = pkgPath.toLowerCase();
     let mtimeMs = 0;
     try {
         mtimeMs = fs.statSync(pkgPath).mtimeMs;
         const cached = pkgHeaderCache.get(cacheKey);
         if (cached && Math.abs(cached.mtimeMs - mtimeMs) < 1) {
-            return { dataStart: cached.dataStart, entries: cached.entries };
+            return { dataStart: cached.dataStart, entries: cached.entries, entryMap: cached.entryMap };
         }
     } catch {
         return null;
@@ -669,6 +671,7 @@ function parsePkgHeader(pkgPath: string): { dataStart: number; entries: PkgEntry
             pos += 4;
             if (count > 0x100000) return null;
             const entries: PkgEntry[] = [];
+            const entryMap = new Map<string, PkgEntry>();
             let truncated = false;
             for (let i = 0; i < count; i++) {
                 if (pos + 4 > bytesRead) {
@@ -688,11 +691,13 @@ function parsePkgHeader(pkgPath: string): { dataStart: number; entries: PkgEntry
                 pos += 4;
                 const size = hdr.readUInt32LE(pos);
                 pos += 4;
-                entries.push({ name, offset, size });
+                const item: PkgEntry = { name, offset, size };
+                entries.push(item);
+                entryMap.set(name.toLowerCase(), item);
             }
             if (!truncated || bytesRead < bufSize) {
-                setBoundedCache(pkgHeaderCache, cacheKey, { mtimeMs, dataStart: pos, entries }, 24);
-                return { dataStart: pos, entries };
+                setBoundedCache(pkgHeaderCache, cacheKey, { mtimeMs, dataStart: pos, entries, entryMap }, 24);
+                return { dataStart: pos, entries, entryMap };
             }
         }
         return null;
@@ -792,7 +797,7 @@ function resolvePrimarySceneAsset(pkgPath: string): SceneFullAsset | null {
             return null;
         }
 
-        const entryMap = new Map(pkg.entries.map(e => [e.name.toLowerCase(), e]));
+        const entryMap = pkg.entryMap;
         const fd = fs.openSync(pkgPath, "r");
         try {
             let canvasW = 1920;
@@ -954,7 +959,7 @@ function getDecodedPngFromPkg(pkgPath: string, entryName: string): Buffer | null
 
     const pkg = parsePkgHeader(pkgPath);
     if (!pkg) return null;
-    const entry = pkg.entries.find(e => e.name.toLowerCase() === entryName.toLowerCase());
+    const entry = pkg.entryMap.get(entryName.toLowerCase());
     if (!entry) return null;
 
     const fd = fs.openSync(pkgPath, "r");
@@ -1938,87 +1943,107 @@ async function discoverPaths(customPath?: string): Promise<DiscoveredPaths | nul
         return cachedDiscovery.paths;
     }
 
-    const regPaths = await querySteamPathFromRegistry();
-    const staticFallbacks = process.platform === "win32"
-        ? [
-            "C:\\Program Files (x86)\\Steam",
-            "C:\\Program Files\\Steam",
-            "D:\\Steam",
-            "D:\\SteamLibrary",
-            "E:\\Steam",
-            "E:\\SteamLibrary"
-        ]
-        : [
-            path.join(process.env.HOME || "", ".local/share/Steam"),
-            path.join(process.env.HOME || "", ".steam/steam")
-        ];
+    const pending = discoveryInFlight.get(cacheKey);
+    if (pending) return pending;
 
-    const steamLibs = collectSteamLibraries([...regPaths, ...staticFallbacks]);
+    const job = (async (): Promise<DiscoveredPaths | null> => {
+        const staticFallbacks = process.platform === "win32"
+            ? [
+                "C:\\Program Files (x86)\\Steam",
+                "C:\\Program Files\\Steam",
+                "D:\\Steam",
+                "D:\\SteamLibrary",
+                "E:\\Steam",
+                "E:\\SteamLibrary"
+            ]
+            : [
+                path.join(process.env.HOME || "", ".local/share/Steam"),
+                path.join(process.env.HOME || "", ".steam/steam")
+            ];
 
-    let installDir = "";
-    let configPath = "";
-    let workshopDir = "";
+        let installDir = "";
+        let configPath = "";
+        let workshopDir = "";
 
-    if (cleanCustom) {
-        const resolved = path.resolve(cleanCustom);
-        if (fs.existsSync(resolved)) {
-            const stat = fs.statSync(resolved);
-            if (stat.isFile() && path.basename(resolved).toLowerCase() === "config.json") {
-                configPath = resolved;
-                installDir = path.dirname(resolved);
-            } else if (stat.isDirectory()) {
-                if (fs.existsSync(path.join(resolved, "config.json"))) {
-                    installDir = resolved;
-                    configPath = path.join(resolved, "config.json");
-                } else {
-                    workshopDir = resolved;
+        if (cleanCustom) {
+            const resolved = path.resolve(cleanCustom);
+            if (fs.existsSync(resolved)) {
+                const stat = fs.statSync(resolved);
+                if (stat.isFile() && path.basename(resolved).toLowerCase() === "config.json") {
+                    configPath = resolved;
+                    installDir = path.dirname(resolved);
+                } else if (stat.isDirectory()) {
+                    if (fs.existsSync(path.join(resolved, "config.json"))) {
+                        installDir = resolved;
+                        configPath = path.join(resolved, "config.json");
+                    } else {
+                        workshopDir = resolved;
+                    }
                 }
             }
         }
-    }
 
-    for (const lib of steamLibs) {
-        if (!installDir) {
-            const candidateWe = path.join(lib, "steamapps", "common", "wallpaper_engine");
-            const candidateCfg = path.join(candidateWe, "config.json");
-            if (fs.existsSync(candidateCfg)) {
-                installDir = candidateWe;
-                configPath = candidateCfg;
+        const fastLibs = collectSteamLibraries(staticFallbacks);
+        const scanLibs = (libs: string[]) => {
+            for (const lib of libs) {
+                if (!installDir) {
+                    const candidateWe = path.join(lib, "steamapps", "common", "wallpaper_engine");
+                    const candidateCfg = path.join(candidateWe, "config.json");
+                    if (fs.existsSync(candidateCfg)) {
+                        installDir = candidateWe;
+                        configPath = candidateCfg;
+                    }
+                }
+                if (!workshopDir) {
+                    const candidateWs = path.join(lib, "steamapps", "workshop", "content", "431960");
+                    if (fs.existsSync(candidateWs)) {
+                        workshopDir = candidateWs;
+                    }
+                }
+            }
+        };
+
+        scanLibs(fastLibs);
+        if (!installDir || !workshopDir) {
+            const regPaths = await querySteamPathFromRegistry();
+            if (regPaths.length > 0) {
+                scanLibs(collectSteamLibraries(regPaths));
             }
         }
-        if (!workshopDir) {
-            const candidateWs = path.join(lib, "steamapps", "workshop", "content", "431960");
-            if (fs.existsSync(candidateWs)) {
-                workshopDir = candidateWs;
+
+        if (!configPath && !workshopDir) {
+            cachedDiscovery = { key: cacheKey, at: Date.now(), paths: null };
+            return null;
+        }
+
+        const projectDirs: string[] = [];
+        if (workshopDir && fs.existsSync(workshopDir)) projectDirs.push(workshopDir);
+        if (installDir) {
+            for (const sub of ["projects/myprojects", "projects/defaultprojects"]) {
+                const p = path.join(installDir, sub);
+                if (fs.existsSync(p)) projectDirs.push(p);
             }
         }
-    }
 
-    if (!configPath && !workshopDir) {
-        cachedDiscovery = { key: cacheKey, at: Date.now(), paths: null };
-        return null;
-    }
-
-    const projectDirs: string[] = [];
-    if (workshopDir && fs.existsSync(workshopDir)) projectDirs.push(workshopDir);
-    if (installDir) {
-        for (const sub of ["projects/myprojects", "projects/defaultprojects"]) {
-            const p = path.join(installDir, sub);
-            if (fs.existsSync(p)) projectDirs.push(p);
+        const allowedRoots = [...projectDirs];
+        if (installDir) {
+            allowedRoots.push(installDir);
+            adoptWeAssetsFromInstallDir(installDir);
         }
-    }
+        if (workshopDir) allowedRoots.push(workshopDir);
+        registerAllowedRoots(allowedRoots);
 
-    const allowedRoots = [...projectDirs];
-    if (installDir) {
-        allowedRoots.push(installDir);
-        adoptWeAssetsFromInstallDir(installDir);
-    }
-    if (workshopDir) allowedRoots.push(workshopDir);
-    registerAllowedRoots(allowedRoots);
+        const result: DiscoveredPaths = { installDir, configPath, workshopDir, projectDirs, allowedRoots };
+        cachedDiscovery = { key: cacheKey, at: Date.now(), paths: result };
+        return result;
+    })();
 
-    const result: DiscoveredPaths = { installDir, configPath, workshopDir, projectDirs, allowedRoots };
-    cachedDiscovery = { key: cacheKey, at: Date.now(), paths: result };
-    return result;
+    discoveryInFlight.set(cacheKey, job);
+    try {
+        return await job;
+    } finally {
+        discoveryInFlight.delete(cacheKey);
+    }
 }
 
 interface ParsedWeConfig {
@@ -2028,6 +2053,18 @@ interface ParsedWeConfig {
 }
 
 function readWeConfig(configPath: string): ParsedWeConfig {
+    const cacheKey = configPath.toLowerCase();
+    let mtimeMs = 0;
+    try {
+        mtimeMs = fs.statSync(configPath).mtimeMs;
+        const cached = weConfigCache.get(cacheKey);
+        if (cached && Math.abs(cached.mtimeMs - mtimeMs) < 1) {
+            return cached.parsed;
+        }
+    } catch {
+        // fallback to direct read
+    }
+
     const raw = fs.readFileSync(configPath, "utf8");
     const cfg = JSON.parse(raw) as Record<string, any>;
     const envUser = process.env.USERNAME || process.env.USER || "";
@@ -2059,7 +2096,9 @@ function readWeConfig(configPath: string): ParsedWeConfig {
         }
     }
 
-    return { monitors: Object.keys(selected), selected, wproperties };
+    const parsed: ParsedWeConfig = { monitors: Object.keys(selected), selected, wproperties };
+    setBoundedCache(weConfigCache, cacheKey, { mtimeMs, parsed }, 8);
+    return parsed;
 }
 
 function parseRgbFloatTripletToHex(val: unknown): string | undefined {
@@ -2668,6 +2707,22 @@ export async function listWallpaperEngineLibrary(
             items: [],
             error: err instanceof Error ? err.message : String(err)
         };
+    }
+}
+
+export async function warmVideoWallpaperRuntime(_?: IpcMainInvokeEvent, customPath?: string): Promise<boolean> {
+    try {
+        getTexWasm();
+        const [, discovered] = await Promise.all([
+            ensureStreamServer(),
+            discoverPaths(customPath)
+        ]);
+        if (discovered?.configPath && fs.existsSync(discovered.configPath)) {
+            readWeConfig(discovered.configPath);
+        }
+        return true;
+    } catch {
+        return false;
     }
 }
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.9.0 — Squircle Corner Parity, Apple Spring Motion & Instant-Boot Loading
+- **Comprehensive Squircle & Radius Audit (`LiquidGlass-Plus.theme.css`, `styles.css`)**:
+  - Added missing `border-radius: var(--dp-r-row)` + `corner-shape: squircle` on Discord channel rows (`containerDefault_ .link_`), squircle banner headers (`bannerImg_`), `.panels_` dock buttons (`12px`), top search bar (`--dp-capsule`), Composer capsule (`24px`), menus/menuitems/tooltips/modals, code blocks (`15px`), media players/GIFs/stickers (`16px`), Quick Switcher inputs/results (`16px`/`13px`), and modal inputs (`14px`).
+  - Rounded all remaining tight corners in Control Deck (`styles.css`: preview box `16px`, tabs `14px`/`11px`, surface panels `16px`, WE cards `14px`, look buttons `13px`, property rows & library items `12px`).
+- **GPU-Composited Apple Spring Motion (`LiquidGlass-Plus.theme.css`, `styles.css`)**:
+  - Added `@keyframes lg-sheet-spring` for modals, toasts, and Spotlight Quick Switcher; added `@keyframes vw-surface-enter` for Control Deck tab switching; added spring lift/squash (`translateY` + `scale`) on server dock icons, sidebar row icon tilts, emoji grid hover zooms, Control Deck WE/look cards, and bouncy toggle thumbs (strictly `transform`/`opacity` + interaction-triggered so idle GPU remains at `0%`).
+- **Faster Startup, PKG Lookups & Scene Loading (`native.ts`, `index.tsx`)**:
+  - Added O(1) `entryMap` inside `parsePkgHeader()` / `pkgHeaderCache`, cached parsed `config.json` by `mtimeMs` (`weConfigCache`), coalesced concurrent `discoverPaths()` calls (`discoveryInFlight`) with standard Steam path probing before spawning `reg.exe`, and added `warmVideoWallpaperRuntime()` to initialize TCP + Rust WASM + config in parallel at plugin startup.
+  - Pre-rendered cached GPU poster snapshots (`paintCachedSnapshotBackdrop`) and wallpaper accent tinting immediately on tick 1 before IPC resolves, and deferred `detectGpuAdapterOnce()` ANGLE probing off initial mount.
+
 ## v2.8.1 — Adaptive Caustic Vibrancy, Zero Scroll DOM Churn & Popout Polish
 - **Adaptive Caustic Glint & Text Halo (`LiquidGlass-Plus.theme.css`)**: Added `--lg-caustic-top` modulated by Rust-computed `--lg-dim` so top bevel highlights automatically soften over bright backdrops, plus a subtle `0 1px 2px` legibility halo on channel titles & chat timestamps over active wallpapers in dark modes.
 - **Zero Wheel-Scroll & Pointer DOM Churn (`plugins/VideoWallpaper/index.tsx`)**: Removed unused `data-lg-scrolling` / `data-vw-ui-busy` root `<html>` attribute writes on every wheel/longtask tick, gated `noteUiScrollActivity()` cleanly to active `liveUiGuard` Web/WebGL scenes, and added an early return on `handlePointerMoveForScene()` when parallax/trails/web-scenes are inactive.
