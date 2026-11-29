@@ -23,6 +23,7 @@ import {
 } from "@webpack/common";
 
 import type { WallpaperEngineImportedSettings, WallpaperEngineItem } from "./native";
+import { weEvalCondition } from "./weCond";
 
 const Native = typeof VencordNative !== "undefined"
     ? (VencordNative?.pluginHelpers?.VideoWallpaper as PluginNative<typeof import("./native")> | undefined)
@@ -127,6 +128,7 @@ interface StatusSnapshot {
     activeMediaKind: StageKind;
     errorMessage: string | null;
     resolution: string | null;
+    liveFps: number | null;
     activePresetId: string | null;
     library: LibraryPreset[];
 }
@@ -206,6 +208,7 @@ let currentError: string | null = null;
 let currentActiveSource = "";
 let currentActiveKind: StageKind = "video";
 let currentResolution: string | null = null;
+let currentLiveFps: number | null = null;
 let activePresetId: string | null = null;
 let libraryPresets: LibraryPreset[] = [];
 let activeWeOverride: StoredWeOverride | null = null;
@@ -262,6 +265,7 @@ function getSnapshot(): StatusSnapshot {
         activeMediaKind: currentActiveKind,
         errorMessage: currentError,
         resolution: currentResolution,
+        liveFps: currentLiveFps,
         activePresetId,
         library: libraryPresets
     };
@@ -362,6 +366,14 @@ function handleVisualSettingChange() {
     apply();
 }
 
+function toWireProps(flat: Record<string, boolean | number | string>): Record<string, { value: boolean | number | string; }> {
+    const wire: Record<string, { value: boolean | number | string; }> = {};
+    for (const [k, v] of Object.entries(flat)) {
+        wire[k] = { value: v };
+    }
+    return wire;
+}
+
 function updateWePropertyValue(propKey: string, value: boolean | number | string) {
     if (!activeWeOverride) return;
     const folderKey = activeWeOverride.folderPath.toLowerCase();
@@ -378,7 +390,11 @@ function updateWePropertyValue(propKey: string, value: boolean | number | string
 
     const merged = getEffectiveWeRawProperties();
     if (merged) {
-        postToWebFrame({ type: "vw:props", properties: merged });
+        if (activeWeOverride.isWebWallGl) {
+            postToWebFrame({ type: "vw:props", properties: merged });
+        } else if (currentActiveKind === "web") {
+            postToWebFrame({ __we: 1, op: "applyProps", props: toWireProps(merged) });
+        }
     }
     if (propKey.toLowerCase() === "schemecolor") {
         syncDynamicAccent();
@@ -395,7 +411,12 @@ async function resetWePropertyOverrides() {
         wePropsSaveTimer = null;
     }
     await DataStore.set(WE_PROP_OVERRIDES_KEY, wePropOverrides);
-    postToWebFrame({ type: "vw:props", properties: activeWeOverride.importedSettings?.rawProperties || {} });
+    const baseProps = activeWeOverride.importedSettings?.rawProperties || {};
+    if (activeWeOverride.isWebWallGl) {
+        postToWebFrame({ type: "vw:props", properties: baseProps });
+    } else if (currentActiveKind === "web") {
+        postToWebFrame({ __we: 1, op: "applyProps", props: toWireProps(baseProps) });
+    }
     syncDynamicAccent();
     notifyUi();
     showToast({ text: `Restored WE properties for ${activeWeOverride.title}`, variant: "success" });
@@ -622,51 +643,107 @@ function getWebWallGlFit(): "cover" | "contain" | "stretch" {
     return "cover";
 }
 
+function getWebWallGlOptions() {
+    const fps = Number(settings.store.webglFps) || 60;
+    const renderDpr = Number(settings.store.webglRenderScale) || 0;
+    const antiAliasing = (settings.store.webglAntiAliasing || "off") as "off" | "fxaa" | "msaa2";
+    const particles = (settings.store.webglParticles || "high") as "high" | "medium" | "low" | "off";
+    const postProcessing = (settings.store.webglPostProcessing || "high") as "high" | "medium" | "low" | "off";
+    return {
+        fps,
+        renderDpr,
+        quality: { antiAliasing, particles, postProcessing }
+    };
+}
+
 function syncSceneFrameState(overridePause?: boolean) {
-    if (!activeWeOverride?.isWebWallGl || currentActiveKind !== "web") return;
+    if (currentActiveKind !== "web") return;
     const paused = overridePause ?? shouldPause().paused;
-    postToWebFrame({
-        type: "vw:state",
-        paused,
-        fit: getWebWallGlFit(),
-        fps: 60,
-        properties: getEffectiveWeRawProperties()
-    });
+    const opts = getWebWallGlOptions();
+    const props = getEffectiveWeRawProperties();
+
+    if (activeWeOverride?.isWebWallGl) {
+        postToWebFrame({
+            type: "vw:state",
+            paused,
+            fit: getWebWallGlFit(),
+            fps: opts.fps,
+            renderDpr: opts.renderDpr,
+            quality: opts.quality,
+            properties: props
+        });
+        return;
+    }
+
+    postToWebFrame({ __we: 1, op: "setPaused", v: paused });
+    postToWebFrame({ __we: 1, op: "setFps", n: opts.fps });
+    postToWebFrame({ __we: 1, op: "setVolume", v: 0 });
+    if (props && Object.keys(props).length > 0) {
+        postToWebFrame({ __we: 1, op: "applyProps", props: toWireProps(props) });
+    }
 }
 
 function handlePointerMoveForScene(e: MouseEvent) {
-    if (!isPluginRunning || currentActiveKind !== "web" || !activeWeOverride?.isWebWallGl) return;
+    if (!isPluginRunning || currentActiveKind !== "web") return;
     if (shouldPause().paused) return;
     const vw = window.innerWidth || 1;
     const vh = window.innerHeight || 1;
+    const isWebGl = Boolean(activeWeOverride?.isWebWallGl);
     pendingPointerCoords = {
-        u: Math.max(0, Math.min(1, e.clientX / vw)),
-        v: Math.max(0, Math.min(1, e.clientY / vh)),
+        u: isWebGl ? Math.max(0, Math.min(1, e.clientX / vw)) : e.clientX,
+        v: isWebGl ? Math.max(0, Math.min(1, e.clientY / vh)) : e.clientY,
         buttons: e.buttons || 0
     };
     if (pointerRafId !== null) return;
     pointerRafId = window.requestAnimationFrame(() => {
         pointerRafId = null;
         if (!pendingPointerCoords) return;
-        postToWebFrame({
-            type: "vw:pointer",
-            u: pendingPointerCoords.u,
-            v: pendingPointerCoords.v,
-            buttons: pendingPointerCoords.buttons
-        });
+        if (activeWeOverride?.isWebWallGl) {
+            postToWebFrame({
+                type: "vw:pointer",
+                u: pendingPointerCoords.u,
+                v: pendingPointerCoords.v,
+                buttons: pendingPointerCoords.buttons
+            });
+        } else {
+            postToWebFrame({
+                __we: 1,
+                op: "pointer",
+                x: pendingPointerCoords.u,
+                y: pendingPointerCoords.v,
+                b: pendingPointerCoords.buttons,
+                m: 0
+            });
+        }
     });
 }
 
 function handlePointerLeaveForScene() {
-    if (!isPluginRunning || currentActiveKind !== "web" || !activeWeOverride?.isWebWallGl) return;
-    postToWebFrame({ type: "vw:pointer-leave" });
+    if (!isPluginRunning || currentActiveKind !== "web") return;
+    if (activeWeOverride?.isWebWallGl) {
+        postToWebFrame({ type: "vw:pointer-leave" });
+    } else {
+        postToWebFrame({ __we: 1, op: "pointerLeave" });
+    }
 }
 
 function handleWebFrameMessage(ev: MessageEvent) {
     if (!isPluginRunning || typeof ev.origin !== "string" || !ev.origin.startsWith("http://127.0.0.1:")) return;
     const data = ev.data;
-    if (!data || typeof data !== "object" || data.type !== "vw:scene-event") return;
+    if (!data || typeof data !== "object") return;
     if (activeSceneLoadId && data.loadId !== activeSceneLoadId) return;
+
+    if (data.type === "vw:stats") {
+        if (currentActiveKind !== "web" || !activeWeOverride?.isWebWallGl) return;
+        const fps = Number.isFinite(Number(data.fps)) ? Math.max(0, Math.round(Number(data.fps))) : null;
+        if (fps !== currentLiveFps) {
+            currentLiveFps = fps;
+            notifyUi();
+        }
+        return;
+    }
+
+    if (data.type !== "vw:scene-event") return;
 
     const web = document.getElementById(WEB_ID) as HTMLIFrameElement | null;
     if (data.status === "ready") {
@@ -1038,6 +1115,7 @@ function apply() {
         if (target.url !== currentActiveSource) {
             currentActiveSource = target.url;
             currentError = null;
+            currentLiveFps = null;
             const isWebGl = Boolean(activeWeOverride?.isWebWallGl);
             currentResolution = isWebGl ? null : "Live HTML/WebGL";
             web.style.opacity = settings.store.fadeTransition ? "0" : String(settings.store.videoOpacity);
@@ -1068,6 +1146,7 @@ function apply() {
             currentActiveSource = target.url;
             currentError = null;
             currentResolution = null;
+            currentLiveFps = null;
             img.style.opacity = settings.store.fadeTransition ? "0" : String(settings.store.videoOpacity);
             currentStatus = "loading";
             currentDetail = "Loading...";
@@ -1088,6 +1167,7 @@ function apply() {
         currentActiveSource = target.url;
         currentError = null;
         currentResolution = null;
+        currentLiveFps = null;
 
         if (!target.url) {
             video.removeAttribute("src");
@@ -1131,8 +1211,12 @@ function buildSceneLiveFrameUrl(item: WallpaperEngineItem): string {
     if (!item.sceneLiveUrl) return "";
     const fit = getWebWallGlFit();
     const paused = shouldPause().paused ? "1" : "0";
+    const opts = getWebWallGlOptions();
+    const timeoutMs = Math.max(20000, Math.min(60000, 20000 + Math.round(((item.fileSize || 0) / (1024 * 1024)) * 120)));
     const loadId = item.id || item.folderPath.toLowerCase();
-    let url = `${item.sceneLiveUrl}&fit=${fit}&fps=60&paused=${paused}&loadId=${encodeURIComponent(loadId)}`;
+    let url = `${item.sceneLiveUrl}&fit=${fit}&fps=${opts.fps}&renderDpr=${opts.renderDpr}`
+        + `&aa=${opts.quality.antiAliasing}&particles=${opts.quality.particles}&post=${opts.quality.postProcessing}`
+        + `&timeoutMs=${timeoutMs}&paused=${paused}&loadId=${encodeURIComponent(loadId)}`;
     const folderKey = item.folderPath.toLowerCase();
     const mergedProps = {
         ...(item.importedSettings?.rawProperties || {}),
@@ -1329,7 +1413,7 @@ async function syncFromWallpaperEngine(opts?: { silent?: boolean; forceRefresh?:
             activeSceneItemCache = item;
             const chosen = resolveWeMediaSelection(item);
             const propsChanged = JSON.stringify(activeWeOverride.importedSettings || {}) !== JSON.stringify(item.importedSettings || {});
-            const stripTransientParams = (u: string) => u.replace(/&(fit|paused|props)=[^&]*/g, "");
+            const stripTransientParams = (u: string) => u.replace(/&(fit|paused|props|fps|renderDpr|aa|particles|post|timeoutMs)=[^&]*/g, "");
             const sourceChanged = chosen
                 ? (chosen.kind !== activeWeOverride.mediaKind
                     || Boolean(chosen.isWebWallGl) !== Boolean(activeWeOverride.isWebWallGl)
@@ -1732,6 +1816,7 @@ function cleanup() {
     currentActiveSource = "";
     currentActiveKind = "video";
     currentResolution = null;
+    currentLiveFps = null;
     currentError = null;
     syncRootAttributes(true);
 
@@ -1885,9 +1970,10 @@ function VideoWallpaperControlDeck() {
                 ? `URL: ${previewSrc}`
                 : "No video source set";
 
+    const fpsTag = snap.liveFps !== null && snap.status === "playing" ? ` | ${snap.liveFps} FPS` : "";
     const telemetryLabel = snap.resolution
-        ? `${snap.resolution} | ${s.playbackRate}x`
-        : `${s.playbackRate}x`;
+        ? `${snap.resolution}${fpsTag} | ${s.playbackRate}x`
+        : `${s.playbackRate}x${fpsTag}`;
 
     const filteredWeItems = weItems.filter(item => {
         const isNative60 = item.weType === "video" || item.hasEmbeddedMp4 || item.mediaKind === "web" || Boolean(item.sceneLiveUrl);
@@ -2123,6 +2209,13 @@ function VideoWallpaperControlDeck() {
                     const overrides = snap.activePropOverrides || {};
                     const hasOverrides = Object.keys(overrides).length > 0;
                     const folderKey = snap.weOverride.folderPath.toLowerCase();
+                    const mergedValues: Record<string, unknown> = {
+                        ...(snap.weOverride.importedSettings.rawProperties || {}),
+                        ...overrides
+                    };
+                    const visibleSchema = schema.filter(p => weEvalCondition(p.condition, mergedValues));
+                    const interactiveCount = visibleSchema.filter(p => p.type !== "text").length;
+                    if (visibleSchema.length === 0) return null;
 
                     return (
                         <div className="vc-vw-props-box">
@@ -2136,7 +2229,7 @@ function VideoWallpaperControlDeck() {
                                                 title={`Scheme Color: ${snap.activeAccentColor}`}
                                             />
                                         )}
-                                        Wallpaper Properties ({schema.length})
+                                        Wallpaper Properties ({interactiveCount})
                                     </span>
                                     <span className="vc-vw-we-sub">
                                         {snap.weOverride.title} - Live Wallpaper Engine Properties
@@ -2156,7 +2249,15 @@ function VideoWallpaperControlDeck() {
 
                             {showWeProps && (
                                 <div className="vc-vw-props-grid">
-                                    {schema.map(prop => {
+                                    {visibleSchema.map(prop => {
+                                        if (prop.type === "text") {
+                                            return (
+                                                <div key={`${folderKey}:sec:${prop.key}`} className="vc-vw-prop-section">
+                                                    {prop.label}
+                                                </div>
+                                            );
+                                        }
+
                                         const curVal = prop.key in overrides ? overrides[prop.key] : prop.value;
 
                                         if (prop.type === "bool") {
@@ -2221,7 +2322,9 @@ function VideoWallpaperControlDeck() {
                                         }
 
                                         if (prop.type === "combo" && prop.options && prop.options.length > 0) {
-                                            const selectedIdx = Math.max(0, prop.options.findIndex(opt => opt.value === curVal || String(opt.value) === String(curVal)));
+                                            const visOpts = prop.options.filter(opt => weEvalCondition(opt.condition, mergedValues));
+                                            const activeOpts = visOpts.length > 0 ? visOpts : prop.options;
+                                            const selectedIdx = Math.max(0, activeOpts.findIndex(opt => opt.value === curVal || String(opt.value) === String(curVal)));
                                             return (
                                                 <label key={`${folderKey}:${prop.key}`} className="vc-vw-prop-row vc-vw-prop-row-col">
                                                     <span className="vc-vw-prop-label" title={prop.label}>{prop.label}</span>
@@ -2229,11 +2332,11 @@ function VideoWallpaperControlDeck() {
                                                         className="vc-vw-prop-select"
                                                         value={String(selectedIdx)}
                                                         onChange={e => {
-                                                            const opt = prop.options?.[Number(e.target.value)];
+                                                            const opt = activeOpts[Number(e.target.value)];
                                                             if (opt) updateWePropertyValue(prop.key, opt.value);
                                                         }}
                                                     >
-                                                        {prop.options.map((opt, idx) => (
+                                                        {activeOpts.map((opt, idx) => (
                                                             <option key={`${idx}:${opt.label}`} value={String(idx)}>
                                                                 {opt.label}
                                                             </option>
@@ -2639,6 +2742,60 @@ const settings = definePluginSettings({
         onChange: () => {
             if (activeWeOverride) void syncFromWallpaperEngine({ silent: true, forceRefresh: true });
         }
+    },
+    webglFps: {
+        type: OptionType.SELECT,
+        description: "Frame rate limit for Live WebGL & Web wallpapers (lower FPS reduces GPU load)",
+        options: [
+            { label: "60 FPS (Smooth)", value: 60, default: true },
+            { label: "30 FPS (Balanced GPU)", value: 30 },
+            { label: "15 FPS (Power Saver)", value: 15 }
+        ],
+        onChange: () => syncSceneFrameState()
+    },
+    webglRenderScale: {
+        type: OptionType.SELECT,
+        description: "Internal rendering scale (DPR) for Live WebGL Scene wallpapers",
+        options: [
+            { label: "Auto (Display DPR)", value: 0, default: true },
+            { label: "1.0x (Standard HD)", value: 1 },
+            { label: "0.75x (Eco Performance)", value: 0.75 },
+            { label: "1.5x (Sharp HiDPI)", value: 1.5 },
+            { label: "2.0x (Ultra Crisp)", value: 2 }
+        ],
+        onChange: () => syncSceneFrameState()
+    },
+    webglParticles: {
+        type: OptionType.SELECT,
+        description: "Particle density for Live WebGL Scene wallpapers (snow, embers, bokeh)",
+        options: [
+            { label: "High (Original)", value: "high", default: true },
+            { label: "Medium", value: "medium" },
+            { label: "Low", value: "low" },
+            { label: "Off", value: "off" }
+        ],
+        onChange: () => syncSceneFrameState()
+    },
+    webglPostProcessing: {
+        type: OptionType.SELECT,
+        description: "Bloom & post-processing shader quality for Live WebGL Scene wallpapers",
+        options: [
+            { label: "High (Full Effects)", value: "high", default: true },
+            { label: "Medium", value: "medium" },
+            { label: "Low", value: "low" },
+            { label: "Off (Fastest)", value: "off" }
+        ],
+        onChange: () => syncSceneFrameState()
+    },
+    webglAntiAliasing: {
+        type: OptionType.SELECT,
+        description: "Anti-aliasing mode for Live WebGL Scene wallpapers",
+        options: [
+            { label: "Off (Fastest)", value: "off", default: true },
+            { label: "FXAA (Smooth Edges)", value: "fxaa" },
+            { label: "MSAA 2x (Crisp Geometry)", value: "msaa2" }
+        ],
+        onChange: () => syncSceneFrameState()
     },
     weSyncAccentColor: {
         type: OptionType.BOOLEAN,

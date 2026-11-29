@@ -10,12 +10,16 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { promisify } from "node:util";
 import zlib from "node:zlib";
 import type { IpcMainInvokeEvent } from "electron";
 import sceneLiveHtml from "file://./sceneLive.html?minify";
 import sceneRunnerJs from "file://./sceneRunner.js?minify";
 import webwallglBundleJs from "file://./webwallgl.global.min.js";
+import weFocusGuardJs from "file://./weFocusGuard.js?minify";
+import weWebShimJs from "file://./weWebShim.js";
+import { getMp4FaststartLayout, type Mp4VfsLayout } from "./mp4Vfs";
 
 // Allow local loopback streaming for Wallpaper Engine MP4/WebM/PNG/GIF videos, images, and Web HTML frames.
 CspPolicies["http://127.0.0.1:*"] = [...ImageMediaAndCssSrc, "frame-src"];
@@ -42,15 +46,17 @@ const MIME_TYPES: Record<string, string> = {
 export interface WePropertyOption {
     label: string;
     value: boolean | number | string;
+    condition?: string;
 }
 
 export interface WePropertyDescriptor {
     key: string;
-    type: "bool" | "slider" | "combo" | "color" | "textinput";
+    type: "bool" | "slider" | "combo" | "color" | "textinput" | "text";
     label: string;
     value: boolean | number | string;
     defaultValue: boolean | number | string;
     order: number;
+    condition?: string;
     min?: number;
     max?: number;
     step?: number;
@@ -154,8 +160,14 @@ const SERVER_TOKEN = randomBytes(24).toString("hex");
 let serverPort: number | null = null;
 let serverStartPromise: Promise<number> | null = null;
 let cachedDiscovery: { key: string; at: number; paths: DiscoveredPaths | null; } | null = null;
+interface WebFolderEntry {
+    baseDir: string;
+    entryRel: string;
+    rawProperties?: Record<string, boolean | number | string>;
+}
+
 const allowedRootsRegistry = new Set<string>();
-const webFolderRegistry = new Map<string, string>();
+const webFolderRegistry = new Map<string, WebFolderEntry>();
 const sceneFolderRegistry = new Map<string, string>();
 const animatedGifCache = new Map<string, boolean>();
 const decodedPngCache = new Map<string, Buffer>();
@@ -453,32 +465,48 @@ function downsampleRgba2x(rgba: Buffer, width: number, height: number): { buf: B
 function parsePkgHeader(pkgPath: string): { dataStart: number; entries: PkgEntry[]; } | null {
     const fd = fs.openSync(pkgPath, "r");
     try {
-        const hdr = Buffer.alloc(131072);
-        const bytesRead = fs.readSync(fd, hdr, 0, hdr.length, 0);
-        if (bytesRead < 16) return null;
-        let pos = 0;
-        const vLen = hdr.readUInt32LE(pos);
-        pos += 4;
-        if (vLen > 32 || pos + vLen + 4 > bytesRead) return null;
-        const ver = hdr.toString("ascii", pos, pos + vLen);
-        if (!ver.startsWith("PKGV")) return null;
-        pos += vLen;
-        const count = hdr.readUInt32LE(pos);
-        pos += 4;
-        const entries: PkgEntry[] = [];
-        for (let i = 0; i < count && pos + 12 <= bytesRead; i++) {
-            const nLen = hdr.readUInt32LE(pos);
+        const ladder = [131072, 1024 * 1024, 8 * 1024 * 1024];
+        for (const bufSize of ladder) {
+            const hdr = Buffer.allocUnsafe(bufSize);
+            const bytesRead = fs.readSync(fd, hdr, 0, hdr.length, 0);
+            if (bytesRead < 16) return null;
+            let pos = 0;
+            const vLen = hdr.readUInt32LE(pos);
             pos += 4;
-            if (nLen > 512 || pos + nLen + 8 > bytesRead) break;
-            const name = hdr.toString("utf8", pos, pos + nLen);
-            pos += nLen;
-            const offset = hdr.readUInt32LE(pos);
+            if (vLen > 32 || pos + vLen + 4 > bytesRead) return null;
+            const ver = hdr.toString("ascii", pos, pos + vLen);
+            if (!ver.startsWith("PKGV")) return null;
+            pos += vLen;
+            const count = hdr.readUInt32LE(pos);
             pos += 4;
-            const size = hdr.readUInt32LE(pos);
-            pos += 4;
-            entries.push({ name, offset, size });
+            if (count > 0x100000) return null;
+            const entries: PkgEntry[] = [];
+            let truncated = false;
+            for (let i = 0; i < count; i++) {
+                if (pos + 4 > bytesRead) {
+                    truncated = true;
+                    break;
+                }
+                const nLen = hdr.readUInt32LE(pos);
+                pos += 4;
+                if (nLen > 1024) return null;
+                if (pos + nLen + 8 > bytesRead) {
+                    truncated = true;
+                    break;
+                }
+                const name = hdr.toString("utf8", pos, pos + nLen);
+                pos += nLen;
+                const offset = hdr.readUInt32LE(pos);
+                pos += 4;
+                const size = hdr.readUInt32LE(pos);
+                pos += 4;
+                entries.push({ name, offset, size });
+            }
+            if (!truncated || bytesRead < bufSize) {
+                return { dataStart: pos, entries };
+            }
         }
-        return { dataStart: pos, entries };
+        return null;
     } finally {
         fs.closeSync(fd);
     }
@@ -930,13 +958,156 @@ function serveBufferAsset(
     else res.end(buf);
 }
 
+function injectWeWebHtml(html: string, slug: string, rawProps?: Record<string, boolean | number | string>): string {
+    if (!html || html.includes("data-we-shim")) return html;
+    const esc = (code: string) => code.replace(/<\/script/gi, "<\\/script");
+    const siteRoot = `/web/${SERVER_TOKEN}/${encodeURIComponent(slug)}/`;
+    const wire: Record<string, { value: boolean | number | string; }> = {};
+    if (rawProps) {
+        for (const [k, v] of Object.entries(rawProps)) {
+            wire[k] = { value: v };
+        }
+    }
+    const seedScript = Object.keys(wire).length > 0
+        ? `<script data-we-seed="host">window.__weSeedProps(${JSON.stringify(wire)});</script>`
+        : "";
+    const tag = `<script data-we-site-root="host">window.__weSiteRoot=${JSON.stringify(siteRoot)};</script>`
+        + `<script data-we-shim="host">${esc(weWebShimJs)}</script>`
+        + `<script data-we-focus-guard="host">${esc(weFocusGuardJs)}</script>`
+        + seedScript;
+    const headMatch = /<head[^>]*>/i.exec(html);
+    return headMatch
+        ? html.slice(0, headMatch.index + headMatch[0].length) + tag + html.slice(headMatch.index + headMatch[0].length)
+        : tag + html;
+}
+
+function serveMp4VirtualLayout(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    filePath: string,
+    layout: Mp4VfsLayout,
+    contentType: string,
+    etag: string,
+    cacheControl: string
+) {
+    const total = layout.size || 0;
+    const segments = layout.segments || [];
+
+    if (req.headers["if-none-match"] === etag) {
+        res.writeHead(304, {
+            "ETag": etag,
+            "Cache-Control": cacheControl,
+            "Access-Control-Allow-Origin": "*"
+        });
+        res.end();
+        return;
+    }
+
+    let start = 0;
+    let end = total - 1;
+    let status = 200;
+    const range = req.headers.range;
+    if (range) {
+        const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+        if (!match) {
+            res.writeHead(416, { "Content-Range": `bytes */${total}` });
+            res.end();
+            return;
+        }
+        start = match[1] ? Number.parseInt(match[1], 10) : 0;
+        end = match[2] ? Math.min(Number.parseInt(match[2], 10), total - 1) : total - 1;
+        if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= total) {
+            res.writeHead(416, { "Content-Range": `bytes */${total}` });
+            res.end();
+            return;
+        }
+        status = 206;
+    }
+
+    const headers: Record<string, string | number> = {
+        "Accept-Ranges": "bytes",
+        "Content-Length": end - start + 1,
+        "Content-Type": contentType,
+        "ETag": etag,
+        "Cache-Control": cacheControl,
+        "Access-Control-Allow-Origin": "*"
+    };
+    if (status === 206) {
+        headers["Content-Range"] = `bytes ${start}-${end}/${total}`;
+    }
+
+    res.writeHead(status, headers);
+    if (req.method === "HEAD") {
+        res.end();
+        return;
+    }
+
+    const parts: Array<{ seg: typeof segments[number]; from: number; to: number; }> = [];
+    for (const seg of segments) {
+        const segEnd = seg.vStart + seg.len - 1;
+        if (segEnd < start || seg.vStart > end) continue;
+        parts.push({
+            seg,
+            from: Math.max(start, seg.vStart) - seg.vStart,
+            to: Math.min(end, segEnd) - seg.vStart
+        });
+    }
+
+    if (parts.length === 0) {
+        res.end();
+        return;
+    }
+
+    if (parts.length === 1) {
+        const only = parts[0];
+        if (only.seg.buf) {
+            res.end(only.seg.buf.subarray(only.from, only.to + 1));
+            return;
+        }
+        fs.createReadStream(filePath, {
+            start: only.seg.srcStart + only.from,
+            end: only.seg.srcStart + only.to,
+            highWaterMark: 256 * 1024
+        }).pipe(res);
+        return;
+    }
+
+    const stream = Readable.from((async function* () {
+        for (const part of parts) {
+            if (part.seg.buf) {
+                yield part.seg.buf.subarray(part.from, part.to + 1);
+                continue;
+            }
+            const rs = fs.createReadStream(filePath, {
+                start: part.seg.srcStart + part.from,
+                end: part.seg.srcStart + part.to,
+                highWaterMark: 256 * 1024
+            });
+            try {
+                for await (const chunk of rs) {
+                    yield chunk;
+                }
+            } finally {
+                rs.destroy();
+            }
+        }
+    })(), { objectMode: false });
+
+    stream.on("error", () => {
+        if (!res.writableEnded) res.destroy();
+    });
+    res.on("close", () => stream.destroy());
+    stream.pipe(res);
+}
+
 function serveFolderAsset(
     req: http.IncomingMessage,
     res: http.ServerResponse,
     baseDir: string,
     relRaw: string,
     etagPrefix: string,
-    cacheControl: string
+    cacheControl: string,
+    webEntry?: { slug: string; rawProperties?: Record<string, boolean | number | string>; }
 ) {
     const baseResolved = path.resolve(baseDir);
     const cleanRel = relRaw.replace(/^\/+/, "");
@@ -955,6 +1126,14 @@ function serveFolderAsset(
     }
     const ext = path.extname(fileResolved).toLowerCase();
     const contentType = WEB_MIME_TYPES[ext] || "application/octet-stream";
+
+    if (webEntry && (ext === ".html" || ext === ".htm")) {
+        const htmlRaw = fs.readFileSync(fileResolved, "utf8");
+        const injected = injectWeWebHtml(htmlRaw, webEntry.slug, webEntry.rawProperties);
+        serveBufferAsset(req, res, Buffer.from(injected, "utf8"), contentType, null, "no-store");
+        return;
+    }
+
     const etag = `W/"${etagPrefix}-${fStat.size.toString(16)}-${Math.floor(fStat.mtimeMs).toString(16)}"`;
     if (fStat.size === 0) {
         res.writeHead(200, {
@@ -1083,14 +1262,17 @@ async function ensureStreamServer(): Promise<number> {
                         return;
                     }
                     const slug = decodeURIComponent(rest.slice(0, slashIdx));
-                    const relRaw = decodeURIComponent(rest.slice(slashIdx + 1)) || "index.html";
-                    const baseDir = webFolderRegistry.get(slug);
-                    if (!baseDir) {
+                    const webEntry = webFolderRegistry.get(slug);
+                    if (!webEntry) {
                         res.writeHead(404);
                         res.end("Unknown web wallpaper");
                         return;
                     }
-                    serveFolderAsset(req, res, baseDir, relRaw, "web", "private, max-age=120");
+                    const relRaw = decodeURIComponent(rest.slice(slashIdx + 1)) || webEntry.entryRel || "index.html";
+                    serveFolderAsset(req, res, webEntry.baseDir, relRaw, "web", "private, max-age=120", {
+                        slug,
+                        rawProperties: webEntry.rawProperties
+                    });
                     return;
                 }
 
@@ -1118,6 +1300,13 @@ async function ensureStreamServer(): Promise<number> {
                     const contentType = MIME_TYPES[ext] || "application/octet-stream";
                     const etag = `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
                     const cacheControl = IMAGE_EXTS.has(ext) ? "public, max-age=600" : "private, max-age=60";
+                    if (ext === ".mp4" || ext === ".m4v" || ext === ".mov") {
+                        const layout = getMp4FaststartLayout(targetPath, stat);
+                        if (layout.kind === "virtual") {
+                            serveMp4VirtualLayout(req, res, targetPath, layout, contentType, `W/"vfs-${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`, cacheControl);
+                            return;
+                        }
+                    }
                     serveByteRangeFromFile(req, res, targetPath, 0, stat.size - 1, contentType, etag, cacheControl);
                     return;
                 }
@@ -1218,10 +1407,20 @@ function buildPkgStreamUrl(port: number, pkgPath: string, asset: SceneFullAsset)
     return `http://127.0.0.1:${port}/pkg-media?token=${SERVER_TOKEN}&pkg=${encodeURIComponent(pkgPath)}&kind=${asset.kind}&start=${asset.byteStart}&end=${asset.byteEnd}`;
 }
 
-function buildWebEntryUrl(port: number, folderPath: string, entryRelPath: string): string {
-    const slug = Buffer.from(path.resolve(folderPath).toLowerCase()).toString("base64url");
-    webFolderRegistry.set(slug, path.resolve(folderPath));
+function buildWebEntryUrl(
+    port: number,
+    folderPath: string,
+    entryRelPath: string,
+    rawProperties?: Record<string, boolean | number | string>
+): string {
+    const resolved = path.resolve(folderPath);
+    const slug = Buffer.from(resolved.toLowerCase()).toString("base64url");
     const cleanRel = entryRelPath.replace(/\\/g, "/").replace(/^\/+/, "");
+    webFolderRegistry.set(slug, {
+        baseDir: resolved,
+        entryRel: cleanRel,
+        rawProperties
+    });
     return `http://127.0.0.1:${port}/web/${SERVER_TOKEN}/${encodeURIComponent(slug)}/${cleanRel}`;
 }
 
@@ -1541,6 +1740,27 @@ function extractImportedWeSettings(
             }
 
             if (def.editable === false) continue;
+
+            if (propType === "text") {
+                const rawStr = typeof def.text === "string" ? def.text : "";
+                if (!rawStr || /<a\s|<img\s|https?:\/\//i.test(rawStr)) continue;
+                const cleanLabel = resolveWePropLabel(proj, rawStr, key);
+                if (!cleanLabel || cleanLabel === key) continue;
+                const desc: WePropertyDescriptor = {
+                    key,
+                    type: "text",
+                    label: cleanLabel,
+                    value: "",
+                    defaultValue: "",
+                    order: Number.isFinite(Number(def.order)) ? Number(def.order) : 0
+                };
+                if (typeof def.condition === "string" && def.condition.trim()) {
+                    desc.condition = def.condition.trim();
+                }
+                schema.push(desc);
+                continue;
+            }
+
             if (propType !== "bool" && propType !== "slider" && propType !== "combo" && propType !== "color" && propType !== "textinput") {
                 continue;
             }
@@ -1554,6 +1774,9 @@ function extractImportedWeSettings(
                 defaultValue: defaultVal ?? effectiveVal!,
                 order: Number.isFinite(Number(def.order)) ? Number(def.order) : 0
             };
+            if (typeof def.condition === "string" && def.condition.trim()) {
+                desc.condition = def.condition.trim();
+            }
 
             if (propType === "slider") {
                 if (Number.isFinite(Number(def.min))) desc.min = Number(def.min);
@@ -1568,7 +1791,11 @@ function extractImportedWeSettings(
                     const ov = opt.value;
                     if (typeof ov !== "boolean" && typeof ov !== "string" && (typeof ov !== "number" || !Number.isFinite(ov))) continue;
                     const lbl = resolveWePropLabel(proj, opt.label ?? String(ov), String(ov));
-                    opts.push({ label: lbl, value: ov });
+                    const optEntry: WePropertyOption = { label: lbl, value: ov };
+                    if (typeof opt.condition === "string" && opt.condition.trim()) {
+                        optEntry.condition = opt.condition.trim();
+                    }
+                    opts.push(optEntry);
                 }
                 if (opts.length > 0) desc.options = opts;
             }
@@ -1669,7 +1896,7 @@ function resolveWallpaperItem(
             : "index.html";
         const htmlFull = path.resolve(itemDir, htmlRel);
         if (fs.existsSync(htmlFull) && fs.statSync(htmlFull).isFile()) {
-            webUrl = buildWebEntryUrl(port, itemDir, htmlRel);
+            webUrl = buildWebEntryUrl(port, itemDir, htmlRel, importedSettings.rawProperties);
         }
     }
 

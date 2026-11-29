@@ -49,8 +49,8 @@ Tuned for deep transparency, curved optical SVG refraction, specular edge highli
 100% English-localized Equicord / Vencord userplugin rendering a hardware-accelerated `<video>` background behind Discord's translucent glass shell:
 
 - **Multi-Source Engine**: Supports direct video URLs (`https://...mp4`, `.webm`, `.mov`), local files via file picker or drag-and-drop, persistent IndexedDB storage via `@api/DataStore`, and **Wallpaper Engine Sync**.
-- **Wallpaper Engine Integration (`native.ts` + WebWallGL)**: Auto-detects Steam / Wallpaper Engine (`config.json` + Workshop `431960` + `projects`), renders interactive/shader `Scene` wallpapers (`scene.pkg` and unpacked `scene.json`) **live in real time** via the bundled MIT-licensed [`WebWallGL`](https://github.com/oneincase/webwallgl) WebGL engine with shared `<installDir>/assets` lookup, pointer interactivity forwarding, and automatic fallback to embedded MP4 or decoded 4K artwork if needed. Also streams local HD videos (`206 Partial Content` loopback range stream), includes an in-UI **WE Library Browser**, and **Auto-Syncs** live whenever you change wallpapers in Wallpaper Engine.
-- **Wallpaper Properties Panel & Accent Sync**: Renders each wallpaper's own native Wallpaper Engine `general.properties` controls (`bool` switches, `slider` ranges, `combo` dropdowns, `color` pickers, `textinput`) directly inside the Control Deck with live `WebWallGL` hot-updates, reset-to-WE defaults, and optional `--dapple-accent` color sync from `schemecolor` — while keeping Discord's own optical filters global.
+- **Wallpaper Engine Integration (`native.ts` + WebWallGL)**: Auto-detects Steam / Wallpaper Engine (`config.json` + Workshop `431960` + `projects`), renders interactive/shader `Scene` wallpapers (`scene.pkg` and unpacked `scene.json`) **live in real time** via the bundled MIT-licensed [`WebWallGL`](https://github.com/oneincase/webwallgl) WebGL engine with shared `<installDir>/assets` lookup, adaptive `PKGV` TOC reading, live FPS/resolution/particle/post-processing tuning, pointer interactivity forwarding, and automatic fallback to embedded MP4 or decoded 4K artwork if needed. Also streams local HD videos with **zero-copy MP4 faststart VFS** (`206 Partial Content`), injects the WE `window.wallpaperPropertyListener` + focus-guard shim into **Web HTML** wallpapers, includes an in-UI **WE Library Browser**, and **Auto-Syncs** live whenever you change wallpapers in Wallpaper Engine.
+- **Conditional Wallpaper Properties Panel & Accent Sync**: Evaluates Wallpaper Engine `condition` expressions safely (`weCond.ts`) and renders each wallpaper's native `general.properties` controls (`bool` switches, `slider` ranges, `combo` dropdowns, `color` pickers, `textinput`, section headers) directly inside the Control Deck with live hot-updates to both `Scene` and `Web` wallpapers, reset-to-WE defaults, and optional `--dapple-accent` color sync from `schemecolor`.
 - **Seamless `Contain` Ambient Melt**: Automatically matches aspect ratio and feathers `contain` edges smoothly into a live-sampled Ambient Glow `<canvas>` backdrop — zero black pillarbox bars or hard edge seams.
 - **Saved Wallpaper Library**: Save, switch, preview, and manage multiple wallpapers right inside Discord plugin settings.
 - **Look Presets**: One-click visual presets — `Crystal Clear`, `Cinematic Frosted`, `Ambient Slow-Mo`, and `Night Focus`.
@@ -68,8 +68,12 @@ liquid-glass-plus/
 │   └── VideoWallpaper/
 │       ├── index.tsx                      # Equicord userplugin frontend & Control Deck
 │       ├── native.ts                      # Main-process Wallpaper Engine bridge & HTTP server
+│       ├── mp4Vfs.ts                      # Zero-copy MP4 faststart virtual layout streamer
+│       ├── weCond.ts                      # Safe WE property condition expression evaluator
 │       ├── sceneLive.html                 # WebWallGL live scene adapter host page
-│       ├── sceneRunner.js                 # Scene lifecycle, wproperties & pointer bridge
+│       ├── sceneRunner.js                 # Scene lifecycle, quality/DPR, telemetry & pointer bridge
+│       ├── weWebShim.js                   # Extracted MIT WE web-wallpaper API shim
+│       ├── weFocusGuard.js                # Focus-stealing guard for interactive Web wallpapers
 │       ├── webwallgl.global.min.js        # Bundled WebWallGL v3.1.1 runtime (MIT)
 │       ├── webwallgl.LICENSE.txt          # MIT license for WebWallGL
 │       └── styles.css                     # Plugin settings panel & gallery styles

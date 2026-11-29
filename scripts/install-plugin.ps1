@@ -28,11 +28,8 @@ if (-not (Test-Path (Join-Path $EquicordDir 'package.json'))) {
 $destPluginDir = Join-Path $EquicordDir 'src\userplugins\VideoWallpaper'
 New-Item -ItemType Directory -Force -Path $destPluginDir | Out-Null
 
-foreach ($file in @('index.tsx', 'native.ts', 'styles.css', 'sceneLive.html', 'sceneRunner.js', 'webwallgl.global.min.js', 'webwallgl.LICENSE.txt')) {
-    $srcFile = Join-Path $srcPluginDir $file
-    if (Test-Path $srcFile) {
-        Copy-Item -Force $srcFile (Join-Path $destPluginDir $file)
-    }
+Get-ChildItem -File $srcPluginDir | ForEach-Object {
+    Copy-Item -Force $_.FullName (Join-Path $destPluginDir $_.Name)
 }
 
 Write-Host "Installed VideoWallpaper to: $destPluginDir" -ForegroundColor Green
