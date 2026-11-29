@@ -47,6 +47,7 @@ const Native = typeof VencordNative !== "undefined"
 const VIDEO_ID = "equicord-video-wallpaper";
 const IMAGE_ID = "equicord-video-wallpaper-image";
 const WEB_ID = "equicord-video-wallpaper-web";
+const SCENE_AUDIO_ID = "equicord-video-wallpaper-scene-audio";
 const BACKDROP_ID = "equicord-video-wallpaper-backdrop";
 const SCRIM_ID = "equicord-video-wallpaper-scrim";
 const STYLE_ID = "equicord-video-wallpaper-style";
@@ -120,6 +121,7 @@ interface StoredWeOverride {
     livingDrift?: boolean;
     hasAnimatedPreview?: boolean;
     hasEmbeddedMp4?: boolean;
+    sceneAudioUrl?: string;
     sceneResolution?: string;
     importedSettings?: WallpaperEngineImportedSettings;
 }
@@ -255,6 +257,11 @@ let warmSlot: { url: string; el: HTMLVideoElement; timer: number; } | null = nul
 let warmHoverTimer: number | null = null;
 let contextLostRetries = 0;
 let mediaSyncTimer: number | null = null;
+let smtcPollInFlight = false;
+let cachedSmtcMedia: NowPlayingMediaPayload | null = null;
+let occlusionTimer: number | null = null;
+let occlusionGen = 0;
+let lastOcclusionActive = false;
 let lastMediaSignature = "";
 let pointerDownAtMs = 0;
 let delayedPointerUpTimer: number | null = null;
@@ -928,7 +935,126 @@ function readActiveMediaSession(): NowPlayingMediaPayload {
     } catch {
         // ignore presence read errors
     }
+    if (cachedSmtcMedia?.hasMedia) {
+        return cachedSmtcMedia;
+    }
     return { hasMedia: false, playing: false, state: 0, title: "", artist: "", album: "", albumArtist: "", position: 0, duration: 0 };
+}
+
+async function refreshNativeSmtcCache() {
+    if (!isPluginRunning || !settings.store.weMediaSync || smtcPollInFlight || !Native?.getWallpaperEngineNowPlaying) {
+        return;
+    }
+    smtcPollInFlight = true;
+    try {
+        const res = await Native.getWallpaperEngineNowPlaying();
+        if (!isPluginRunning) return;
+        if (res && res.hasMedia) {
+            cachedSmtcMedia = {
+                hasMedia: true,
+                playing: Boolean(res.playing),
+                state: res.state === 1 ? 1 : res.state === 2 ? 2 : 0,
+                title: String(res.title || ""),
+                artist: String(res.artist || ""),
+                album: String(res.album || ""),
+                albumArtist: String(res.artist || ""),
+                position: Number(res.position) || 0,
+                duration: Number(res.duration) || 0,
+                thumbnail: res.thumbnail ? String(res.thumbnail) : undefined
+            };
+        } else {
+            cachedSmtcMedia = null;
+        }
+        pushCurrentMediaSnapshot(false);
+    } catch {
+        // ignore native SMTC poll failure
+    } finally {
+        smtcPollInFlight = false;
+    }
+}
+
+function syncSceneAudioFallback(paused: boolean) {
+    const audioUrl = !activeWeOverride?.isWebWallGl && currentActiveKind !== "video"
+        ? (activeWeOverride?.sceneAudioUrl || "")
+        : "";
+    let el = document.getElementById(SCENE_AUDIO_ID) as HTMLAudioElement | null;
+    if (!audioUrl) {
+        if (el) {
+            el.pause();
+            el.removeAttribute("src");
+            el.load();
+            el.remove();
+        }
+        return;
+    }
+    if (!el) {
+        el = document.createElement("audio");
+        el.id = SCENE_AUDIO_ID;
+        el.loop = true;
+        el.preload = "auto";
+        el.style.display = "none";
+        document.body?.appendChild(el);
+    }
+    if (el.getAttribute("data-src") !== audioUrl) {
+        el.setAttribute("data-src", audioUrl);
+        el.src = audioUrl;
+    }
+    const vol = paused ? 0 : getEffectiveVolume();
+    try {
+        el.volume = vol;
+        el.muted = vol <= 0;
+    } catch {
+        el.muted = true;
+    }
+    if (paused || vol <= 0) {
+        if (!el.paused) el.pause();
+    } else if (el.paused) {
+        void el.play().catch(() => {});
+    }
+}
+
+function pollOverlayOcclusion() {
+    if (!isPluginRunning || currentActiveKind !== "web" || !activeWeOverride?.isWebWallGl || shouldPause().paused) {
+        if (lastOcclusionActive) {
+            lastOcclusionActive = false;
+            postToWebFrame({ type: "vw:occlusion", occlusion: null });
+        }
+        return;
+    }
+    const vw = window.innerWidth || 1;
+    const vh = window.innerHeight || 1;
+    const areaThreshold = vw * vh * 0.72;
+    const occluders: Array<[number, number, number, number]> = [];
+    const selectors = '[class*="standardSidebarView_"], [class*="carouselModal_"], [class*="mediaModal_"]';
+    try {
+        const nodes = document.querySelectorAll(selectors);
+        nodes.forEach(node => {
+            if (!(node instanceof HTMLElement)) return;
+            if (node.querySelector(".vc-vw-panel")) return;
+            const rect = node.getBoundingClientRect();
+            if (rect.width * rect.height < areaThreshold) return;
+            const style = window.getComputedStyle(node);
+            if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity || "1") < 0.5) return;
+            occluders.push([
+                Math.max(0, Math.round(rect.left)),
+                Math.max(0, Math.round(rect.top)),
+                Math.min(vw, Math.round(rect.width)),
+                Math.min(vh, Math.round(rect.height))
+            ]);
+        });
+    } catch {
+        // ignore layout inspection error
+    }
+    if (occluders.length > 0) {
+        lastOcclusionActive = true;
+        postToWebFrame({
+            type: "vw:occlusion",
+            occlusion: { occluders, epoch: 1, gen: ++occlusionGen }
+        });
+    } else if (lastOcclusionActive) {
+        lastOcclusionActive = false;
+        postToWebFrame({ type: "vw:occlusion", occlusion: null });
+    }
 }
 
 function pushCurrentMediaSnapshot(force = false) {
@@ -1291,6 +1417,7 @@ function updatePlaybackState() {
     }
 
     const { paused, reason } = shouldPause();
+    syncSceneAudioFallback(paused);
 
     if (currentActiveKind === "web") {
         if (!video.paused) video.pause();
@@ -1817,6 +1944,7 @@ async function applyWallpaperEngineItem(item: WallpaperEngineItem, silent = fals
         livingDrift: chosen.livingDrift,
         hasAnimatedPreview: item.hasAnimatedPreview,
         hasEmbeddedMp4: item.hasEmbeddedMp4,
+        sceneAudioUrl: item.sceneAudioUrl,
         sceneResolution: item.sceneResolution,
         importedSettings: item.importedSettings
     };
@@ -2043,6 +2171,7 @@ async function loadStoredData() {
                         livingDrift: chosen.livingDrift,
                         hasAnimatedPreview: resolved.item.hasAnimatedPreview,
                         hasEmbeddedMp4: resolved.item.hasEmbeddedMp4,
+                        sceneAudioUrl: resolved.item.sceneAudioUrl,
                         sceneResolution: resolved.item.sceneResolution,
                         importedSettings: resolved.item.importedSettings
                     };
@@ -2331,8 +2460,22 @@ function cleanup() {
         window.clearInterval(mediaSyncTimer);
         mediaSyncTimer = null;
     }
+    if (occlusionTimer !== null) {
+        window.clearInterval(occlusionTimer);
+        occlusionTimer = null;
+    }
     focusLastHostEl = null;
     lastMediaSignature = "";
+    cachedSmtcMedia = null;
+    lastOcclusionActive = false;
+    void Native?.stopWallpaperEngineNowPlayingWorker?.().catch(() => undefined);
+    const sceneAudioEl = document.getElementById(SCENE_AUDIO_ID) as HTMLAudioElement | null;
+    if (sceneAudioEl) {
+        sceneAudioEl.pause();
+        sceneAudioEl.removeAttribute("src");
+        sceneAudioEl.load();
+        sceneAudioEl.remove();
+    }
     pendingPointerCoords = null;
     activeSceneItemCache = null;
     activeSceneLoadId = "";
@@ -3737,7 +3880,12 @@ export default definePlugin({
         mediaSyncTimer = window.setInterval(() => {
             if (!isPluginRunning || currentActiveKind !== "web") return;
             pushCurrentMediaSnapshot(false);
-        }, 1500);
+            if (settings.store.weMediaSync && !SpotifyStore?.getTrack?.()) {
+                void refreshNativeSmtcCache();
+            }
+        }, 1800);
+
+        occlusionTimer = window.setInterval(pollOverlayOcclusion, 1000);
 
         const init = () => {
             if (!isPluginRunning) return;

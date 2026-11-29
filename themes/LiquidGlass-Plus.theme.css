@@ -31,7 +31,8 @@ html:root {
   /* --dp-wallpaper-light: url("https://example.com/light.jpg"); */
   transition: --dapple-accent 420ms cubic-bezier(0.22, 1, 0.36, 1);
 
-  /* High-curvature Liquid Glass optical displacement lenses */
+  /* High-curvature Liquid Glass optical displacement & chromatic aberration lenses */
+  --dp-lens-chroma: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cfilter%20id%3D'ca'%20x%3D'-4%25'%20y%3D'-4%25'%20width%3D'108%25'%20height%3D'108%25'%20color-interpolation-filters%3D'sRGB'%3E%3CfeColorMatrix%20in%3D'SourceGraphic'%20type%3D'matrix'%20values%3D'1%200%200%200%200%200%200%200%200%200%200%200%200%200%200%200%200%200%201%200'%20result%3D'r'%2F%3E%3CfeOffset%20in%3D'r'%20dx%3D'-0.9'%20dy%3D'-0.35'%20result%3D'r0'%2F%3E%3CfeColorMatrix%20in%3D'SourceGraphic'%20type%3D'matrix'%20values%3D'0%200%200%200%200%200%201%200%200%200%200%200%200%200%200%200%200%200%201%200'%20result%3D'g0'%2F%3E%3CfeColorMatrix%20in%3D'SourceGraphic'%20type%3D'matrix'%20values%3D'0%200%200%200%200%200%200%200%200%200%200%200%201%200%200%200%200%200%201%200'%20result%3D'b'%2F%3E%3CfeOffset%20in%3D'b'%20dx%3D'0.9'%20dy%3D'0.35'%20result%3D'b0'%2F%3E%3CfeBlend%20in%3D'r0'%20in2%3D'g0'%20mode%3D'screen'%20result%3D'rg'%2F%3E%3CfeBlend%20in%3D'rg'%20in2%3D'b0'%20mode%3D'screen'%2F%3E%3C%2Ffilter%3E%3C%2Fsvg%3E#ca");
   --dp-lens-composer: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cfilter%20id%3D'l'%20x%3D'0'%20y%3D'0'%20width%3D'4000'%20height%3D'400'%20filterUnits%3D'userSpaceOnUse'%20primitiveUnits%3D'userSpaceOnUse'%20color-interpolation-filters%3D'sRGB'%3E%3CfeFlood%20flood-color%3D'rgb(128%2C128%2C0)'%20x%3D'0'%20y%3D'0'%20width%3D'4000'%20height%3D'400'%20result%3D'n'%2F%3E%3CfeFlood%20flood-color%3D'rgb(128%2C255%2C0)'%20x%3D'0'%20y%3D'0'%20width%3D'4000'%20height%3D'16'%20result%3D't'%2F%3E%3CfeMerge%20result%3D'm0'%3E%3CfeMergeNode%20in%3D'n'%2F%3E%3CfeMergeNode%20in%3D't'%2F%3E%3C%2FfeMerge%3E%3CfeGaussianBlur%20in%3D'm0'%20stdDeviation%3D'7'%20result%3D'm'%2F%3E%3CfeDisplacementMap%20in%3D'SourceGraphic'%20in2%3D'm'%20scale%3D'58'%20xChannelSelector%3D'R'%20yChannelSelector%3D'G'%2F%3E%3C%2Ffilter%3E%3C%2Fsvg%3E#l");
   --dp-lens-tool: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cfilter%20id%3D'l'%20x%3D'0'%20y%3D'0'%20width%3D'4000'%20height%3D'44'%20filterUnits%3D'userSpaceOnUse'%20primitiveUnits%3D'userSpaceOnUse'%20color-interpolation-filters%3D'sRGB'%3E%3CfeFlood%20flood-color%3D'rgb(128%2C128%2C0)'%20x%3D'0'%20y%3D'0'%20width%3D'4000'%20height%3D'44'%20result%3D'n'%2F%3E%3CfeFlood%20flood-color%3D'rgb(128%2C255%2C0)'%20x%3D'0'%20y%3D'0'%20width%3D'4000'%20height%3D'10'%20result%3D't'%2F%3E%3CfeFlood%20flood-color%3D'rgb(128%2C0%2C0)'%20x%3D'0'%20y%3D'34'%20width%3D'4000'%20height%3D'10'%20result%3D'b'%2F%3E%3CfeMerge%20result%3D'm0'%3E%3CfeMergeNode%20in%3D'n'%2F%3E%3CfeMergeNode%20in%3D't'%2F%3E%3CfeMergeNode%20in%3D'b'%2F%3E%3C%2FfeMerge%3E%3CfeGaussianBlur%20in%3D'm0'%20stdDeviation%3D'5'%20result%3D'm'%2F%3E%3CfeDisplacementMap%20in%3D'SourceGraphic'%20in2%3D'm'%20scale%3D'44'%20xChannelSelector%3D'R'%20yChannelSelector%3D'G'%2F%3E%3C%2Ffilter%3E%3C%2Fsvg%3E#l");
   --dp-lens-glass: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cfilter%20id%3D'l'%20x%3D'0'%20y%3D'0'%20width%3D'4000'%20height%3D'400'%20filterUnits%3D'userSpaceOnUse'%20primitiveUnits%3D'userSpaceOnUse'%20color-interpolation-filters%3D'sRGB'%3E%3CfeFlood%20flood-color%3D'rgb(128%2C128%2C0)'%20x%3D'0'%20y%3D'0'%20width%3D'4000'%20height%3D'400'%20result%3D'n'%2F%3E%3CfeFlood%20flood-color%3D'rgb(128%2C255%2C0)'%20x%3D'0'%20y%3D'0'%20width%3D'4000'%20height%3D'12'%20result%3D't'%2F%3E%3CfeMerge%20result%3D'm0'%3E%3CfeMergeNode%20in%3D'n'%2F%3E%3CfeMergeNode%20in%3D't'%2F%3E%3C%2FfeMerge%3E%3CfeGaussianBlur%20in%3D'm0'%20stdDeviation%3D'6'%20result%3D'm'%2F%3E%3CfeDisplacementMap%20in%3D'SourceGraphic'%20in2%3D'm'%20scale%3D'32'%20xChannelSelector%3D'R'%20yChannelSelector%3D'G'%2F%3E%3C%2Ffilter%3E%3C%2Fsvg%3E#l");
@@ -1111,6 +1112,159 @@ html:not(.app-focused) form.form :is([class^="channelTextArea_"], [class*=" chan
 [data-list-id="chat-messages"],
 [data-list-id="guildsnav"] {
   contain: style;
+}
+
+/* --------------------------------------------------------------------------
+   16. Smooth Scrolling, Ambient Particles, Chromatic Aberration & Tactile Feedback
+   -------------------------------------------------------------------------- */
+:is([class*="scrollerBase_"], [class*="scroller_"], [class*="thin_"], [class*="auto_"]):not([data-list-id="chat-messages"]) {
+  scroll-behavior: smooth;
+  overscroll-behavior-y: contain;
+}
+
+[data-list-id="chat-messages"] {
+  overscroll-behavior-y: contain;
+  scroll-padding-block: 18px;
+}
+
+:is([class*="scrollerBase_"], [class*="scroller_"], [class*="thin_"], [class*="auto_"])::-webkit-scrollbar-thumb {
+  transition: background-color 200ms ease, box-shadow 200ms ease;
+}
+
+:is([class*="scrollerBase_"], [class*="scroller_"], [class*="thin_"], [class*="auto_"]):hover::-webkit-scrollbar-thumb {
+  box-shadow: 0 0 8px color-mix(in srgb, var(--dp-accent) 45%, transparent);
+}
+
+#app-mount > :is([class^="app_"], [class*=" app_"]) {
+  position: relative;
+}
+
+#app-mount > :is([class^="app_"], [class*=" app_"])::before,
+#app-mount > :is([class^="app_"], [class*=" app_"])::after {
+  content: "";
+  position: fixed;
+  inset: -12%;
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform;
+}
+
+#app-mount > :is([class^="app_"], [class*=" app_"])::before {
+  opacity: 0.42;
+  background-image:
+    radial-gradient(2px 2px at 14% 22%, rgba(255, 255, 255, 0.72) 50%, transparent 100%),
+    radial-gradient(1.5px 1.5px at 38% 68%, color-mix(in srgb, var(--dapple-accent) 65%, #ffffff) 50%, transparent 100%),
+    radial-gradient(2.5px 2.5px at 64% 31%, rgba(120, 225, 255, 0.65) 45%, transparent 100%),
+    radial-gradient(1.8px 1.8px at 82% 76%, rgba(255, 165, 220, 0.58) 50%, transparent 100%),
+    radial-gradient(2px 2px at 26% 88%, rgba(255, 255, 255, 0.62) 50%, transparent 100%),
+    radial-gradient(1.5px 1.5px at 91% 18%, color-mix(in srgb, var(--dapple-accent) 70%, #ffffff) 50%, transparent 100%);
+  background-size: 460px 460px;
+  animation: lg-particles-drift-a 38s linear infinite;
+}
+
+#app-mount > :is([class^="app_"], [class*=" app_"])::after {
+  opacity: 0.24;
+  background-image:
+    radial-gradient(4px 4px at 22% 40%, color-mix(in srgb, var(--dapple-accent) 55%, rgba(255, 255, 255, 0.85)) 0%, transparent 72%),
+    radial-gradient(5px 5px at 72% 55%, rgba(145, 232, 255, 0.72) 0%, transparent 72%),
+    radial-gradient(3.5px 3.5px at 48% 16%, rgba(255, 175, 230, 0.65) 0%, transparent 72%);
+  background-size: 620px 620px;
+  animation: lg-particles-drift-b 56s ease-in-out infinite alternate;
+}
+
+html.theme-light #app-mount > :is([class^="app_"], [class*=" app_"])::before {
+  opacity: 0.26;
+}
+
+html.theme-light #app-mount > :is([class^="app_"], [class*=" app_"])::after {
+  opacity: 0.16;
+}
+
+@keyframes lg-particles-drift-a {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-460px, -460px, 0);
+  }
+}
+
+@keyframes lg-particles-drift-b {
+  0% {
+    transform: translate3d(-24px, 18px, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(28px, -26px, 0) scale(1.03);
+  }
+  100% {
+    transform: translate3d(-16px, -42px, 0) scale(1);
+  }
+}
+
+html:not(.app-focused) #app-mount > :is([class^="app_"], [class*=" app_"])::before,
+html:not(.app-focused) #app-mount > :is([class^="app_"], [class*=" app_"])::after,
+html[data-vw-paused="true"] #app-mount > :is([class^="app_"], [class*=" app_"])::before,
+html[data-vw-paused="true"] #app-mount > :is([class^="app_"], [class*=" app_"])::after {
+  animation-play-state: paused !important;
+}
+
+/* Chromatic dispersion rims + tactile spring feedback */
+:is([class^="lookFilled_"], [class*=" lookFilled_"], button[data-mana-component="button"], [class^="centerButton_"], [class*=" centerButton_"]),
+:is([class^="modeSelected_"], [class*=" modeSelected_"]) :is([class^="link_"], [class*=" link_"]),
+:is([class^="wrapper_"], [class*=" wrapper_"]) :is([class^="childWrapper_"], [class*=" childWrapper_"]) {
+  transition:
+    transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 220ms ease,
+    filter 200ms ease,
+    background-color 200ms ease;
+}
+
+:is([class^="lookFilled_"], [class*=" lookFilled_"], button[data-mana-component="button"], [class^="centerButton_"], [class*=" centerButton_"]):hover {
+  transform: translateY(-1px);
+  box-shadow:
+    inset -0.85px -0.85px 0 rgba(78, 226, 255, 0.28),
+    inset 0.85px 0.85px 0 rgba(255, 92, 178, 0.24),
+    var(--dp-control-shadow),
+    0 6px 20px color-mix(in srgb, var(--dapple-accent) 26%, transparent);
+}
+
+:is([class^="lookFilled_"], [class*=" lookFilled_"], button[data-mana-component="button"], [class^="centerButton_"], [class*=" centerButton_"]):active {
+  transform: scale(0.958) translateY(0);
+  transition-duration: 95ms;
+  box-shadow:
+    inset -1px -1px 0 rgba(78, 226, 255, 0.36),
+    inset 1px 1px 0 rgba(255, 92, 178, 0.32),
+    inset 0 0 18px color-mix(in srgb, var(--dapple-accent) 34%, transparent),
+    0 0 0 3px color-mix(in srgb, var(--dapple-accent) 22%, transparent);
+}
+
+:is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="link_"], [class*=" link_"]):active,
+:is([class^="member_"], [class*=" member_"]):active {
+  transform: scale(0.978);
+  transition-duration: 90ms;
+}
+
+:is([class^="outer_"], [class*=" outer_"]):has(> :is([class^="inner_"], [class*=" inner_"])):hover,
+:is([class^="quickswitcher_"], [class*=" quickswitcher_"]):focus-within,
+form.form :is([class^="channelTextArea_"], [class*=" channelTextArea_"]):focus-within {
+  box-shadow:
+    inset -1px -1px 0 rgba(75, 222, 255, 0.24),
+    inset 1px 1px 0 rgba(255, 88, 175, 0.2),
+    var(--dp-content-shadow),
+    0 10px 32px color-mix(in srgb, var(--dapple-accent) 18%, transparent);
+}
+
+/* Prismatic SVG chromatic edge dispersion on hovered pill badges & dock buttons */
+:is([class^="numberBadge_"], [class*=" numberBadge_"]):hover,
+:is([class^="centerButton_"], [class*=" centerButton_"]):hover svg {
+  filter: var(--dp-lens-chroma, drop-shadow(-0.8px 0 rgba(75, 225, 255, 0.45)) drop-shadow(0.8px 0 rgba(255, 90, 175, 0.45)));
+}
+
+@media (prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce) {
+  #app-mount > :is([class^="app_"], [class*=" app_"])::before,
+  #app-mount > :is([class^="app_"], [class*=" app_"])::after {
+    display: none !important;
+  }
 }
 
 html:not(.full-motion) * {

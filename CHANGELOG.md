@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.4.0 — Loop 2: Universal Now Playing, Fallback BGM, Occlusion & Optical Theme FX
+- **Native Windows SMTC Now Playing (`getWallpaperEngineNowPlaying`)**: Persistent Windows Runtime session bridge feeds live title, artist, album, timeline, and cover artwork thumbnails from any desktop/browser player (YouTube Music, Chrome/Edge, Apple Music, VLC, Spotify) cleanly to WebWallGL and Web wallpapers.
+- **Fallback Scene BGM Audio (`sceneAudioUrl`)**: Extracts `.mp3`/`.ogg`/`.wav` audio tracks from packed `scene.pkg` files and streams them via `206 Partial Content` cleanly when running scenes in `Living 4K` / `GIF` / `Still` fallback modes.
+- **Opaque Modal & Lightbox Occlusion Throttling (`vw:occlusion`)**: Automatically throttles background WebGL rendering when fullscreen Discord Settings or media lightbox modals obscure >= 72% of the viewport (while keeping previews live inside VideoWallpaper Settings).
+- **Liquid Glass+ Theme Optical Overhaul (Section 16)**:
+  - Smooth GPU scrolling (`scroll-behavior: smooth`, `overscroll-behavior-y: contain`) & glowing scrollbar thumbs.
+  - Multi-layer drifting bokeh particles behind frosted panels (auto-pauses when unfocused/paused/reduced motion).
+  - Real SVG RGB chromatic aberration (`--dp-lens-chroma`) and cyan/magenta prismatic edge dispersion.
+  - Tactile spring press squash (`scale(0.958)`) and radial hover feedback across buttons, dock controls, and Control Deck cards.
+
 ## v2.3.0 — Comprehensive Loop Upgrade & Repository Overhaul
 - **Spotify & Rich Presence Now Playing (`weMediaSync`)**: Real-time track, artist, album, cover art, progress, and playback state forwarded to both WebGL `scene.setMedia()` and Web HTML `weWebShim` wallpapers, with two-way playback controls (`play`, `pause`, `skipNext`, `skipPrevious`) backed by `SpotifyStore` and Rust hardware `VK_MEDIA_*` keys.
 - **Rust Decoder & Audio Expansion**: Added **DXT3 (`format === 6`)** decoding in `texDecoder.wasm` & `native.ts`, plus `/media-control` endpoint in `vw-audio-sidecar.exe`.
