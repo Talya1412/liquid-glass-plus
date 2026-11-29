@@ -10,16 +10,20 @@ import * as DataStore from "@api/DataStore";
 import { definePluginSettings } from "@api/Settings";
 import { Button } from "@components/Button";
 import { Heading } from "@components/Heading";
-import { Link } from "@components/Link";
+import { GithubIcon, WebsiteIcon } from "@components/Icons";
 import { Notice } from "@components/Notice";
 import { Paragraph } from "@components/Paragraph";
+import { getTheme, Theme } from "@utils/discord";
 import definePlugin, { OptionType, PluginNative } from "@utils/types";
 import {
     AccessibilityStore,
+    MaskedLink,
     Menu,
     React,
+    ReactDOM,
     showToast,
     ThemeStore,
+    Tooltip,
     WindowStore
 } from "@webpack/common";
 
@@ -2090,6 +2094,8 @@ function VideoWallpaperControlDeck() {
     const [weScannedOnce, setWeScannedOnce] = React.useState(false);
     const [weFilter, setWeFilter] = React.useState<"all" | "animated" | "video">("all");
     const [weSearch, setWeSearch] = React.useState("");
+    const [modalLinksEl, setModalLinksEl] = React.useState<HTMLElement | null>(null);
+    const panelRef = React.useRef<HTMLDivElement | null>(null);
     const [, forceRender] = React.useReducer(x => x + 1, 0);
 
     const s = settings.use([
@@ -2122,8 +2128,20 @@ function VideoWallpaperControlDeck() {
 
     React.useEffect(() => {
         statusListeners.add(forceRender);
+        const findModalLinks = () => {
+            const modalRoot = panelRef.current?.closest('[role="dialog"], [class*="modal"]');
+            const target = modalRoot?.querySelector(".vc-plugin-modal-links") as HTMLElement | null;
+            if (target && !panelRef.current?.contains(target)) {
+                setModalLinksEl(prev => (prev === target ? prev : target));
+            }
+        };
+        findModalLinks();
+        const raf = requestAnimationFrame(findModalLinks);
+        const timer = window.setTimeout(findModalLinks, 120);
         return () => {
             statusListeners.delete(forceRender);
+            cancelAnimationFrame(raf);
+            window.clearTimeout(timer);
         };
     }, []);
 
@@ -2251,8 +2269,37 @@ function VideoWallpaperControlDeck() {
         night: "Low glare"
     };
 
+    const modalThemeClass = getTheme() !== Theme.Light ? "dark" : "light";
+
     return (
-        <div className="vc-vw-panel">
+        <div ref={panelRef} className="vc-vw-panel">
+            {modalLinksEl && ReactDOM.createPortal(
+                <>
+                    <Tooltip text="Website">
+                        {props => (
+                            <MaskedLink
+                                {...props}
+                                href={REPO_URL}
+                                className={`vc-settings-modal-link-button ${modalThemeClass}`}
+                            >
+                                <WebsiteIcon aria-hidden className="vc-settings-modal-link-icon" />
+                            </MaskedLink>
+                        )}
+                    </Tooltip>
+                    <Tooltip text="Source Code">
+                        {props => (
+                            <MaskedLink
+                                {...props}
+                                href={PLUGIN_SOURCE_URL}
+                                className={`vc-settings-modal-link-button ${modalThemeClass}`}
+                            >
+                                <GithubIcon aria-hidden className="vc-settings-modal-link-icon" />
+                            </MaskedLink>
+                        )}
+                    </Tooltip>
+                </>,
+                modalLinksEl
+            )}
             <div className="vc-vw-header">
                 <div className="vc-vw-header-copy">
                     <Heading tag="h5">VideoWallpaper Control Deck</Heading>
@@ -2916,17 +2963,8 @@ function VideoWallpaperControlDeck() {
 
             <div className="vc-vw-footer">
                 <span className="vc-vw-footer-meta">
-                    VideoWallpaper + Liquid Glass+ | WebWallGL Engine (MIT)
+                    VideoWallpaper + Liquid Glass+ | WebWallGL Engine (MIT) + Rust Hybrid
                 </span>
-                <div className="vc-vw-footer-links">
-                    <Link href={PLUGIN_SOURCE_URL} className="vc-vw-footer-link">
-                        Source Code
-                    </Link>
-                    <span className="vc-vw-footer-sep">/</span>
-                    <Link href={REPO_URL} className="vc-vw-footer-link">
-                        GitHub Repo
-                    </Link>
-                </div>
             </div>
         </div>
     );
