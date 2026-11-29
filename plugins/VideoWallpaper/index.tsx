@@ -67,6 +67,72 @@ type FitMode = "cover" | "contain" | "fill";
 type FocalPosition = "center" | "top" | "bottom" | "left" | "right";
 type PlaybackStatus = "playing" | "paused" | "loading" | "error";
 type StageKind = "video" | "image" | "web";
+type UiLang = "en" | "vi";
+type StandaloneMode = "auto" | "on" | "off";
+
+function getUiLang(): UiLang {
+    const pref = settings?.store?.uiLanguage || "auto";
+    if (pref === "vi") return "vi";
+    if (pref === "en") return "en";
+    const docLang = document.documentElement?.lang || "";
+    const navLang = typeof navigator !== "undefined" ? navigator.language || "" : "";
+    return /^vi\b/i.test(docLang) || /^vi\b/i.test(navLang) ? "vi" : "en";
+}
+
+function tr(lang: UiLang, en: string, vi: string): string {
+    return lang === "vi" ? vi : en;
+}
+
+function localizeStatusDetail(detail: string, lang: UiLang): string {
+    if (lang !== "vi") return detail;
+    const map: Record<string, string> = {
+        "Playing": "\u0110ang ph\u00E1t",
+        "Paused": "\u0110\u00E3 t\u1EA1m d\u1EEBng",
+        "Paused (Reduce Motion)": "T\u1EA1m d\u1EEBng (Gi\u1EA3m chuy\u1EC3n \u0111\u1ED9ng)",
+        "Paused (Fullscreen)": "T\u1EA1m d\u1EEBng (To\u00E0n m\u00E0n h\u00ECnh)",
+        "Paused (Streamer Mode)": "T\u1EA1m d\u1EEBng (Streamer Mode)",
+        "Paused (Unfocused)": "T\u1EA1m d\u1EEBng (M\u1EA5t focus)",
+        "Loading...": "\u0110ang t\u1EA3i...",
+        "Live Scene (WebGL)": "Scene tr\u1EF1c ti\u1EBFp (WebGL)",
+        "Living Frame (4K)": "Khung h\u00ECnh s\u1ED1ng (4K)",
+        "Web Wallpaper": "H\u00ECnh n\u1EC1n Web",
+        "Static Image": "\u1EA2nh t\u0129nh",
+        "Error": "L\u1ED7i",
+        "Idle": "\u0110ang ch\u1EDD",
+        "Stopped": "\u0110\u00E3 d\u1EEBng"
+    };
+    return map[detail] || detail;
+}
+
+function VwHintBadge({ text, label }: { text: string; label?: string; }) {
+    return (
+        <Tooltip text={text}>
+            {tooltipProps => (
+                <span
+                    {...tooltipProps}
+                    className="vc-vw-hint-badge"
+                    tabIndex={0}
+                    role="note"
+                    aria-label={label || text}
+                >
+                    ?
+                </span>
+            )}
+        </Tooltip>
+    );
+}
+
+function VwTipWrap({ text, children }: { text: string; children: React.ReactNode; }) {
+    return (
+        <Tooltip text={text}>
+            {tooltipProps => (
+                <span {...tooltipProps} className="vc-vw-tip-wrap">
+                    {children}
+                </span>
+            )}
+        </Tooltip>
+    );
+}
 
 interface StoredLocalVideo {
     name: string;
@@ -796,6 +862,64 @@ function shouldPause(): { paused: boolean; reason: string; } {
     return { paused: false, reason: "Playing" };
 }
 
+function hasExternalGlassTheme(): boolean {
+    const root = document.documentElement;
+    if (!root) return false;
+    const cs = getComputedStyle(root);
+    return Boolean(
+        cs.getPropertyValue("--dp-panel-bg").trim() ||
+        cs.getPropertyValue("--dp-panel-filter").trim() ||
+        cs.getPropertyValue("--dapple-bg").trim()
+    );
+}
+
+function getStandaloneShellInfo(): { active: boolean; mode: StandaloneMode; externalTheme: boolean; } {
+    const root = document.documentElement;
+    const mode = (settings?.store?.standaloneGlassShell || "auto") as StandaloneMode;
+    const externalTheme = hasExternalGlassTheme();
+    const active = Boolean(root?.getAttribute("data-vw-standalone") === "true");
+    return { active, mode, externalTheme };
+}
+
+function syncStandaloneShellState() {
+    const root = document.documentElement;
+    if (!root) return;
+    if (!isPluginRunning || !currentActiveSource || currentError) {
+        root.removeAttribute("data-vw-standalone");
+        return;
+    }
+
+    const mode = (settings?.store?.standaloneGlassShell || "auto") as StandaloneMode;
+    if (mode === "off") {
+        root.removeAttribute("data-vw-standalone");
+        return;
+    }
+    if (mode === "on") {
+        root.setAttribute("data-vw-standalone", "true");
+        return;
+    }
+
+    if (hasExternalGlassTheme()) {
+        root.removeAttribute("data-vw-standalone");
+        return;
+    }
+
+    if (root.getAttribute("data-vw-standalone") !== "true") {
+        const bgLayer = document.querySelector('#app-mount > [class*="bg_"], [class*="app_"] > [class*="bg_"]') as HTMLElement | null;
+        if (bgLayer) {
+            const bgCs = getComputedStyle(bgLayer);
+            const isTransparent = (bgCs.backgroundColor === "transparent" || /^rgba\([^)]+,\s*0(?:\.0+)?\)$/i.test(bgCs.backgroundColor))
+                && bgCs.backgroundImage === "none";
+            if (isTransparent) {
+                root.removeAttribute("data-vw-standalone");
+                return;
+            }
+        }
+    }
+
+    root.setAttribute("data-vw-standalone", "true");
+}
+
 function syncRootAttributes(paused: boolean) {
     const root = document.documentElement;
     if (!root) return;
@@ -806,6 +930,7 @@ function syncRootAttributes(paused: boolean) {
         root.removeAttribute("data-vw-active");
         root.removeAttribute("data-vw-paused");
     }
+    syncStandaloneShellState();
 }
 
 function paintAmbientFrame() {
@@ -2106,6 +2231,113 @@ function ensureDomElements(): { backdrop: HTMLCanvasElement; video: HTMLVideoEle
             "#app-mount { position: relative; z-index: 1; }",
             "html[data-vw-active='true'] body { background: #070910 !important; background-image: none !important; }",
             "html.theme-light[data-vw-active='true'] body { background: #dde5f2 !important; background-image: none !important; }",
+            "html[data-vw-active='true'][data-vw-standalone='true'] {",
+            "  --background-base-lowest: transparent !important;",
+            "  --background-base-lower: rgba(14, 17, 26, 0.42) !important;",
+            "  --background-base-low: rgba(18, 22, 34, 0.48) !important;",
+            "  --bg-overlay-app-frame: transparent !important;",
+            "  --bg-base-tertiary: transparent !important;",
+            "  --bg-base-secondary: rgba(14, 17, 26, 0.44) !important;",
+            "  --bg-base-primary: rgba(14, 17, 26, 0.48) !important;",
+            "  --chat-background-default: transparent !important;",
+            "}",
+            "html.theme-light[data-vw-active='true'][data-vw-standalone='true'] {",
+            "  --background-base-lowest: transparent !important;",
+            "  --background-base-lower: rgba(242, 246, 255, 0.56) !important;",
+            "  --background-base-low: rgba(246, 249, 255, 0.64) !important;",
+            "  --bg-overlay-app-frame: transparent !important;",
+            "  --bg-base-tertiary: transparent !important;",
+            "  --bg-base-secondary: rgba(242, 246, 255, 0.54) !important;",
+            "  --bg-base-primary: rgba(246, 249, 255, 0.60) !important;",
+            "  --chat-background-default: transparent !important;",
+            "}",
+            "html[data-vw-active='true'][data-vw-standalone='true'] #app-mount,",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [class*='appMount_'],",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [class*='app_'],",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [class*='bg_'],",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [class*='layers_'],",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [class*='layer_'],",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [class*='baseLayer_'],",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [class*='appAsidePanelWrapper_'],",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [class*='notAppAsidePanel_'],",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [data-fullscreen],",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [data-fullscreen] > [class*='content_'],",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [class*='page_'],",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [class*='page_'] > div,",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [class*='sidebar_'],",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [class*='channelArea_'],",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [class*='chat_'],",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [class*='container_'][class*='themed_'],",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [class*='tabBody_'],",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [class*='scroller_'] {",
+            "  background: transparent !important;",
+            "  background-color: transparent !important;",
+            "}",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [class*='guilds_'] {",
+            "  background: rgba(11, 14, 22, 0.42) !important;",
+            "  backdrop-filter: blur(calc(10px * var(--lg-blur-scale, 1))) saturate(1.55) !important;",
+            "  border-right: 1px solid rgba(255, 255, 255, 0.09) !important;",
+            "}",
+            "html.theme-light[data-vw-active='true'][data-vw-standalone='true'] [class*='guilds_'] {",
+            "  background: rgba(244, 247, 255, 0.56) !important;",
+            "  border-right: 1px solid rgba(15, 25, 45, 0.1) !important;",
+            "}",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [class*='sidebarList_'],",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [class*='privateChannels_'],",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [class*='chatContent_'],",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [class*='peopleColumn_'],",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [class*='nowPlayingColumn_'],",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [class*='membersWrap_'] {",
+            "  background: rgba(14, 18, 28, 0.42) !important;",
+            "  backdrop-filter: blur(calc(12px * var(--lg-blur-scale, 1))) saturate(1.65) !important;",
+            "  border: 1px solid rgba(255, 255, 255, 0.11) !important;",
+            "  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;",
+            "}",
+            "html.theme-light[data-vw-active='true'][data-vw-standalone='true'] [class*='sidebarList_'],",
+            "html.theme-light[data-vw-active='true'][data-vw-standalone='true'] [class*='privateChannels_'],",
+            "html.theme-light[data-vw-active='true'][data-vw-standalone='true'] [class*='chatContent_'],",
+            "html.theme-light[data-vw-active='true'][data-vw-standalone='true'] [class*='peopleColumn_'],",
+            "html.theme-light[data-vw-active='true'][data-vw-standalone='true'] [class*='nowPlayingColumn_'],",
+            "html.theme-light[data-vw-active='true'][data-vw-standalone='true'] [class*='membersWrap_'] {",
+            "  background: rgba(244, 248, 255, 0.56) !important;",
+            "  border: 1px solid rgba(15, 25, 45, 0.11) !important;",
+            "  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72) !important;",
+            "}",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [class*='sidebarList_'],",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [class*='privateChannels_'],",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [class*='chatContent_'],",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [class*='membersWrap_'] {",
+            "  border-radius: 16px !important;",
+            "  overflow: hidden;",
+            "}",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [class*='panels_'],",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [class*='channelTextArea_'],",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [role='menu'],",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [data-mana-component$='modal'] {",
+            "  background: rgba(16, 20, 32, 0.58) !important;",
+            "  backdrop-filter: blur(calc(14px * var(--lg-blur-scale, 1))) saturate(1.72) !important;",
+            "  border: 1px solid rgba(255, 255, 255, 0.14) !important;",
+            "  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 10px 28px rgba(0, 0, 0, 0.34) !important;",
+            "}",
+            "html.theme-light[data-vw-active='true'][data-vw-standalone='true'] [class*='panels_'],",
+            "html.theme-light[data-vw-active='true'][data-vw-standalone='true'] [class*='channelTextArea_'],",
+            "html.theme-light[data-vw-active='true'][data-vw-standalone='true'] [role='menu'],",
+            "html.theme-light[data-vw-active='true'][data-vw-standalone='true'] [data-mana-component$='modal'] {",
+            "  background: rgba(248, 250, 255, 0.72) !important;",
+            "  border: 1px solid rgba(15, 25, 45, 0.12) !important;",
+            "  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 10px 24px rgba(15, 25, 45, 0.14) !important;",
+            "}",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [class*='base_'] > [class*='bar_'],",
+            "html[data-vw-active='true'][data-vw-standalone='true'] [class*='titleBar_'],",
+            "html[data-vw-active='true'][data-vw-standalone='true'] section[class*='title_'] {",
+            "  background: rgba(12, 15, 24, 0.36) !important;",
+            "  backdrop-filter: blur(calc(10px * var(--lg-blur-scale, 1))) saturate(1.5) !important;",
+            "}",
+            "html.theme-light[data-vw-active='true'][data-vw-standalone='true'] [class*='base_'] > [class*='bar_'],",
+            "html.theme-light[data-vw-active='true'][data-vw-standalone='true'] [class*='titleBar_'],",
+            "html.theme-light[data-vw-active='true'][data-vw-standalone='true'] section[class*='title_'] {",
+            "  background: rgba(244, 247, 255, 0.52) !important;",
+            "}",
             "@keyframes vw-living-drift {",
             "  0%, 100% { transform: scale(1.035) translate3d(0, 0, 0); }",
             "  33% { transform: scale(1.065) translate3d(-1.1%, -0.7%, 0); }",
@@ -3357,8 +3589,13 @@ function VideoWallpaperControlDeck() {
         "weSyncAccentColor",
         "weAudioSync",
         "weMonitor",
-        "weCustomPath"
+        "weCustomPath",
+        "standaloneGlassShell",
+        "uiLanguage"
     ]);
+    const lang = getUiLang();
+    const t = React.useCallback((en: string, vi: string) => tr(lang, en, vi), [lang]);
+    const shellInfo = getStandaloneShellInfo();
 
     React.useEffect(() => {
         statusListeners.add(forceRender);
@@ -3394,7 +3631,7 @@ function VideoWallpaperControlDeck() {
 
     const loadWeLibrary = React.useCallback(async (silent = false) => {
         if (!Native?.listWallpaperEngineLibrary) {
-            if (!silent) showToast({ text: "Native bridge unavailable (rebuild Equicord Desktop)", variant: "critical" });
+            if (!silent) showToast({ text: t("Native bridge unavailable (rebuild Equicord Desktop)", "Kh\u00F4ng c\u00F3 Native bridge (c\u1EA7n build l\u1EA1i Equicord Desktop)"), variant: "critical" });
             return;
         }
         setWeLoading(true);
@@ -3405,15 +3642,15 @@ function VideoWallpaperControlDeck() {
                 weLibraryCache = res.items;
                 setWeItems(res.items);
             } else if (!silent) {
-                showToast({ text: res.error || "Wallpaper Engine library not found", variant: "critical" });
+                showToast({ text: res.error || t("Wallpaper Engine library not found", "Kh\u00F4ng t\u00ECm th\u1EA5y th\u01B0 vi\u1EC7n Wallpaper Engine"), variant: "critical" });
             }
         } catch (err) {
             setWeScannedOnce(true);
-            if (!silent) showToast({ text: `Failed to read WE library: ${String(err)}`, variant: "critical" });
+            if (!silent) showToast({ text: `${t("Failed to read WE library", "L\u1ED7i \u0111\u1ECDc th\u01B0 vi\u1EC7n WE")}: ${String(err)}`, variant: "critical" });
         } finally {
             setWeLoading(false);
         }
-    }, [s.weCustomPath, s.weMonitor]);
+    }, [s.weCustomPath, s.weMonitor, t]);
 
     React.useEffect(() => {
         if (activeTab === "we" && !weScannedOnce && !weLoading && Native?.listWallpaperEngineLibrary) {
@@ -3424,13 +3661,13 @@ function VideoWallpaperControlDeck() {
     const handleVideoFile = async (file?: File | null) => {
         if (!file) return;
         if (!file.type.startsWith("video/") && !/\.(mp4|webm|mov|ogg)$/i.test(file.name)) {
-            showToast({ text: "Please choose a valid video file (.mp4, .webm, .mov)", variant: "critical" });
+            showToast({ text: t("Please choose a valid video file (.mp4, .webm, .mov)", "Vui l\u00F2ng ch\u1ECDn file video h\u1EE3p l\u1EC7 (.mp4, .webm, .mov)"), variant: "critical" });
             return;
         }
         try {
             await saveLocalVideo(file);
         } catch (err) {
-            showToast({ text: `Could not save local video: ${String(err)}`, variant: "critical" });
+            showToast({ text: `${t("Could not save local video", "Kh\u00F4ng th\u1EC3 l\u01B0u video")}: ${String(err)}`, variant: "critical" });
         }
     };
 
@@ -3447,7 +3684,7 @@ function VideoWallpaperControlDeck() {
         try {
             await importUrlPresets(file);
         } catch (err) {
-            showToast({ text: `Import failed: ${String(err)}`, variant: "critical" });
+            showToast({ text: `${t("Import failed", "Nh\u1EADp file th\u1EA5t b\u1EA1i")}: ${String(err)}`, variant: "critical" });
         }
     };
 
@@ -3461,10 +3698,10 @@ function VideoWallpaperControlDeck() {
     const sourceLabel = snap.weOverride
         ? `WE (${snap.weOverride.weType}): ${snap.weOverride.title}`
         : snap.localMeta
-            ? `Local: ${snap.localMeta.name} (${formatBytes(snap.localMeta.size)})`
+            ? `${t("Local", "M\u00E1y")}: ${snap.localMeta.name} (${formatBytes(snap.localMeta.size)})`
             : previewSrc
                 ? `URL: ${previewSrc}`
-                : "No video source set";
+                : t("No video source set", "Ch\u01B0a ch\u1ECDn ngu\u1ED3n h\u00ECnh n\u1EC1n");
 
     const fpsTag = snap.liveFps !== null && snap.status === "playing" ? ` | ${snap.liveFps} FPS` : "";
     const telemetryLabel = snap.resolution
@@ -3503,11 +3740,106 @@ function VideoWallpaperControlDeck() {
         return { filteredWeItems: filtered, weVideoCount: videoCount, weAnimCount: animCount };
     }, [weItems, weFilter, weSearch]);
 
+    const lookTitles: Record<string, string> = {
+        crystal: t("Crystal Clear", "Trong Su\u1ED1t"),
+        frosted: t("Cinematic Frosted", "\u0110i\u1EC7n \u1EA2nh M\u1EDD"),
+        ambient: t("Ambient Slow-Mo", "Ch\u1EADm D\u1ECBu Nh\u1EB9"),
+        night: t("Night Focus", "T\u1EADp Trung \u0110\u00EAm")
+    };
+
     const lookHints: Record<string, string> = {
-        crystal: "Sharp glass",
-        frosted: "Soft blur",
-        ambient: "0.6x calm",
-        night: "Low glare"
+        crystal: t("Sharp glass", "S\u1EAFc n\u00E9t"),
+        frosted: t("Soft blur", "M\u1EDD d\u1ECBu"),
+        ambient: t("0.5x calm", "0.5x \u00EAm \u00E1i"),
+        night: t("Low glare", "Gi\u1EA3m ch\u00F3i")
+    };
+
+    const lookTooltips: Record<string, string> = {
+        crystal: t(
+            "Crystal Clear: High clarity (85% brightness, 0px blur, 1.0x speed). Best for crisp, vibrant scenes.",
+            "Trong Su\u1ED1t: Gi\u1EEF \u0111\u1ED9 n\u00E9t cao (85% \u0111\u1ED9 s\u00E1ng, kh\u00F4ng l\u00E0m m\u1EDD n\u1EC1n, t\u1ED1c \u0111\u1ED9 1.0x). Ph\u00F9 h\u1EE3p khi mu\u1ED1n n\u1EC1n s\u1EAFc n\u00E9t r\u1EF1c r\u1EE1."
+        ),
+        frosted: t(
+            "Cinematic Frosted: Adds 6px background blur, soft vignette, and 0.75x speed so Discord text stands out clearly.",
+            "\u0110i\u1EC7n \u1EA2nh M\u1EDD: L\u00E0m m\u1EDD n\u1EC1n 6px, t\u1ED1i nh\u1EB9 4 g\u00F3c v\u00E0 gi\u1EA3m t\u1ED1c 0.75x gi\u00FAp ch\u1EEF chat tr\u00EAn Discord d\u1EC5 \u0111\u1ECDc h\u01A1n."
+        ),
+        ambient: t(
+            "Ambient Slow-Mo: Gentle 0.5x slow motion with 2px softening for relaxed listening or coding sessions.",
+            "Ch\u1EADm D\u1ECBu Nh\u1EB9: Ch\u1EA1y slow-motion 0.5x k\u00E8m l\u00E0m m\u1EDD nh\u1EB9 2px, t\u1EA1o c\u1EA3m gi\u00E1c th\u01B0 gi\u00E3n d\u1EC5 ch\u1ECBu."
+        ),
+        night: t(
+            "Night Focus: Lowers brightness to 48% with 8px blur & dark tint to reduce eye strain at night.",
+            "T\u1EADp Trung \u0110\u00EAm: Gi\u1EA3m s\u00E1ng c\u00F2n 48%, m\u1EDD 8px v\u00E0 ph\u1EE7 t\u1ED1i nh\u1EB9 \u0111\u1EC3 \u0111\u1EE1 m\u1ECFi m\u1EAFt v\u00E0o ban \u0111\u00EAm."
+        )
+    };
+
+    const fitTooltips: Record<FitMode, string> = {
+        cover: t(
+            "Cover: Scales wallpaper edge-to-edge without any bars, cropping slight excess edges if aspect ratios differ.",
+            "Ph\u1EE7 k\u00EDn (Cover): Ph\u00F3ng to h\u00ECnh n\u1EC1n tr\u00E0n vi\u1EC1n kh\u00F4ng c\u00F3 d\u1EA3i \u0111en, c\u1EAFt b\u1EDBt r\u00ECa nh\u1EB9 n\u1EBFu kh\u00E1c t\u1EF7 l\u1EC7 m\u00E0n h\u00ECnh."
+        ),
+        contain: t(
+            "Contain: Shows the entire wallpaper frame. Uses smart edge-to-edge stretch for close ratios or ambient blur fill for wide differences.",
+            "V\u1EEBa khung (Contain): Gi\u1EEF nguy\u00EAn to\u00E0n b\u1ED9 khung h\u00ECnh g\u1ED1c, t\u1EF1 \u0111\u1ED9ng l\u1EA5p n\u1EC1n m\u1EDD th\u00F4ng minh khi t\u1EF7 l\u1EC7 ch\u00EAnh l\u1EC7ch l\u1EDBn."
+        ),
+        fill: t(
+            "Stretch: Forces exact 100% width and height fill to match your Discord window dimensions.",
+            "K\u00E9o gi\u00E3n (Stretch): \u00C9p kh\u00EDt 100% chi\u1EC1u r\u1ED9ng v\u00E0 chi\u1EC1u cao c\u1EEDa s\u1ED5 Discord."
+        )
+    };
+
+    const sceneModeTooltips: Record<"webgl" | "living" | "animated" | "static", string> = {
+        webgl: t(
+            "Live WebGL: Renders interactive Wallpaper Engine scenes in real time (shaders, mouse parallax, audio sync, particle FX).",
+            "Live WebGL: Render tr\u1EF1c ti\u1EBFp scene Wallpaper Engine theo th\u1EDDi gian th\u1EF1c (shader, hi\u1EC7u \u1EE9ng chu\u1ED9t, nh\u1EA1y \u00E2m thanh)."
+        ),
+        living: t(
+            "Living 4K: Ultra-low GPU smooth panning/breathing animation over high-res preview when you want zero WebGL load.",
+            "Living 4K: Hi\u1EC7u \u1EE9ng tr\u00F4i 4K m\u01B0\u1EE3t m\u00E0, c\u1EF1c nh\u1EB9 GPU khi kh\u00F4ng c\u1EA7n ch\u1EA1y WebGL n\u1EB7ng."
+        ),
+        animated: t(
+            "GIF: Loops the wallpaper's animated GIF/WebP preview thumbnail cleanly with minimal CPU usage.",
+            "GIF: Ph\u00E1t l\u1EB7p \u1EA3nh \u0111\u1ED9ng preview c\u1EE7a wallpaper, ti\u1EBFt ki\u1EC7m t\u00E0i nguy\u00EAn m\u00E1y."
+        ),
+        static: t(
+            "Still: Freezes as a sharp static image with near-zero GPU & battery usage.",
+            "\u1EA2nh t\u0129nh: D\u1EEBng \u1EDF m\u1ED9t khung h\u00ECnh t\u0129nh s\u1EAFc n\u00E9t, g\u1EA7n nh\u01B0 kh\u00F4ng t\u1ED1n GPU v\u00E0 pin."
+        )
+    };
+
+    const shellBadgeLabel = shellInfo.externalTheme
+        ? t("Theme Glass", "K\u00EDnh Theme")
+        : shellInfo.active
+            ? t("Standalone Glass", "K\u00EDnh \u0110\u1ED9c L\u1EADp")
+            : t("Shell Off", "T\u1EAFt K\u00EDnh");
+
+    const shellBadgeTooltip = shellInfo.externalTheme
+        ? t(
+            "External Liquid Glass theme detected (Dapple / LiquidGlass-Plus). Built-in Standalone Glass Shell stays on standby automatically. Click to switch mode.",
+            "\u0110\u00E3 ph\u00E1t hi\u1EC7n theme k\u00EDnh b\u00EAn ngo\u00E0i (Dapple / LiquidGlass-Plus). L\u1EDBp K\u00EDnh \u0110\u1ED9c L\u1EADp t\u1EF1 \u0111\u1ED9ng nh\u01B0\u1EDDng quy\u1EC1n cho theme. B\u1EA5m \u0111\u1EC3 \u0111\u1ED5i ch\u1EBF \u0111\u1ED9."
+        )
+        : shellInfo.active
+            ? t(
+                `Standalone Glass Shell ACTIVE (${shellInfo.mode.toUpperCase()}): Makes vanilla Discord transparent with frosted Liquid Glass panels - no extra theme needed! Click to cycle Auto / On / Off.`,
+                `K\u00EDnh \u0110\u1ED9c L\u1EADp \u0110ANG B\u1EACT (${shellInfo.mode.toUpperCase()}): T\u1EF1 l\u00E0m trong su\u1ED1t giao di\u1EC7n Discord g\u1ED1c v\u00E0 t\u1EA1o c\u00E1c khung k\u00EDnh m\u1EDD m\u00E0 kh\u00F4ng c\u1EA7n c\u00E0i th\u00EAm theme! B\u1EA5m \u0111\u1EC3 \u0111\u1ED5i Auto / B\u1EADt / T\u1EAFt.`
+            )
+            : t(
+                "Standalone Glass Shell is OFF. Wallpaper sits behind Discord without changing opaque Discord panels. Click to re-enable Auto mode.",
+                "\u0110ang T\u1EAET K\u00EDnh \u0110\u1ED9c L\u1EADp. N\u1EC1n v\u1EABn ch\u1EA1y ph\u00EDa sau nh\u01B0ng kh\u00F4ng l\u00E0m trong su\u1ED1t khung chat g\u1ED1c. B\u1EA5m \u0111\u1EC3 b\u1EADt l\u1EA1i Auto."
+            );
+
+    const cycleStandaloneMode = () => {
+        const cur = (settings.store.standaloneGlassShell || "auto") as StandaloneMode;
+        const next: StandaloneMode = cur === "auto" ? "on" : cur === "on" ? "off" : "auto";
+        settings.store.standaloneGlassShell = next;
+        syncStandaloneShellState();
+        notifyUi();
+        const msg = next === "auto"
+            ? t("Glass Shell: Auto (enables automatically when no transparent theme is loaded)", "Ch\u1EBF \u0111\u1ED9 K\u00EDnh: T\u1EF1 \u0111\u1ED9ng (t\u1EF1 b\u1EADt khi kh\u00F4ng d\u00F9ng theme trong su\u1ED1t)")
+            : next === "on"
+                ? t("Glass Shell: Force On (built-in Liquid Glass UI always active)", "Ch\u1EBF \u0111\u1ED9 K\u00EDnh: Lu\u00F4n B\u1EADt (lu\u00F4n d\u00F9ng l\u1EDBp k\u00EDnh c\u1EE7a plugin)")
+                : t("Glass Shell: Off", "Ch\u1EBF \u0111\u1ED9 K\u00EDnh: T\u1EAFt");
+        showToast({ text: msg, variant: "default" });
     };
 
     const modalThemeClass = getTheme() !== Theme.Light ? "dark" : "light";
@@ -3543,100 +3875,172 @@ function VideoWallpaperControlDeck() {
             )}
             <div className="vc-vw-header">
                 <div className="vc-vw-header-copy">
-                    <Heading tag="h5">VideoWallpaper Control Deck</Heading>
+                    <Heading tag="h5">{t("VideoWallpaper Control Deck", "B\u1EA3ng \u0110i\u1EC1u Khi\u1EC3n VideoWallpaper")}</Heading>
                     <span className="vc-vw-subcopy">
-                        Live Wallpaper Engine scenes, local HD video &amp; optical glass filters.
+                        {t(
+                            "Live Wallpaper Engine scenes, local HD video & optical glass filters.",
+                            "Scene Wallpaper Engine, video HD n\u1ED9i b\u1ED9 & b\u1ED9 l\u1ECDc k\u00EDnh quang h\u1ECDc."
+                        )}
                     </span>
                 </div>
-                <span className="vc-vw-badge" data-state={snap.status}>
-                    <span className="vc-vw-badge-dot" />
-                    {snap.detail}
-                    {fpsTag}
-                </span>
-            </div>
-
-            <div
-                className="vc-vw-preview-box"
-                data-dragging={isDragging}
-                onDragOver={e => {
-                    e.preventDefault();
-                    if (!isDragging) setIsDragging(true);
-                }}
-                onDragLeave={() => setIsDragging(false)}
-                onDrop={e => void onDrop(e)}
-            >
-                {previewSrc && previewKind === "video" && (
-                    <video
-                        ref={previewVideoRef}
-                        className="vc-vw-preview-video"
-                        src={previewSrc}
-                        muted
-                        loop
-                        autoPlay
-                        playsInline
-                        style={{
-                            objectFit: s.fitMode as FitMode,
-                            objectPosition: s.objectPosition as FocalPosition,
-                            opacity: s.videoOpacity,
-                            filter: buildFilterCss(),
-                            transform: buildTransformCss()
-                        }}
-                    />
-                )}
-                {previewSrc && previewKind === "web" && (
-                    snap.weOverride?.previewUrl ? (
-                        <img
-                            className="vc-vw-preview-video"
-                            src={snap.weOverride.previewUrl}
-                            alt=""
-                            style={{
-                                objectFit: s.fitMode as FitMode,
-                                objectPosition: s.objectPosition as FocalPosition,
-                                opacity: s.videoOpacity,
-                                filter: buildFilterCss(),
-                                transform: buildTransformCss()
-                            }}
-                        />
-                    ) : (
-                        <iframe
-                            className="vc-vw-preview-video"
-                            src={previewSrc}
-                            sandbox="allow-scripts allow-same-origin"
-                            style={{
-                                border: 0,
-                                opacity: s.videoOpacity,
-                                filter: buildFilterCss(),
-                                transform: buildTransformCss()
-                            }}
-                        />
-                    )
-                )}
-                {previewSrc && previewKind === "image" && (
-                    <>
-                        {s.fitMode === "contain" && (
-                            <img className="vc-vw-preview-bg" src={previewSrc} alt="" />
+                <div className="vc-vw-header-right">
+                    <Tooltip text={shellBadgeTooltip}>
+                        {tooltipProps => (
+                            <button
+                                {...tooltipProps}
+                                type="button"
+                                className="vc-vw-shell-pill"
+                                data-active={shellInfo.active || shellInfo.externalTheme}
+                                data-external={shellInfo.externalTheme}
+                                onClick={cycleStandaloneMode}
+                            >
+                                {shellBadgeLabel}
+                            </button>
                         )}
-                        <img
-                            className="vc-vw-preview-video"
-                            src={previewSrc}
-                            alt=""
-                            style={{
-                                objectFit: s.fitMode as FitMode,
-                                objectPosition: s.objectPosition as FocalPosition,
-                                opacity: s.videoOpacity,
-                                filter: buildFilterCss(),
-                                transform: buildTransformCss()
-                            }}
-                        />
-                    </>
-                )}
-                <div className="vc-vw-preview-scrim" style={{ background: buildScrimStyle() }} />
-                {isDragging && <div className="vc-vw-preview-drop-hint">Drop video file here (.mp4 / .webm / .mov)</div>}
-                <div className="vc-vw-preview-meta">
-                    <span className="vc-vw-chip" title={sourceLabel}>{sourceLabel}</span>
-                    <span className="vc-vw-chip">{telemetryLabel}</span>
+                    </Tooltip>
+                    <div className="vc-vw-lang-pill" role="group" aria-label="Language">
+                        <Tooltip text={t("Switch UI & guides to English", "Chuy\u1EC3n giao di\u1EC7n & h\u01B0\u1EDBng d\u1EABn sang Ti\u1EBFng Anh")}>
+                            {tooltipProps => (
+                                <button
+                                    {...tooltipProps}
+                                    type="button"
+                                    className="vc-vw-lang-btn"
+                                    data-active={lang === "en"}
+                                    onClick={() => {
+                                        settings.store.uiLanguage = "en";
+                                        notifyUi();
+                                    }}
+                                >
+                                    EN
+                                </button>
+                            )}
+                        </Tooltip>
+                        <Tooltip text={t("Switch UI & guides to Ti\u1EBFng Vi\u1EC7t", "Chuy\u1EC3n giao di\u1EC7n & h\u01B0\u1EDBng d\u1EABn sang Ti\u1EBFng Vi\u1EC7t")}>
+                            {tooltipProps => (
+                                <button
+                                    {...tooltipProps}
+                                    type="button"
+                                    className="vc-vw-lang-btn"
+                                    data-active={lang === "vi"}
+                                    onClick={() => {
+                                        settings.store.uiLanguage = "vi";
+                                        notifyUi();
+                                    }}
+                                >
+                                    VI
+                                </button>
+                            )}
+                        </Tooltip>
+                    </div>
+                    <Tooltip text={t(
+                        "Live engine status & FPS. Auto-pauses when minimized, unfocused, in fullscreen apps, or Streamer Mode.",
+                        "Tr\u1EA1ng th\u00E1i ph\u00E1t & FPS th\u1EF1c. T\u1EF1 t\u1EA1m d\u1EEBng khi \u1EA9n c\u1EEDa s\u1ED5, m\u1EA5t focus, to\u00E0n m\u00E0n h\u00ECnh ho\u1EB7c Streamer Mode."
+                    )}>
+                        {tooltipProps => (
+                            <span {...tooltipProps} className="vc-vw-badge" data-state={snap.status}>
+                                <span className="vc-vw-badge-dot" />
+                                {localizeStatusDetail(snap.detail, lang)}
+                                {fpsTag}
+                            </span>
+                        )}
+                    </Tooltip>
                 </div>
             </div>
+
+            <Tooltip text={t(
+                "Live preview with your current optical filters applied. Drag & drop any .mp4, .webm, or .mov file right here!",
+                "Xem tr\u01B0\u1EDBc tr\u1EF1c ti\u1EBFp k\u00E8m c\u00E1c b\u1ED9 l\u1ECDc hi\u1EC7n t\u1EA1i. B\u1EA1n c\u00F3 th\u1EC3 k\u00E9o th\u1EA3 file .mp4, .webm ho\u1EB7c .mov v\u00E0o \u0111\u00E2y!"
+            )}>
+                {tooltipProps => (
+                    <div
+                        {...tooltipProps}
+                        className="vc-vw-preview-box"
+                        data-dragging={isDragging}
+                        onDragOver={e => {
+                            e.preventDefault();
+                            if (!isDragging) setIsDragging(true);
+                        }}
+                        onDragLeave={() => setIsDragging(false)}
+                        onDrop={e => void onDrop(e)}
+                    >
+                        {previewSrc && previewKind === "video" && (
+                            <video
+                                ref={previewVideoRef}
+                                className="vc-vw-preview-video"
+                                src={previewSrc}
+                                muted
+                                loop
+                                autoPlay
+                                playsInline
+                                style={{
+                                    objectFit: s.fitMode as FitMode,
+                                    objectPosition: s.objectPosition as FocalPosition,
+                                    opacity: s.videoOpacity,
+                                    filter: buildFilterCss(),
+                                    transform: buildTransformCss()
+                                }}
+                            />
+                        )}
+                        {previewSrc && previewKind === "web" && (
+                            snap.weOverride?.previewUrl ? (
+                                <img
+                                    className="vc-vw-preview-video"
+                                    src={snap.weOverride.previewUrl}
+                                    alt=""
+                                    style={{
+                                        objectFit: s.fitMode as FitMode,
+                                        objectPosition: s.objectPosition as FocalPosition,
+                                        opacity: s.videoOpacity,
+                                        filter: buildFilterCss(),
+                                        transform: buildTransformCss()
+                                    }}
+                                />
+                            ) : (
+                                <iframe
+                                    className="vc-vw-preview-video"
+                                    src={previewSrc}
+                                    sandbox="allow-scripts allow-same-origin"
+                                    style={{
+                                        border: 0,
+                                        opacity: s.videoOpacity,
+                                        filter: buildFilterCss(),
+                                        transform: buildTransformCss()
+                                    }}
+                                />
+                            )
+                        )}
+                        {previewSrc && previewKind === "image" && (
+                            <>
+                                {s.fitMode === "contain" && (
+                                    <img className="vc-vw-preview-bg" src={previewSrc} alt="" />
+                                )}
+                                <img
+                                    className="vc-vw-preview-video"
+                                    src={previewSrc}
+                                    alt=""
+                                    style={{
+                                        objectFit: s.fitMode as FitMode,
+                                        objectPosition: s.objectPosition as FocalPosition,
+                                        opacity: s.videoOpacity,
+                                        filter: buildFilterCss(),
+                                        transform: buildTransformCss()
+                                    }}
+                                />
+                            </>
+                        )}
+                        <div className="vc-vw-preview-scrim" style={{ background: buildScrimStyle() }} />
+                        {isDragging && (
+                            <div className="vc-vw-preview-drop-hint">
+                                {t("Drop video file here (.mp4 / .webm / .mov)", "Th\u1EA3 file video v\u00E0o \u0111\u00E2y (.mp4 / .webm / .mov)")}
+                            </div>
+                        )}
+                        <div className="vc-vw-preview-meta">
+                            <span className="vc-vw-chip" title={sourceLabel}>{sourceLabel}</span>
+                            <span className="vc-vw-chip">{telemetryLabel}</span>
+                        </div>
+                    </div>
+                )}
+            </Tooltip>
 
             {snap.errorMessage && (
                 <Notice variant="danger">{snap.errorMessage}</Notice>
@@ -3658,81 +4062,133 @@ function VideoWallpaperControlDeck() {
                     onChange={e => void onImportPicked(e)}
                 />
                 <div className="vc-vw-actions">
-                    <Button variant="primary" size="xs" onClick={() => fileInputRef.current?.click()}>
-                        Local Video...
-                    </Button>
-                    {snap.localMeta && (
-                        <Button variant="dangerSecondary" size="xs" onClick={() => void clearLocalVideo()}>
-                            Clear Local
+                    <VwTipWrap text={t(
+                        "Pick a local .mp4, .webm, or .mov video from your PC. Stored offline inside Discord IndexedDB (no internet needed).",
+                        "Ch\u1ECDn file video .mp4, .webm ho\u1EB7c .mov t\u1EEB m\u00E1y t\u00EDnh. \u0110\u01B0\u1EE3c l\u01B0u offline trong Discord, kh\u00F4ng c\u1EA7n m\u1EA1ng."
+                    )}>
+                        <Button variant="primary" size="xs" onClick={() => fileInputRef.current?.click()}>
+                            {t("Local Video...", "Video T\u1EEB M\u00E1y...")}
                         </Button>
+                    </VwTipWrap>
+                    {snap.localMeta && (
+                        <VwTipWrap text={t(
+                            "Remove the currently stored local video and revert to your URL or Wallpaper Engine source.",
+                            "X\u00F3a video n\u1ED9i b\u1ED9 hi\u1EC7n t\u1EA1i v\u00E0 quay v\u1EC1 ngu\u1ED3n URL ho\u1EB7c Wallpaper Engine."
+                        )}>
+                            <Button variant="dangerSecondary" size="xs" onClick={() => void clearLocalVideo()}>
+                                {t("Clear Local", "X\u00F3a Video")}
+                            </Button>
+                        </VwTipWrap>
                     )}
-                    <Button
-                        variant="secondary"
-                        size="xs"
-                        onClick={() => {
-                            settings.store.paused = !settings.store.paused;
-                            apply();
-                        }}
-                    >
-                        {s.paused ? "Resume" : "Pause"}
-                    </Button>
-                    <Button variant="secondary" size="xs" onClick={resetVisualFilters}>
-                        Reset Filters
-                    </Button>
+                    <VwTipWrap text={t(
+                        "Pause or resume background playback immediately to save GPU or focus.",
+                        "T\u1EA1m d\u1EEBng ho\u1EB7c ph\u00E1t ti\u1EBFp h\u00ECnh n\u1EC1n ngay l\u1EADp t\u1EE9c \u0111\u1EC3 ti\u1EBFt ki\u1EC7m GPU."
+                    )}>
+                        <Button
+                            variant="secondary"
+                            size="xs"
+                            onClick={() => {
+                                settings.store.paused = !settings.store.paused;
+                                apply();
+                            }}
+                        >
+                            {s.paused ? t("Resume", "Ti\u1EBFp t\u1EE5c") : t("Pause", "T\u1EA1m d\u1EEBng")}
+                        </Button>
+                    </VwTipWrap>
+                    <VwTipWrap text={t(
+                        "Reset brightness, contrast, blur, tint, vignette, hue, opacity, playback speed, zoom, and mirror back to defaults.",
+                        "\u0110\u1EB7t l\u1EA1i \u0111\u1ED9 s\u00E1ng, t\u01B0\u01A1ng ph\u1EA3n, m\u1EDD, ph\u1EE7 m\u00E0u, vi\u1EC1n t\u1ED1i, t\u1ED1c \u0111\u1ED9 ph\u00E1t v\u00E0 thu ph\u00F3ng v\u1EC1 m\u1EB7c \u0111\u1ECBnh."
+                    )}>
+                        <Button variant="secondary" size="xs" onClick={resetVisualFilters}>
+                            {t("Reset Filters", "\u0110\u1EB7t l\u1EA1i b\u1ED9 l\u1ECDc")}
+                        </Button>
+                    </VwTipWrap>
                 </div>
 
                 <div className="vc-vw-segmented">
                     {(["cover", "contain", "fill"] as const).map(mode => (
-                        <button
-                            key={mode}
-                            type="button"
-                            className="vc-vw-seg-btn"
-                            data-active={s.fitMode === mode}
-                            onClick={() => {
-                                settings.store.fitMode = mode;
-                                handleVisualSettingChange();
-                            }}
-                        >
-                            {mode === "cover" ? "Cover" : mode === "contain" ? "Contain" : "Stretch"}
-                        </button>
+                        <Tooltip key={mode} text={fitTooltips[mode]}>
+                            {tooltipProps => (
+                                <button
+                                    {...tooltipProps}
+                                    type="button"
+                                    className="vc-vw-seg-btn"
+                                    data-active={s.fitMode === mode}
+                                    onClick={() => {
+                                        settings.store.fitMode = mode;
+                                        handleVisualSettingChange();
+                                    }}
+                                >
+                                    {mode === "cover"
+                                        ? t("Cover", "Ph\u1EE7 k\u00EDn")
+                                        : mode === "contain"
+                                            ? t("Contain", "V\u1EEBa khung")
+                                            : t("Stretch", "K\u00E9o gi\u00E3n")}
+                                </button>
+                            )}
+                        </Tooltip>
                     ))}
                 </div>
             </div>
 
             <div className="vc-vw-tabs" role="tablist">
-                <button
-                    type="button"
-                    role="tab"
-                    className="vc-vw-tab"
-                    data-active={activeTab === "we"}
-                    aria-selected={activeTab === "we"}
-                    onClick={() => setActiveTab("we")}
-                >
-                    <span>Wallpaper Engine</span>
-                    {weItems.length > 0 && <span className="vc-vw-tab-count">{weItems.length}</span>}
-                </button>
-                <button
-                    type="button"
-                    role="tab"
-                    className="vc-vw-tab"
-                    data-active={activeTab === "props"}
-                    aria-selected={activeTab === "props"}
-                    onClick={() => setActiveTab("props")}
-                >
-                    <span>Properties</span>
-                    {interactivePropsCount > 0 && <span className="vc-vw-tab-count">{interactivePropsCount}</span>}
-                </button>
-                <button
-                    type="button"
-                    role="tab"
-                    className="vc-vw-tab"
-                    data-active={activeTab === "looks"}
-                    aria-selected={activeTab === "looks"}
-                    onClick={() => setActiveTab("looks")}
-                >
-                    <span>Looks &amp; Library</span>
-                    {snap.library.length > 0 && <span className="vc-vw-tab-count">{snap.library.length}</span>}
-                </button>
+                <Tooltip text={t(
+                    "Browse your Steam Wallpaper Engine workshop items, pick render modes (WebGL / 4K / GIF / Still), and sync live monitor wallpaper.",
+                    "Duy\u1EC7t th\u01B0 vi\u1EC7n Wallpaper Engine t\u1EEB Steam, ch\u1ECDn ch\u1EBF \u0111\u1ED9 render (WebGL / 4K / GIF / T\u0129nh) v\u00E0 \u0111\u1ED3ng b\u1ED9 tr\u1EF1c ti\u1EBFp."
+                )}>
+                    {tooltipProps => (
+                        <button
+                            {...tooltipProps}
+                            type="button"
+                            role="tab"
+                            className="vc-vw-tab"
+                            data-active={activeTab === "we"}
+                            aria-selected={activeTab === "we"}
+                            onClick={() => setActiveTab("we")}
+                        >
+                            <span>Wallpaper Engine</span>
+                            {weItems.length > 0 && <span className="vc-vw-tab-count">{weItems.length}</span>}
+                        </button>
+                    )}
+                </Tooltip>
+                <Tooltip text={t(
+                    "Customize the active Wallpaper Engine wallpaper's own sliders, switches, colors, and dropdowns live inside Discord.",
+                    "Ch\u1EC9nh c\u00E1c thanh tr\u01B0\u1EE3t, c\u00F4ng t\u1EAFc, m\u00E0u s\u1EAFc v\u00E0 thu\u1ED9c t\u00EDnh ri\u00EAng c\u1EE7a Wallpaper Engine ngay trong Discord."
+                )}>
+                    {tooltipProps => (
+                        <button
+                            {...tooltipProps}
+                            type="button"
+                            role="tab"
+                            className="vc-vw-tab"
+                            data-active={activeTab === "props"}
+                            aria-selected={activeTab === "props"}
+                            onClick={() => setActiveTab("props")}
+                        >
+                            <span>{t("Properties", "Thu\u1ED9c t\u00EDnh")}</span>
+                            {interactivePropsCount > 0 && <span className="vc-vw-tab-count">{interactivePropsCount}</span>}
+                        </button>
+                    )}
+                </Tooltip>
+                <Tooltip text={t(
+                    "One-click optical Look Presets, WebGL FPS & Render Scale tuning, and personal preset save/export library.",
+                    "B\u1ED9 l\u1ECDc nhanh 1 ch\u1EA1m, tinh ch\u1EC9nh FPS & \u0111\u1ED9 ph\u00E2n gi\u1EA3i WebGL, v\u00E0 l\u01B0u/xu\u1EA5t th\u01B0 vi\u1EC7n preset c\u00E1 nh\u00E2n."
+                )}>
+                    {tooltipProps => (
+                        <button
+                            {...tooltipProps}
+                            type="button"
+                            role="tab"
+                            className="vc-vw-tab"
+                            data-active={activeTab === "looks"}
+                            aria-selected={activeTab === "looks"}
+                            onClick={() => setActiveTab("looks")}
+                        >
+                            <span>{t("Looks & Library", "B\u1ED9 l\u1ECDc & Th\u01B0 vi\u1EC7n")}</span>
+                            {snap.library.length > 0 && <span className="vc-vw-tab-count">{snap.library.length}</span>}
+                        </button>
+                    )}
+                </Tooltip>
             </div>
 
             {activeTab === "we" && (
@@ -3745,59 +4201,98 @@ function VideoWallpaperControlDeck() {
                                 )}
                                 {snap.weStatus.found
                                     ? `${snap.weStatus.activeTitle} [${snap.weStatus.activeType.toUpperCase()}]`
-                                    : "Wallpaper Engine Sync"}
+                                    : t("Wallpaper Engine Sync", "\u0110\u1ED3ng B\u1ED9 Wallpaper Engine")}
                                 {snap.weStatus.found ? ` - ${snap.weStatus.monitor}` : ""}
+                                <VwHintBadge
+                                    text={t(
+                                        "Connects directly to your running Steam Wallpaper Engine config.json and workshop folder - supports Video, Web, and native Scene (.pkg) wallpapers via WebWallGL.",
+                                        "K\u1EBFt n\u1ED1i tr\u1EF1c ti\u1EBFp v\u1EDBi Wallpaper Engine c\u1EE7a b\u1EA1n (Video, Web v\u00E0 c\u1EA3 file Scene .pkg qua engine WebWallGL t\u00EDch h\u1EE3p)."
+                                    )}
+                                />
                             </span>
                             <span className="vc-vw-we-sub">
                                 {snap.weStatus.found
-                                    ? "Pick any wallpaper below or sync active monitor automatically"
+                                    ? t("Pick any wallpaper below or sync active monitor automatically", "Ch\u1ECDn h\u00ECnh n\u1EC1n b\u00EAn d\u01B0\u1EDBi ho\u1EB7c t\u1EF1 \u0111\u1ED9ng \u0111\u1ED3ng b\u1ED9 theo m\u00E0n h\u00ECnh ch\u00EDnh")
                                     : Native?.getActiveWallpaperEngine
-                                        ? snap.weStatus.error || "Click Sync Active to detect Wallpaper Engine"
-                                        : "Native helper requires Equicord Desktop"}
+                                        ? snap.weStatus.error || t("Click Sync Active to detect Wallpaper Engine", "B\u1EA5m \u0110\u1ED3ng b\u1ED9 \u0111\u1EC3 nh\u1EADn di\u1EC7n Wallpaper Engine")
+                                        : t("Native helper requires Equicord Desktop", "T\u00EDnh n\u0103ng n\u00E0y c\u1EA7n Equicord Desktop")}
                             </span>
                         </div>
                         <div className="vc-vw-we-controls">
-                            <Button variant="primary" size="xs" onClick={() => void syncFromWallpaperEngine({ silent: false, forceRefresh: true })}>
-                                Sync Active
-                            </Button>
-                            <Button variant="secondary" size="xs" onClick={() => void rotateNextWeWallpaper(false)}>
-                                Next
-                            </Button>
-                            <Button
-                                variant={s.weAutoSync ? "positive" : "secondary"}
-                                size="xs"
-                                onClick={() => {
-                                    const next = !s.weAutoSync;
-                                    settings.store.weAutoSync = next;
-                                    syncWeAutoWatcher();
-                                    if (next) void syncFromWallpaperEngine({ silent: false, forceRefresh: true });
-                                    else showToast({ text: "Wallpaper Engine Auto-Sync turned off", variant: "default" });
-                                }}
-                            >
-                                {s.weAutoSync ? "Auto-Sync: ON" : "Auto-Sync: OFF"}
-                            </Button>
-                            <Button
-                                variant={snap.audioSyncRunning ? "positive" : "secondary"}
-                                size="xs"
-                                title={snap.audioSyncAvailable
-                                    ? "Real-time Windows WASAPI audio loopback spectrum (Rust sidecar)"
-                                    : "Rust WASAPI audio sidecar not found (using simulated spectrum fallback)"}
-                                onClick={() => {
-                                    const next = !s.weAudioSync;
-                                    settings.store.weAudioSync = next;
-                                    void syncAudioSidecarState(true);
-                                    showToast({
-                                        text: next ? "Enabled live Windows WASAPI audio sync" : "Switched to simulated audio fallback",
-                                        variant: "default"
-                                    });
-                                }}
-                            >
-                                {snap.audioSyncRunning ? "WASAPI Audio: ON" : (s.weAudioSync && !snap.audioSyncAvailable ? "Audio: Fallback" : "WASAPI Audio: OFF")}
-                            </Button>
-                            {snap.weOverride && (
-                                <Button variant="dangerSecondary" size="xs" onClick={() => void clearWeOverride(false)}>
-                                    Exit WE
+                            <VwTipWrap text={t(
+                                "Detect the wallpaper currently running on Wallpaper Engine and apply it to Discord right now.",
+                                "Nh\u1EADn di\u1EC7n v\u00E0 \u00E1p d\u1EE5ng ngay h\u00ECnh n\u1EC1n \u0111ang ch\u1EA1y trong Wallpaper Engine."
+                            )}>
+                                <Button variant="primary" size="xs" onClick={() => void syncFromWallpaperEngine({ silent: false, forceRefresh: true })}>
+                                    {t("Sync Active", "\u0110\u1ED3ng b\u1ED9")}
                                 </Button>
+                            </VwTipWrap>
+                            <VwTipWrap text={t(
+                                "Jump to the next wallpaper in your scanned Wallpaper Engine library.",
+                                "Chuy\u1EC3n nhanh sang h\u00ECnh n\u1EC1n k\u1EBF ti\u1EBFp trong th\u01B0 vi\u1EC7n Wallpaper Engine."
+                            )}>
+                                <Button variant="secondary" size="xs" onClick={() => void rotateNextWeWallpaper(false)}>
+                                    {t("Next", "K\u1EBF ti\u1EBFp")}
+                                </Button>
+                            </VwTipWrap>
+                            <VwTipWrap text={t(
+                                "When ON, whenever you switch wallpapers inside Wallpaper Engine, Discord automatically updates to match.",
+                                "Khi B\u1EACT, m\u1ED7i l\u1EA7n b\u1EA1n \u0111\u1ED5i h\u00ECnh n\u1EC1n trong Wallpaper Engine th\u00EC Discord c\u0169ng t\u1EF1 \u0111\u1ED5i theo."
+                            )}>
+                                <Button
+                                    variant={s.weAutoSync ? "positive" : "secondary"}
+                                    size="xs"
+                                    onClick={() => {
+                                        const next = !s.weAutoSync;
+                                        settings.store.weAutoSync = next;
+                                        syncWeAutoWatcher();
+                                        if (next) void syncFromWallpaperEngine({ silent: false, forceRefresh: true });
+                                        else showToast({ text: t("Wallpaper Engine Auto-Sync turned off", "\u0110\u00E3 t\u1EAFt T\u1EF1 \u0111\u1ED9ng \u0111\u1ED3ng b\u1ED9 Wallpaper Engine"), variant: "default" });
+                                    }}
+                                >
+                                    {s.weAutoSync ? t("Auto-Sync: ON", "T\u1EF1 \u0111\u1ED9ng: B\u1EACT") : t("Auto-Sync: OFF", "T\u1EF1 \u0111\u1ED9ng: T\u1EAET")}
+                                </Button>
+                            </VwTipWrap>
+                            <VwTipWrap text={snap.audioSyncAvailable
+                                ? t(
+                                    "Streams real-time Windows WASAPI audio spectrum (Rust sidecar) into audio-reactive WebGL scenes.",
+                                    "Truy\u1EC1n ph\u1ED5 \u00E2m thanh Windows WASAPI th\u1EDDi gian th\u1EF1c (Rust sidecar) \u0111\u1EC3 scene WebGL nh\u1EA3y theo nh\u1EA1c."
+                                )
+                                : t(
+                                    "Rust WASAPI audio sidecar not found (uses smooth simulated audio spectrum when enabled).",
+                                    "Kh\u00F4ng t\u00ECm th\u1EA5y Rust WASAPI sidecar (s\u1EBD d\u00F9ng ph\u1ED5 \u00E2m thanh gi\u1EA3 l\u1EADp m\u01B0\u1EE3t)."
+                                )}>
+                                <Button
+                                    variant={snap.audioSyncRunning ? "positive" : "secondary"}
+                                    size="xs"
+                                    onClick={() => {
+                                        const next = !s.weAudioSync;
+                                        settings.store.weAudioSync = next;
+                                        void syncAudioSidecarState(true);
+                                        showToast({
+                                            text: next
+                                                ? t("Enabled live Windows WASAPI audio sync", "\u0110\u00E3 b\u1EADt \u0111\u1ED3ng b\u1ED9 \u00E2m thanh Windows WASAPI")
+                                                : t("Switched to simulated audio fallback", "\u0110\u00E3 chuy\u1EC3n sang \u00E2m thanh gi\u1EA3 l\u1EADp"),
+                                            variant: "default"
+                                        });
+                                    }}
+                                >
+                                    {snap.audioSyncRunning
+                                        ? t("WASAPI Audio: ON", "\u00C2m thanh WASAPI: B\u1EACT")
+                                        : (s.weAudioSync && !snap.audioSyncAvailable
+                                            ? t("Audio: Fallback", "\u00C2m thanh: Gi\u1EA3 l\u1EADp")
+                                            : t("WASAPI Audio: OFF", "\u00C2m thanh WASAPI: T\u1EAET"))}
+                                </Button>
+                            </VwTipWrap>
+                            {snap.weOverride && (
+                                <VwTipWrap text={t(
+                                    "Stop using the Wallpaper Engine override and fall back to your local video or video URL.",
+                                    "Tho\u00E1t ch\u1EBF \u0111\u1ED9 Wallpaper Engine v\u00E0 quay l\u1EA1i video n\u1ED9i b\u1ED9 ho\u1EB7c URL m\u1EB7c \u0111\u1ECBnh."
+                                )}>
+                                    <Button variant="dangerSecondary" size="xs" onClick={() => void clearWeOverride(false)}>
+                                        {t("Exit WE", "Tho\u00E1t WE")}
+                                    </Button>
+                                </VwTipWrap>
                             )}
                         </div>
                     </div>
@@ -3808,35 +4303,43 @@ function VideoWallpaperControlDeck() {
                                 ["webgl", "Live WebGL"],
                                 ["living", "Living 4K"],
                                 ["animated", "GIF"],
-                                ["static", "Still"]
+                                ["static", t("Still", "\u1EA2nh t\u0129nh")]
                             ] as const).map(([modeVal, label]) => (
-                                <button
-                                    key={modeVal}
-                                    type="button"
-                                    className="vc-vw-seg-btn"
-                                    data-active={(s.weSceneMode || "webgl") === modeVal}
-                                    onClick={() => {
-                                        if ((s.weSceneMode || "webgl") === modeVal) return;
-                                        settings.store.weSceneMode = modeVal;
-                                        if (activeWeOverride) void reapplyCurrentWeWallpaper(false);
-                                    }}
-                                >
-                                    {label}
-                                </button>
+                                <Tooltip key={modeVal} text={sceneModeTooltips[modeVal]}>
+                                    {tooltipProps => (
+                                        <button
+                                            {...tooltipProps}
+                                            type="button"
+                                            className="vc-vw-seg-btn"
+                                            data-active={(s.weSceneMode || "webgl") === modeVal}
+                                            onClick={() => {
+                                                if ((s.weSceneMode || "webgl") === modeVal) return;
+                                                settings.store.weSceneMode = modeVal;
+                                                if (activeWeOverride) void reapplyCurrentWeWallpaper(false);
+                                            }}
+                                        >
+                                            {label}
+                                        </button>
+                                    )}
+                                </Tooltip>
                             ))}
                         </div>
                         {snap.weStatus.monitors.length > 1 && snap.weStatus.monitors.map(mon => (
-                            <Button
-                                key={mon}
-                                variant={(s.weMonitor === mon || (s.weMonitor === "auto" && snap.weStatus.monitor === mon)) ? "primary" : "secondary"}
-                                size="xs"
-                                onClick={() => {
-                                    settings.store.weMonitor = mon;
-                                    void syncFromWallpaperEngine({ silent: false, forceRefresh: true });
-                                }}
-                            >
-                                {mon}
-                            </Button>
+                            <VwTipWrap key={mon} text={t(
+                                `Sync from Wallpaper Engine ${mon}`,
+                                `\u0110\u1ED3ng b\u1ED9 Wallpaper Engine t\u1EEB m\u00E0n h\u00ECnh ${mon}`
+                            )}>
+                                <Button
+                                    variant={(s.weMonitor === mon || (s.weMonitor === "auto" && snap.weStatus.monitor === mon)) ? "primary" : "secondary"}
+                                    size="xs"
+                                    onClick={() => {
+                                        settings.store.weMonitor = mon;
+                                        void syncFromWallpaperEngine({ silent: false, forceRefresh: true });
+                                    }}
+                                >
+                                    {mon}
+                                </Button>
+                            </VwTipWrap>
                         ))}
                     </div>
 
@@ -3844,22 +4347,30 @@ function VideoWallpaperControlDeck() {
                         <input
                             className="vc-vw-name-input"
                             type="text"
-                            placeholder="Search Wallpaper Engine library..."
+                            placeholder={t("Search Wallpaper Engine library...", "T\u00ECm trong th\u01B0 vi\u1EC7n Wallpaper Engine...")}
                             value={weSearch}
                             onChange={e => setWeSearch(e.target.value)}
                         />
-                        <Button variant={weFilter === "all" ? "primary" : "secondary"} size="xs" onClick={() => setWeFilter("all")}>
-                            All ({weItems.length})
-                        </Button>
-                        <Button variant={weFilter === "animated" ? "primary" : "secondary"} size="xs" onClick={() => setWeFilter("animated")}>
-                            Animated ({weAnimCount})
-                        </Button>
-                        <Button variant={weFilter === "video" ? "primary" : "secondary"} size="xs" onClick={() => setWeFilter("video")}>
-                            WebGL/Video ({weVideoCount})
-                        </Button>
-                        <Button variant="secondary" size="xs" onClick={() => void loadWeLibrary(false)}>
-                            {weLoading ? "..." : "Refresh"}
-                        </Button>
+                        <VwTipWrap text={t("Show every scanned Wallpaper Engine item", "Hi\u1EC3n th\u1ECB t\u1EA5t c\u1EA3 h\u00ECnh n\u1EC1n trong th\u01B0 vi\u1EC7n")}>
+                            <Button variant={weFilter === "all" ? "primary" : "secondary"} size="xs" onClick={() => setWeFilter("all")}>
+                                {t("All", "T\u1EA5t c\u1EA3")} ({weItems.length})
+                            </Button>
+                        </VwTipWrap>
+                        <VwTipWrap text={t("Filter to animated, video, or interactive items", "Ch\u1EC9 l\u1ECDc c\u00E1c h\u00ECnh n\u1EC1n c\u00F3 chuy\u1EC3n \u0111\u1ED9ng")}>
+                            <Button variant={weFilter === "animated" ? "primary" : "secondary"} size="xs" onClick={() => setWeFilter("animated")}>
+                                {t("Animated", "Chuy\u1EC3n \u0111\u1ED9ng")} ({weAnimCount})
+                            </Button>
+                        </VwTipWrap>
+                        <VwTipWrap text={t("Filter to 60fps Video, Web, or Live WebGL Scene wallpapers", "Ch\u1EC9 l\u1ECDc c\u00E1c h\u00ECnh n\u1EC1n Video / Web / Live WebGL")}>
+                            <Button variant={weFilter === "video" ? "primary" : "secondary"} size="xs" onClick={() => setWeFilter("video")}>
+                                WebGL/Video ({weVideoCount})
+                            </Button>
+                        </VwTipWrap>
+                        <VwTipWrap text={t("Rescan Steam workshop & Wallpaper Engine folders", "Qu\u00E9t l\u1EA1i th\u01B0 m\u1EE5c Wallpaper Engine tr\u00EAn \u1ED5 \u0111\u0129a")}>
+                            <Button variant="secondary" size="xs" onClick={() => void loadWeLibrary(false)}>
+                                {weLoading ? "..." : t("Refresh", "L\u00E0m m\u1EDBi")}
+                            </Button>
+                        </VwTipWrap>
                     </div>
 
                     {weItems.length > 0 ? (
@@ -3889,38 +4400,49 @@ function VideoWallpaperControlDeck() {
                                         ? item.sceneFullUrl
                                         : "";
                                 return (
-                                    <button
+                                    <Tooltip
                                         key={item.folderPath}
-                                        type="button"
-                                        className="vc-vw-we-card"
-                                        data-selected={snap.weOverride?.folderPath?.toLowerCase() === item.folderPath.toLowerCase()}
-                                        onMouseEnter={() => { if (warmUrl) scheduleWarmVideo(warmUrl, 120); }}
-                                        onPointerDown={() => { if (warmUrl) scheduleWarmVideo(warmUrl, 0); }}
-                                        onClick={() => void applyWallpaperEngineItem(item, false)}
+                                        text={`${item.title} [${badgeText}] - ${t("Click to apply immediately", "B\u1EA5m \u0111\u1EC3 \u00E1p d\u1EE5ng ngay")}`}
                                     >
-                                        <div className="vc-vw-we-thumb-wrap">
-                                            {(item.previewUrl || item.sceneFullUrl) && (
-                                                <img className="vc-vw-we-thumb" src={item.previewUrl || item.sceneFullUrl} alt="" loading="lazy" />
-                                            )}
-                                            <span className="vc-vw-we-kind" data-kind={badgeKind}>{badgeText}</span>
-                                        </div>
-                                        <div className="vc-vw-we-card-meta">
-                                            <span className="vc-vw-lib-name" title={item.title}>{item.title}</span>
-                                            <span className="vc-vw-lib-sub">
-                                                {item.isActive ? "Active - " : ""}
-                                                {formatBytes(item.fileSize)}
-                                            </span>
-                                        </div>
-                                    </button>
+                                        {tooltipProps => (
+                                            <button
+                                                {...tooltipProps}
+                                                type="button"
+                                                className="vc-vw-we-card"
+                                                data-selected={snap.weOverride?.folderPath?.toLowerCase() === item.folderPath.toLowerCase()}
+                                                onMouseEnter={() => { if (warmUrl) scheduleWarmVideo(warmUrl, 120); }}
+                                                onPointerDown={() => { if (warmUrl) scheduleWarmVideo(warmUrl, 0); }}
+                                                onClick={() => void applyWallpaperEngineItem(item, false)}
+                                            >
+                                                <div className="vc-vw-we-thumb-wrap">
+                                                    {(item.previewUrl || item.sceneFullUrl) && (
+                                                        <img className="vc-vw-we-thumb" src={item.previewUrl || item.sceneFullUrl} alt="" loading="lazy" />
+                                                    )}
+                                                    <span className="vc-vw-we-kind" data-kind={badgeKind}>{badgeText}</span>
+                                                </div>
+                                                <div className="vc-vw-we-card-meta">
+                                                    <span className="vc-vw-lib-name">{item.title}</span>
+                                                    <span className="vc-vw-lib-sub">
+                                                        {item.isActive ? t("Active - ", "\u0110ang d\u00F9ng - ") : ""}
+                                                        {formatBytes(item.fileSize)}
+                                                    </span>
+                                                </div>
+                                            </button>
+                                        )}
+                                    </Tooltip>
                                 );
                             })}
                         </div>
                     ) : (
                         <div className="vc-vw-empty-box">
-                            <span>{weLoading ? "Scanning Wallpaper Engine folders..." : "No wallpapers loaded yet."}</span>
+                            <span>
+                                {weLoading
+                                    ? t("Scanning Wallpaper Engine folders...", "\u0110ang qu\u00E9t th\u01B0 m\u1EE5c Wallpaper Engine...")
+                                    : t("No wallpapers loaded yet.", "Ch\u01B0a t\u1EA3i h\u00ECnh n\u1EC1n n\u00E0o.")}
+                            </span>
                             {!weLoading && (
                                 <Button variant="secondary" size="xs" onClick={() => void loadWeLibrary(false)}>
-                                    Scan Wallpaper Engine Library
+                                    {t("Scan Wallpaper Engine Library", "Qu\u00E9t th\u01B0 vi\u1EC7n Wallpaper Engine")}
                                 </Button>
                             )}
                         </div>
@@ -3939,15 +4461,26 @@ function VideoWallpaperControlDeck() {
                                             <span className="vc-vw-accent-dot" style={{ background: snap.activeAccentColor }} title={`Scheme Color: ${snap.activeAccentColor}`} />
                                         )}
                                         {snap.weOverride.title}
+                                        <VwHintBadge
+                                            text={t(
+                                                "Native User Properties imported directly from this wallpaper's project.json. Edits apply live and save per wallpaper.",
+                                                "Thu\u1ED9c t\u00EDnh g\u1ED1c t\u1EEB project.json c\u1EE7a Wallpaper Engine. M\u1ECDi ch\u1EC9nh s\u1EEDa \u00E1p d\u1EE5ng tr\u1EF1c ti\u1EBFp v\u00E0 t\u1EF1 l\u01B0u ri\u00EAng theo t\u1EEBng h\u00ECnh n\u1EC1n."
+                                            )}
+                                        />
                                     </span>
                                     <span className="vc-vw-we-sub">
-                                        {interactivePropsCount} native Wallpaper Engine properties (changes apply live)
+                                        {t(
+                                            `${interactivePropsCount} native Wallpaper Engine properties (changes apply live)`,
+                                            `${interactivePropsCount} thu\u1ED9c t\u00EDnh Wallpaper Engine g\u1ED1c (\u00E1p d\u1EE5ng tr\u1EF1c ti\u1EBFp)`
+                                        )}
                                     </span>
                                 </div>
                                 {hasPropOverrides && (
-                                    <Button variant="secondary" size="xs" onClick={() => void resetWePropertyOverrides()}>
-                                        Reset WE Props
-                                    </Button>
+                                    <VwTipWrap text={t("Restore all custom properties back to Wallpaper Engine defaults", "Kh\u00F4i ph\u1EE5c m\u1ECDi thu\u1ED9c t\u00EDnh v\u1EC1 gi\u00E1 tr\u1ECB g\u1ED1c")}>
+                                        <Button variant="secondary" size="xs" onClick={() => void resetWePropertyOverrides()}>
+                                            {t("Reset WE Props", "\u0110\u1EB7t l\u1EA1i thu\u1ED9c t\u00EDnh")}
+                                        </Button>
+                                    </VwTipWrap>
                                 )}
                             </div>
 
@@ -4066,12 +4599,18 @@ function VideoWallpaperControlDeck() {
                         <div className="vc-vw-empty-box">
                             <span>
                                 {snap.weOverride
-                                    ? `"${snap.weOverride.title}" has no configurable Wallpaper Engine properties.`
-                                    : "Sync a Wallpaper Engine wallpaper to customize its native properties here."}
+                                    ? t(
+                                        `"${snap.weOverride.title}" has no configurable Wallpaper Engine properties.`,
+                                        `"${snap.weOverride.title}" kh\u00F4ng c\u00F3 thu\u1ED9c t\u00EDnh t\u00F9y ch\u1EC9nh n\u00E0o.`
+                                    )
+                                    : t(
+                                        "Sync a Wallpaper Engine wallpaper to customize its native properties here.",
+                                        "H\u00E3y \u0111\u1ED3ng b\u1ED9 m\u1ED9t h\u00ECnh n\u1EC1n Wallpaper Engine \u0111\u1EC3 t\u00F9y ch\u1EC9nh thu\u1ED9c t\u00EDnh t\u1EA1i \u0111\u00E2y."
+                                    )}
                             </span>
                             {!snap.weOverride && (
                                 <Button variant="primary" size="xs" onClick={() => void syncFromWallpaperEngine({ silent: false, forceRefresh: true })}>
-                                    Sync Active Wallpaper
+                                    {t("Sync Active Wallpaper", "\u0110\u1ED3ng b\u1ED9 h\u00ECnh n\u1EC1n hi\u1EC7n t\u1EA1i")}
                                 </Button>
                             )}
                         </div>
@@ -4081,28 +4620,52 @@ function VideoWallpaperControlDeck() {
 
             {activeTab === "looks" && (
                 <div className="vc-vw-surface">
-                    <div className="vc-vw-section-label">Look Presets for Liquid Glass+</div>
+                    <div className="vc-vw-section-header">
+                        <span className="vc-vw-section-label">
+                            {t("Look Presets for Liquid Glass+", "B\u1ED9 l\u1ECDc nhanh cho Liquid Glass+")}
+                            <VwHintBadge
+                                text={t(
+                                    "One-click optical filter presets tuning brightness, blur, contrast, vignette, and speed for readability over glass.",
+                                    "B\u1ED9 l\u1ECDc quang h\u1ECDc 1 ch\u1EA1m gi\u00FAp c\u00E2n ch\u1EC9nh s\u00E1ng, m\u1EDD n\u1EC1n, vi\u1EC1n t\u1ED1i v\u00E0 t\u1ED1c \u0111\u1ED9 \u0111\u1EC3 ch\u1EEF chat d\u1EC5 \u0111\u1ECDc nh\u1EA5t."
+                                )}
+                            />
+                        </span>
+                    </div>
                     <div className="vc-vw-looks-grid">
                         {LOOK_PRESETS.map(preset => (
-                            <button
-                                key={preset.id}
-                                type="button"
-                                className="vc-vw-look-btn"
-                                onClick={() => {
-                                    applyFilterValues(preset.filters);
-                                    handleVisualSettingChange();
-                                    showToast({ text: `Applied look: ${preset.label}`, variant: "success" });
-                                }}
-                            >
-                                <span className="vc-vw-look-title">{preset.label}</span>
-                                <span className="vc-vw-look-hint">{lookHints[preset.id] || "Preset"}</span>
-                            </button>
+                            <Tooltip key={preset.id} text={lookTooltips[preset.id] || preset.label}>
+                                {tooltipProps => (
+                                    <button
+                                        {...tooltipProps}
+                                        type="button"
+                                        className="vc-vw-look-btn"
+                                        onClick={() => {
+                                            applyFilterValues(preset.filters);
+                                            handleVisualSettingChange();
+                                            const title = lookTitles[preset.id] || preset.label;
+                                            showToast({ text: `${t("Applied look", "\u0110\u00E3 \u00E1p d\u1EE5ng")}: ${title}`, variant: "success" });
+                                        }}
+                                    >
+                                        <span className="vc-vw-look-title">{lookTitles[preset.id] || preset.label}</span>
+                                        <span className="vc-vw-look-hint">{lookHints[preset.id] || "Preset"}</span>
+                                    </button>
+                                )}
+                            </Tooltip>
                         ))}
                     </div>
 
                     <div className="vc-vw-perf-bar">
                         <div className="vc-vw-perf-group">
-                            <span className="vc-vw-perf-label">WebGL FPS</span>
+                            <Tooltip text={t(
+                                "Cap frame rate of Live WebGL scenes. Lowering to 30 FPS halves GPU usage while staying smooth.",
+                                "Gi\u1EDBi h\u1EA1n FPS c\u1EE7a scene Live WebGL. Ch\u1ECDn 30 FPS s\u1EBD gi\u1EA3m m\u1ED9t n\u1EEDa t\u1EA3i GPU m\u00E0 v\u1EABn m\u01B0\u1EE3t."
+                            )}>
+                                {tooltipProps => (
+                                    <span {...tooltipProps} className="vc-vw-perf-label">
+                                        WebGL FPS <span className="vc-vw-hint-inline">?</span>
+                                    </span>
+                                )}
+                            </Tooltip>
                             <div className="vc-vw-segmented">
                                 {([60, 30, 15] as const).map(fpsVal => (
                                     <button
@@ -4121,15 +4684,24 @@ function VideoWallpaperControlDeck() {
                             </div>
                         </div>
                         <div className="vc-vw-perf-group">
-                            <span className="vc-vw-perf-label">Render Scale</span>
+                            <Tooltip text={t(
+                                "Internal WebGL resolution scale. Using 0.75x keeps shaders soft behind frosted glass while drastically saving GPU power.",
+                                "T\u1EF7 l\u1EC7 ph\u00E2n gi\u1EA3i n\u1ED9i b\u1ED9 WebGL. M\u1EE9c 0.75x cho \u0111\u1ED9 m\u01B0\u1EE3t cao sau l\u1EDBp k\u00EDnh m\u1EDD v\u00E0 ti\u1EBFt ki\u1EC7m GPU r\u1EA5t t\u1ED1t."
+                            )}>
+                                {tooltipProps => (
+                                    <span {...tooltipProps} className="vc-vw-perf-label">
+                                        {t("Render Scale", "T\u1EF7 l\u1EC7 Render")} <span className="vc-vw-hint-inline">?</span>
+                                    </span>
+                                )}
+                            </Tooltip>
                             <div className="vc-vw-segmented">
                                 {([
-                                    [0, "Auto"],
+                                    [0, t("Auto", "T\u1EF1 \u0111\u1ED9ng")],
                                     [1, "1.0x"],
                                     [0.75, "0.75x"]
                                 ] as const).map(([dprVal, lbl]) => (
                                     <button
-                                        key={lbl}
+                                        key={String(dprVal)}
                                         type="button"
                                         className="vc-vw-seg-btn"
                                         data-active={(Number(s.webglRenderScale) || 0) === dprVal}
@@ -4146,10 +4718,22 @@ function VideoWallpaperControlDeck() {
                     </div>
 
                     <div className="vc-vw-section-header">
-                        <span className="vc-vw-section-label">Saved Presets ({snap.library.length})</span>
+                        <span className="vc-vw-section-label">
+                            {t("Saved Presets", "Preset \u0111\u00E3 l\u01B0u")} ({snap.library.length})
+                            <VwHintBadge
+                                text={t(
+                                    "Save your favorite wallpaper URL or local video together with custom filter settings, or export/import presets as JSON files.",
+                                    "L\u01B0u l\u1EA1i URL h\u00ECnh n\u1EC1n ho\u1EB7c video n\u1ED9i b\u1ED9 k\u00E8m b\u1ED9 l\u1ECDc hi\u1EC7n t\u1EA1i, ho\u1EB7c xu\u1EA5t/nh\u1EADp file JSON \u0111\u1EC3 chia s\u1EBB."
+                                )}
+                            />
+                        </span>
                         <div className="vc-vw-actions">
-                            <Button variant="secondary" size="xs" onClick={exportUrlPresets}>Export JSON</Button>
-                            <Button variant="secondary" size="xs" onClick={() => importInputRef.current?.click()}>Import JSON</Button>
+                            <VwTipWrap text={t("Download saved presets as a shareable .json file", "T\u1EA3i xu\u1ED1ng c\u00E1c preset \u0111\u00E3 l\u01B0u d\u1EA1ng file .json")}>
+                                <Button variant="secondary" size="xs" onClick={exportUrlPresets}>{t("Export JSON", "Xu\u1EA5t JSON")}</Button>
+                            </VwTipWrap>
+                            <VwTipWrap text={t("Load presets from a previously exported .json file", "N\u1EA1p th\u00EAm preset t\u1EEB file .json")}>
+                                <Button variant="secondary" size="xs" onClick={() => importInputRef.current?.click()}>{t("Import JSON", "Nh\u1EADp JSON")}</Button>
+                            </VwTipWrap>
                         </div>
                     </div>
 
@@ -4157,48 +4741,54 @@ function VideoWallpaperControlDeck() {
                         <input
                             className="vc-vw-name-input"
                             type="text"
-                            placeholder="Preset name (leave blank to auto-name)..."
+                            placeholder={t("Preset name (leave blank to auto-name)...", "T\u00EAn preset (\u0111\u1EC3 tr\u1ED1ng s\u1EBD t\u1EF1 \u0111\u1EB7t)...")}
                             value={presetName}
                             onChange={e => setPresetName(e.target.value)}
                         />
-                        <Button
-                            variant="primary"
-                            size="xs"
-                            onClick={() => {
-                                void saveCurrentToLibrary(presetName).then(() => setPresetName(""));
-                            }}
-                        >
-                            Save Current
-                        </Button>
+                        <VwTipWrap text={t("Snapshot your active wallpaper source & current optical sliders into your preset library", "L\u01B0u ngu\u1ED3n h\u00ECnh n\u1EC1n hi\u1EC7n t\u1EA1i v\u00E0 to\u00E0n b\u1ED9 th\u00F4ng s\u1ED1 b\u1ED9 l\u1ECDc v\u00E0o th\u01B0 vi\u1EC7n")}>
+                            <Button
+                                variant="primary"
+                                size="xs"
+                                onClick={() => {
+                                    void saveCurrentToLibrary(presetName).then(() => setPresetName(""));
+                                }}
+                            >
+                                {t("Save Current", "L\u01B0u hi\u1EC7n t\u1EA1i")}
+                            </Button>
+                        </VwTipWrap>
                     </div>
 
                     {snap.library.length > 0 && (
                         <div className="vc-vw-library">
                             {snap.library.map(item => (
-                                <div
-                                    key={item.id}
-                                    className="vc-vw-lib-item"
-                                    data-active={snap.activePresetId === item.id}
-                                    onClick={() => void activateLibraryPreset(item)}
-                                >
-                                    <div className="vc-vw-lib-info">
-                                        <span className="vc-vw-lib-name">{item.name}</span>
-                                        <span className="vc-vw-lib-sub">
-                                            {item.kind === "local" ? `Local - ${formatBytes(item.fileSize || 0)}` : "Remote URL"}
-                                        </span>
-                                    </div>
-                                    <button
-                                        className="vc-vw-lib-del"
-                                        type="button"
-                                        aria-label={`Delete ${item.name}`}
-                                        onClick={e => {
-                                            e.stopPropagation();
-                                            void deleteLibraryPreset(item.id);
-                                        }}
-                                    >
-                                        x
-                                    </button>
-                                </div>
+                                <Tooltip key={item.id} text={t(`Click to switch to preset "${item.name}"`, `B\u1EA5m \u0111\u1EC3 \u00E1p d\u1EE5ng preset "${item.name}"`)}>
+                                    {tooltipProps => (
+                                        <div
+                                            {...tooltipProps}
+                                            className="vc-vw-lib-item"
+                                            data-active={snap.activePresetId === item.id}
+                                            onClick={() => void activateLibraryPreset(item)}
+                                        >
+                                            <div className="vc-vw-lib-info">
+                                                <span className="vc-vw-lib-name">{item.name}</span>
+                                                <span className="vc-vw-lib-sub">
+                                                    {item.kind === "local" ? `${t("Local", "M\u00E1y")} - ${formatBytes(item.fileSize || 0)}` : t("Remote URL", "URL Tr\u1EF1c tuy\u1EBFn")}
+                                                </span>
+                                            </div>
+                                            <button
+                                                className="vc-vw-lib-del"
+                                                type="button"
+                                                aria-label={`${t("Delete", "X\u00F3a")} ${item.name}`}
+                                                onClick={e => {
+                                                    e.stopPropagation();
+                                                    void deleteLibraryPreset(item.id);
+                                                }}
+                                            >
+                                                x
+                                            </button>
+                                        </div>
+                                    )}
+                                </Tooltip>
                             ))}
                         </div>
                     )}
@@ -4595,6 +5185,31 @@ const settings = definePluginSettings({
         type: OptionType.STRING,
         description: "Optional custom path to Wallpaper Engine folder or config.json (leave blank for Steam auto-detect)",
         default: ""
+    },
+    standaloneGlassShell: {
+        type: OptionType.SELECT,
+        description: "Built-in Liquid Glass UI transparency when no external glass theme (Dapple / LiquidGlass-Plus) is enabled",
+        options: [
+            { label: "Auto - Enable automatically when no transparent theme is active (Recommended)", value: "auto", default: true },
+            { label: "Force On - Always apply built-in frosted glass panels", value: "on" },
+            { label: "Off - Wallpaper only (use your own custom theme)", value: "off" }
+        ],
+        onChange: () => {
+            syncStandaloneShellState();
+            notifyUi();
+        }
+    },
+    uiLanguage: {
+        type: OptionType.SELECT,
+        description: "Control Deck interface & hover guide language (Auto follows Discord locale, or force English / Ti\u1EBFng Vi\u1EC7t)",
+        options: [
+            { label: "Auto (System / Discord Locale)", value: "auto", default: true },
+            { label: "English", value: "en" },
+            { label: "Ti\u1EBFng Vi\u1EC7t (Vietnamese)", value: "vi" }
+        ],
+        onChange: () => {
+            notifyUi();
+        }
     }
 });
 

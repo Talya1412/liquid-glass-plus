@@ -56,6 +56,8 @@
   - [`texDecoder.wasm`](plugins/VideoWallpaper/rust-wasm/src/lib.rs) (`13.5 KB`, `#![no_std]`): Accelerates `LZ4` + `DXT1`/`DXT3`/`DXT5`/`RGBA`/`RG88`/`R8`, box downsampling, 4096-bucket dominant-color, luminance & directional light-angle extraction, 2D SDF lens PNG generation, and PNG CRC32.
   - [`vw-audio-sidecar.exe`](plugins/VideoWallpaper/rust-audio/src/main.rs): Captures desktop `WASAPI` loopback + 1024-pt Hann FFT (`bass`/`mid`/`treble`/`beat`) and drives hardware `VK_MEDIA_*` keys.
 - **GPU-First Runtime & Controls**: Offscreen `48x27` `ctx.filter` ambient `contain` backdrop (`filter: none` in DOM), `1.0x`-capped Auto WebGL DPR, LongTask `liveUiGuard`, modal occlusion throttling, conditional WE properties (`weCond.ts`), and `/wallpaper` commands.
+- **Standalone Glass Shell**: `VideoWallpaper` works on vanilla Discord/Equicord with **no extra theme**. When no external glass theme (Dapple / LiquidGlass-Plus) is detected, it makes Discord's app frame transparent and adds single-pass frosted glass panels (dark + light). Setting `standaloneGlassShell`: `auto` (default) / `on` / `off`.
+- **Hover Guides & Vietnamese UI**: Every Control Deck button, mode, look preset and section shows a hover tooltip explaining what it does. Switch between **EN / VI** live from the Control Deck header (setting `uiLanguage`: `auto` / `en` / `vi`).
 
     </td>
   </tr>

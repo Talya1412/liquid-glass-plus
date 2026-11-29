@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.10.0 — Standalone Glass Shell, Hover Guides & Vietnamese UI
+- **Standalone Glass Shell (`plugins/VideoWallpaper/index.tsx`)**: `VideoWallpaper` now looks right on vanilla Discord/Equicord without Dapple / LiquidGlass-Plus. New `syncStandaloneShellState()` sets `data-vw-standalone="true"` on `<html>` (only while a wallpaper is active) and scoped CSS makes the app frame transparent and adds single-pass frosted panels for sidebar, chat, members, composer, menus and modals (dark + `theme-light`). New setting `standaloneGlassShell`: `auto` (default; yields to external glass themes) / `on` / `off`. A header pill in the Control Deck shows the current state and cycles the mode on click.
+- **Hover Guides**: Tooltips on every Control Deck button, fit mode, tab, scene mode, filter, look preset, WebGL FPS / Render Scale control and library action, plus `?` hint badges on section headers.
+- **Vietnamese Language Option**: New setting `uiLanguage` (`auto` / `en` / `vi`) and an `EN | VI` switcher in the Control Deck header. Covers UI labels, tooltips, look presets, status pills, empty states and toasts. All Vietnamese strings are `\uXXXX` escapes so the pure-ASCII CI check still passes.
+
 ## v2.9.1 — Edge-to-Edge Fit Tolerance & Top/Bottom Border Bleed Fix
 - **Fixed Top & Bottom Edge Letterbox Bleed (`plugins/VideoWallpaper/index.tsx`)**:
   - Updated `syncContainLayout()` and `getWebWallGlFit()` so `fitMode: "contain"` cleanly fills edge-to-edge (`cover`, zero top/bottom letterbox gap or mask fade) for widescreen/near-aspect wallpapers (`0.85x .. 1.28x` of window aspect ratio, such as `16:9` inside taskbar-sized or `16:10` Discord windows), while preserving ambient side-fill for portrait `9:16` media.
