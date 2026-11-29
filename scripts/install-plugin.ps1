@@ -32,7 +32,45 @@ Get-ChildItem -File $srcPluginDir | ForEach-Object {
     Copy-Item -Force $_.FullName (Join-Path $destPluginDir $_.Name)
 }
 
+foreach ($sub in @('rust-wasm', 'rust-audio')) {
+    $subSrc = Join-Path $srcPluginDir $sub
+    if (Test-Path $subSrc) {
+        $subDest = Join-Path $destPluginDir $sub
+        New-Item -ItemType Directory -Force -Path $subDest | Out-Null
+        Get-ChildItem -File $subSrc | ForEach-Object { Copy-Item -Force $_.FullName (Join-Path $subDest $_.Name) }
+        $srcCode = Join-Path $subSrc 'src'
+        if (Test-Path $srcCode) {
+            $srcCodeDest = Join-Path $subDest 'src'
+            New-Item -ItemType Directory -Force -Path $srcCodeDest | Out-Null
+            Get-ChildItem -File $srcCode | ForEach-Object { Copy-Item -Force $_.FullName (Join-Path $srcCodeDest $_.Name) }
+        }
+    }
+}
+
 Write-Host "Installed VideoWallpaper to: $destPluginDir" -ForegroundColor Green
+
+$cargoCmd = Get-Command cargo -ErrorAction SilentlyContinue
+if ($cargoCmd -and $IsWindows -ne $false) {
+    $audioCrate = Join-Path $destPluginDir 'rust-audio'
+    if (Test-Path (Join-Path $audioCrate 'Cargo.toml')) {
+        Write-Host 'Building optional Rust WASAPI audio sidecar...' -ForegroundColor DarkCyan
+        Push-Location $audioCrate
+        try {
+            & $cargoCmd.Source build --release 2>$null
+            $builtExe = Join-Path $audioCrate 'target\release\vw-audio-sidecar.exe'
+            if ($LASTEXITCODE -eq 0 -and (Test-Path $builtExe)) {
+                $binDir = Join-Path $env:APPDATA 'Equicord\bin'
+                New-Item -ItemType Directory -Force -Path $binDir | Out-Null
+                Copy-Item -Force $builtExe (Join-Path $binDir 'vw-audio-sidecar.exe')
+                Write-Host "Installed WASAPI sidecar to: $binDir\vw-audio-sidecar.exe" -ForegroundColor Green
+            }
+        } catch {
+            Write-Host 'Skipping WASAPI sidecar build (toolchain linker unavailable; simulated audio fallback stays active).' -ForegroundColor Yellow
+        } finally {
+            Pop-Location
+        }
+    }
+}
 
 if (-not $SkipBuild) {
     $pnpmCmd = Get-Command pnpm -ErrorAction SilentlyContinue

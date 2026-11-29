@@ -75,6 +75,92 @@
     let pendingErrorWatchdog = null;
     let statsTimer = null;
     let deadTicks = 0;
+    let audioUrl = params.get("audioUrl") || "";
+    let audioPollTimer = null;
+    let audioInFlight = false;
+    let audioInstalled = false;
+    let audioHealthy = false;
+    let audioFailCount = 0;
+    const audioLeft = new Float32Array(64);
+    const audioRight = new Float32Array(64);
+    const audioSnapshot = { left: audioLeft, right: audioRight };
+
+    const uninstallAudioSource = () => {
+        audioHealthy = false;
+        audioLeft.fill(0);
+        audioRight.fill(0);
+        if (audioInstalled) {
+            audioInstalled = false;
+            try {
+                scene.setAudio(null);
+            } catch {
+                // ignore
+            }
+        }
+    };
+
+    const installAudioSource = () => {
+        if (audioInstalled) return;
+        audioInstalled = true;
+        try {
+            scene.setAudio({
+                snapshot() {
+                    return audioHealthy ? audioSnapshot : null;
+                }
+            });
+        } catch {
+            audioInstalled = false;
+        }
+    };
+
+    const stopAudioLoop = () => {
+        if (audioPollTimer) {
+            clearInterval(audioPollTimer);
+            audioPollTimer = null;
+        }
+        uninstallAudioSource();
+    };
+
+    const pollAudioOnce = () => {
+        if (!audioUrl || !settled || desiredPaused || document.hidden || audioInFlight) return;
+        audioInFlight = true;
+        fetch(audioUrl, { cache: "no-store" })
+            .then(res => (res.ok ? res.arrayBuffer() : null))
+            .then(buf => {
+                if (!buf || buf.byteLength < 512) {
+                    audioFailCount++;
+                    if (audioFailCount >= 10) audioHealthy = false;
+                    return;
+                }
+                const f32 = new Float32Array(buf, 0, 128);
+                audioLeft.set(f32.subarray(0, 64));
+                audioRight.set(f32.subarray(64, 128));
+                audioFailCount = 0;
+                audioHealthy = true;
+            })
+            .catch(() => {
+                audioFailCount++;
+                if (audioFailCount >= 10) audioHealthy = false;
+            })
+            .finally(() => {
+                audioInFlight = false;
+            });
+    };
+
+    const syncAudioLoop = nextUrl => {
+        if (typeof nextUrl === "string") audioUrl = nextUrl.trim();
+        else if (nextUrl === null) audioUrl = "";
+
+        if (!audioUrl) {
+            stopAudioLoop();
+            return;
+        }
+        installAudioSource();
+        if (!audioPollTimer) {
+            audioPollTimer = setInterval(pollAudioOnce, 25);
+        }
+        pollAudioOnce();
+    };
 
     let currentQuality = {
         antiAliasing: normalizeAa(params.get("aa")),
@@ -106,6 +192,7 @@
             clearInterval(statsTimer);
             statsTimer = null;
         }
+        stopAudioLoop();
     };
 
     const fail = err => {
@@ -171,6 +258,7 @@
         const height = (info && Number(info.height)) || (scene.canvas && scene.canvas.height) || 0;
         postEvent("ready", { width, height });
         startStatsLoop();
+        syncAudioLoop(audioUrl);
     }).catch(fail);
 
     window.addEventListener("message", ev => {
@@ -217,6 +305,9 @@
                     currentQuality = nextQ;
                     scene.setQuality(nextQ);
                 }
+            }
+            if (data.audioUrl !== undefined) {
+                syncAudioLoop(data.audioUrl === null ? null : String(data.audioUrl || ""));
             }
             if (data.properties && typeof data.properties === "object") {
                 const flat = flattenProps(data.properties);

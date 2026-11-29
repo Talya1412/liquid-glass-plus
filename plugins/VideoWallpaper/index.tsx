@@ -134,6 +134,8 @@ interface StatusSnapshot {
     liveFps: number | null;
     activePresetId: string | null;
     library: LibraryPreset[];
+    audioSyncAvailable: boolean;
+    audioSyncRunning: boolean;
 }
 
 interface LookPreset {
@@ -277,7 +279,9 @@ function getSnapshot(): StatusSnapshot {
         resolution: currentResolution,
         liveFps: currentLiveFps,
         activePresetId,
-        library: libraryPresets
+        library: libraryPresets,
+        audioSyncAvailable,
+        audioSyncRunning: Boolean(currentAudioUrl)
     };
 }
 
@@ -776,6 +780,30 @@ function retireInactiveStages(keep: StageKind) {
     else retireStageTimer = window.setTimeout(clearUnused, delayMs);
 }
 
+let currentAudioUrl: string | null = null;
+let audioSyncAvailable = false;
+
+async function syncAudioSidecarState(pushToScene = true) {
+    if (!Native?.setWallpaperEngineAudioSync) {
+        currentAudioUrl = null;
+        audioSyncAvailable = false;
+        notifyUi();
+        return;
+    }
+    try {
+        const enabled = Boolean(settings.store.weAudioSync);
+        const res = await Native.setWallpaperEngineAudioSync(enabled);
+        audioSyncAvailable = Boolean(res?.available);
+        currentAudioUrl = res?.running && res.audioUrl ? res.audioUrl : null;
+    } catch {
+        currentAudioUrl = null;
+    }
+    notifyUi();
+    if (pushToScene && currentActiveKind === "web" && activeWeOverride?.isWebWallGl) {
+        syncSceneFrameState();
+    }
+}
+
 function getEffectiveVolume(): number {
     const v = Number(settings.store.wallpaperVolume);
     return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0;
@@ -810,6 +838,7 @@ function syncSceneFrameState(overridePause?: boolean) {
             fps: opts.fps,
             renderDpr: opts.renderDpr,
             quality: opts.quality,
+            audioUrl: currentAudioUrl,
             properties: props
         });
         return;
@@ -1375,9 +1404,12 @@ function buildSceneLiveFrameUrl(item: WallpaperEngineItem): string {
     const timeoutMs = Math.max(20000, Math.min(60000, 20000 + Math.round(((item.fileSize || 0) / (1024 * 1024)) * 120)));
     const loadId = item.id || item.folderPath.toLowerCase();
     const vol = shouldPause().paused ? 0 : getEffectiveVolume();
-    let url = `${item.sceneLiveUrl}&fit=${fit}&fps=${opts.fps}&renderDpr=${opts.renderDpr}&volume=${vol}`
+    let url = `${item.sceneLiveUrl.replace(/&audioUrl=[^&]*/g, "")}&fit=${fit}&fps=${opts.fps}&renderDpr=${opts.renderDpr}&volume=${vol}`
         + `&aa=${opts.quality.antiAliasing}&particles=${opts.quality.particles}&post=${opts.quality.postProcessing}`
         + `&timeoutMs=${timeoutMs}&paused=${paused}&loadId=${encodeURIComponent(loadId)}`;
+    if (currentAudioUrl) {
+        url += `&audioUrl=${encodeURIComponent(currentAudioUrl)}`;
+    }
     const folderKey = item.folderPath.toLowerCase();
     const mergedProps = {
         ...(item.importedSettings?.rawProperties || {}),
@@ -1600,7 +1632,7 @@ async function syncFromWallpaperEngine(opts?: { silent?: boolean; forceRefresh?:
             activeSceneItemCache = item;
             const chosen = resolveWeMediaSelection(item);
             const propsChanged = JSON.stringify(activeWeOverride.importedSettings || {}) !== JSON.stringify(item.importedSettings || {});
-            const stripTransientParams = (u: string) => u.replace(/&(fit|paused|props|fps|renderDpr|aa|particles|post|timeoutMs)=[^&]*/g, "");
+            const stripTransientParams = (u: string) => u.replace(/&(fit|paused|props|fps|renderDpr|aa|particles|post|timeoutMs|audioUrl)=[^&]*/g, "");
             const sourceChanged = chosen
                 ? (chosen.kind !== activeWeOverride.mediaKind
                     || Boolean(chosen.isWebWallGl) !== Boolean(activeWeOverride.isWebWallGl)
@@ -1988,7 +2020,9 @@ function cleanup() {
     pendingPointerCoords = null;
     activeSceneItemCache = null;
     activeSceneLoadId = "";
+    currentAudioUrl = null;
     failedWebglFolders.clear();
+    void Native?.setWallpaperEngineAudioSync?.(false).catch(() => undefined);
 
     if (localBlobUrl) {
         URL.revokeObjectURL(localBlobUrl);
@@ -2081,6 +2115,7 @@ function VideoWallpaperControlDeck() {
         "webglFps",
         "webglRenderScale",
         "weSyncAccentColor",
+        "weAudioSync",
         "weMonitor",
         "weCustomPath"
     ]);
@@ -2449,6 +2484,24 @@ function VideoWallpaperControlDeck() {
                                 }}
                             >
                                 {s.weAutoSync ? "Auto-Sync: ON" : "Auto-Sync: OFF"}
+                            </Button>
+                            <Button
+                                variant={snap.audioSyncRunning ? "positive" : "secondary"}
+                                size="xs"
+                                title={snap.audioSyncAvailable
+                                    ? "Real-time Windows WASAPI audio loopback spectrum (Rust sidecar)"
+                                    : "Rust WASAPI audio sidecar not found (using simulated spectrum fallback)"}
+                                onClick={() => {
+                                    const next = !s.weAudioSync;
+                                    settings.store.weAudioSync = next;
+                                    void syncAudioSidecarState(true);
+                                    showToast({
+                                        text: next ? "Enabled live Windows WASAPI audio sync" : "Switched to simulated audio fallback",
+                                        variant: "default"
+                                    });
+                                }}
+                            >
+                                {snap.audioSyncRunning ? "WASAPI Audio: ON" : (s.weAudioSync && !snap.audioSyncAvailable ? "Audio: Fallback" : "WASAPI Audio: OFF")}
                             </Button>
                             {snap.weOverride && (
                                 <Button variant="dangerSecondary" size="xs" onClick={() => void clearWeOverride(false)}>
@@ -3135,6 +3188,14 @@ const settings = definePluginSettings({
         default: true,
         onChange: syncDynamicAccent
     },
+    weAudioSync: {
+        type: OptionType.BOOLEAN,
+        description: "Capture real Windows desktop audio via Rust WASAPI loopback for audio-reactive scenes",
+        default: true,
+        onChange: () => {
+            void syncAudioSidecarState(true);
+        }
+    },
     weMonitor: {
         type: OptionType.STRING,
         description: "Target Wallpaper Engine monitor ID (leave as 'auto' or set e.g. Monitor0, Monitor1)",
@@ -3231,6 +3292,7 @@ export default definePlugin({
             if (!isPluginRunning) return;
             apply();
             syncWeAutoWatcher();
+            void syncAudioSidecarState(true);
             void loadStoredData();
         };
 

@@ -5,7 +5,7 @@
  */
 
 import { CspPolicies, ImageMediaAndCssSrc } from "@main/csp";
-import { execFile } from "node:child_process";
+import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -16,13 +16,14 @@ import zlib from "node:zlib";
 import type { IpcMainInvokeEvent } from "electron";
 import sceneLiveHtml from "file://./sceneLive.html?minify";
 import sceneRunnerJs from "file://./sceneRunner.js?minify";
+import texDecoderWasmBase64 from "file://./texDecoder.wasm?base64";
 import webwallglBundleJs from "file://./webwallgl.global.min.js";
 import weFocusGuardJs from "file://./weFocusGuard.js?minify";
 import weWebShimJs from "file://./weWebShim.js";
 import { getMp4FaststartLayout, type Mp4VfsLayout } from "./mp4Vfs";
 
-// Allow local loopback streaming for Wallpaper Engine MP4/WebM/PNG/GIF videos, images, and Web HTML frames.
-CspPolicies["http://127.0.0.1:*"] = [...ImageMediaAndCssSrc, "frame-src"];
+// Allow local loopback streaming for Wallpaper Engine MP4/WebM/PNG/GIF videos, images, Web HTML frames, and local WASAPI audio spectrum.
+CspPolicies["http://127.0.0.1:*"] = [...ImageMediaAndCssSrc, "frame-src", "connect-src"];
 
 const execFileAsync = promisify(execFile);
 
@@ -227,14 +228,136 @@ function crc32(buf: Buffer): number {
     return (c ^ 0xffffffff) >>> 0;
 }
 
-function makePngChunk(type: string, data: Buffer): Buffer {
+interface TexWasmExports {
+    memory: WebAssembly.Memory;
+    wasm_reset(): void;
+    wasm_alloc(bytes: number): number;
+    wasm_decode_tex_rgba(
+        inPtr: number,
+        inLen: number,
+        isLz4: number,
+        uncompSize: number,
+        format: number,
+        mipW: number,
+        mipH: number,
+        imgW: number,
+        imgH: number,
+        outMetaPtr: number
+    ): number;
+    wasm_prepare_png_scanlines(rgbaPtr: number, width: number, height: number): number;
+    wasm_crc32(ptr: number, len: number, initial: number): number;
+}
+
+let texWasmExports: TexWasmExports | null | undefined;
+const MAX_WASM_MEMORY_BYTES = 128 * 1024 * 1024;
+
+function getTexWasm(): TexWasmExports | null {
+    if (texWasmExports !== undefined) {
+        if (texWasmExports && texWasmExports.memory.buffer.byteLength > MAX_WASM_MEMORY_BYTES) {
+            texWasmExports = undefined;
+        } else {
+            return texWasmExports;
+        }
+    }
+    try {
+        if (!texDecoderWasmBase64) {
+            texWasmExports = null;
+            return null;
+        }
+        const bytes = Buffer.from(texDecoderWasmBase64, "base64");
+        const mod = new WebAssembly.Module(bytes);
+        const inst = new WebAssembly.Instance(mod, {});
+        texWasmExports = inst.exports as unknown as TexWasmExports;
+        return texWasmExports;
+    } catch {
+        texWasmExports = null;
+        return null;
+    }
+}
+
+function makePngChunk(type: string, data: Buffer, wasm?: TexWasmExports | null): Buffer {
     const typeBuf = Buffer.from(type, "ascii");
     const lenBuf = Buffer.allocUnsafe(4);
     lenBuf.writeUInt32BE(data.length, 0);
     const crcInput = Buffer.concat([typeBuf, data]);
+    let crcVal: number;
+    if (wasm) {
+        const ptr = wasm.wasm_alloc(crcInput.length);
+        if (ptr) {
+            new Uint8Array(wasm.memory.buffer, ptr, crcInput.length).set(crcInput);
+            crcVal = wasm.wasm_crc32(ptr, crcInput.length, 0) >>> 0;
+        } else {
+            crcVal = crc32(crcInput);
+        }
+    } else {
+        crcVal = crc32(crcInput);
+    }
     const crcBuf = Buffer.allocUnsafe(4);
-    crcBuf.writeUInt32BE(crc32(crcInput), 0);
+    crcBuf.writeUInt32BE(crcVal, 0);
     return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
+}
+
+function decodeTexToPngWithWasm(payload: Buffer, info: TexHeaderInfo): Buffer | null {
+    const wasm = getTexWasm();
+    if (!wasm || payload.length === 0) return null;
+    try {
+        wasm.wasm_reset();
+        const inPtr = wasm.wasm_alloc(payload.length);
+        const metaPtr = wasm.wasm_alloc(12);
+        if (!inPtr || !metaPtr) return null;
+        new Uint8Array(wasm.memory.buffer, inPtr, payload.length).set(payload);
+
+        const rgbaPtr = wasm.wasm_decode_tex_rgba(
+            inPtr,
+            payload.length,
+            info.isLz4,
+            info.uncompSize,
+            info.format,
+            info.mipW,
+            info.mipH,
+            info.imgW,
+            info.imgH,
+            metaPtr
+        );
+        if (!rgbaPtr) return null;
+
+        const meta = new Uint32Array(wasm.memory.buffer, metaPtr, 3);
+        const outW = meta[0];
+        const outH = meta[1];
+        if (!outW || !outH) return null;
+
+        const scanPtr = wasm.wasm_prepare_png_scanlines(rgbaPtr, outW, outH);
+        if (!scanPtr) return null;
+        const scanLen = (outW * 4 + 1) * outH;
+        const scanSlice = Buffer.from(wasm.memory.buffer, scanPtr, scanLen);
+        const idat = zlib.deflateSync(scanSlice, { level: 1 });
+
+        wasm.wasm_reset();
+        const ihdr = Buffer.allocUnsafe(13);
+        ihdr.writeUInt32BE(outW, 0);
+        ihdr.writeUInt32BE(outH, 4);
+        ihdr[8] = 8;
+        ihdr[9] = 6;
+        ihdr[10] = 0;
+        ihdr[11] = 0;
+        ihdr[12] = 0;
+
+        return Buffer.concat([
+            Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+            makePngChunk("IHDR", ihdr, wasm),
+            makePngChunk("IDAT", idat, wasm),
+            makePngChunk("IEND", Buffer.alloc(0), wasm)
+        ]);
+    } catch {
+        texWasmExports = undefined;
+        return null;
+    } finally {
+        try {
+            texWasmExports?.wasm_reset();
+        } catch {
+            // ignore cleanup
+        }
+    }
 }
 
 function encodeRgbaToPng(rgba: Buffer, width: number, height: number): Buffer {
@@ -736,23 +859,26 @@ function getDecodedPngFromPkg(pkgPath: string, entryName: string): Buffer | null
         const payload = Buffer.allocUnsafe(info.byteCount);
         fs.readSync(fd, payload, 0, info.byteCount, absStart + info.payloadRel);
 
-        const raw = info.isLz4 === 1 && info.uncompSize > 0
-            ? lz4DecompressBlock(payload, info.uncompSize)
-            : payload;
+        let png = decodeTexToPngWithWasm(payload, info);
+        if (!png) {
+            const raw = info.isLz4 === 1 && info.uncompSize > 0
+                ? lz4DecompressBlock(payload, info.uncompSize)
+                : payload;
 
-        let outW = Math.min(info.imgW || info.mipW, info.mipW);
-        let outH = Math.min(info.imgH || info.mipH, info.mipH);
-        let rgba = decodeTexPayloadToRgba(raw, info.format, info.mipW, info.mipH, outW, outH);
-        if (!rgba) return null;
+            let outW = Math.min(info.imgW || info.mipW, info.mipW);
+            let outH = Math.min(info.imgH || info.mipH, info.mipH);
+            let rgba = decodeTexPayloadToRgba(raw, info.format, info.mipW, info.mipH, outW, outH);
+            if (!rgba) return null;
 
-        if (outW > 3840 || outH > 2400) {
-            const down = downsampleRgba2x(rgba, outW, outH);
-            rgba = down.buf;
-            outW = down.width;
-            outH = down.height;
+            if (outW > 3840 || outH > 2400) {
+                const down = downsampleRgba2x(rgba, outW, outH);
+                rgba = down.buf;
+                outW = down.width;
+                outH = down.height;
+            }
+
+            png = encodeRgbaToPng(rgba, outW, outH);
         }
-
-        const png = encodeRgbaToPng(rgba, outW, outH);
         if (decodedPngCache.size >= 3) {
             const oldestKey = decodedPngCache.keys().next().value;
             if (oldestKey) decodedPngCache.delete(oldestKey);
@@ -1434,13 +1560,146 @@ function buildWebEntryUrl(
     return `http://127.0.0.1:${port}/web/${SERVER_TOKEN}/${encodeURIComponent(slug)}/${cleanRel}`;
 }
 
+const AUDIO_TOKEN = randomBytes(16).toString("hex");
+let audioSidecarProc: ChildProcess | null = null;
+let audioSidecarPort = 0;
+let audioSyncDesired = false;
+let audioSidecarPromise: Promise<string | null> | null = null;
+let audioShutdownHooked = false;
+
+function resolveAudioSidecarPath(): string | null {
+    if (process.platform !== "win32") return null;
+    const candidates = [
+        process.env.VW_AUDIO_SIDECAR || "",
+        typeof __dirname === "string" ? path.join(__dirname, "vw-audio-sidecar.exe") : "",
+        process.env.APPDATA ? path.join(process.env.APPDATA, "Equicord", "bin", "vw-audio-sidecar.exe") : "",
+        path.join(process.cwd(), "src", "userplugins", "VideoWallpaper", "rust-audio", "target", "release", "vw-audio-sidecar.exe")
+    ];
+    for (const cand of candidates) {
+        if (!cand) continue;
+        try {
+            if (fs.existsSync(cand) && fs.statSync(cand).isFile()) return cand;
+        } catch {
+            // ignore inaccessible path
+        }
+    }
+    return null;
+}
+
+function getCurrentAudioUrl(): string | null {
+    if (!audioSyncDesired || !audioSidecarProc || audioSidecarPort <= 0) return null;
+    return `http://127.0.0.1:${audioSidecarPort}/spectrum?token=${AUDIO_TOKEN}`;
+}
+
+function stopAudioSidecar() {
+    audioSidecarPort = 0;
+    const proc = audioSidecarProc;
+    audioSidecarProc = null;
+    if (!proc) return;
+    try {
+        proc.stdin?.end();
+    } catch {
+        // ignore closed pipe
+    }
+    try {
+        proc.kill();
+    } catch {
+        // already exited
+    }
+}
+
+async function ensureAudioSidecar(): Promise<string | null> {
+    if (!audioSyncDesired || process.platform !== "win32") return null;
+    const existing = getCurrentAudioUrl();
+    if (existing) return existing;
+    if (audioSidecarPromise) return audioSidecarPromise;
+
+    const exe = resolveAudioSidecarPath();
+    if (!exe) return null;
+
+    if (!audioShutdownHooked) {
+        audioShutdownHooked = true;
+        process.once("exit", stopAudioSidecar);
+    }
+
+    audioSidecarPromise = new Promise<string | null>(resolve => {
+        let settled = false;
+        const done = (url: string | null) => {
+            if (settled) return;
+            settled = true;
+            audioSidecarPromise = null;
+            resolve(url);
+        };
+
+        try {
+            const proc = spawn(exe, ["--token", AUDIO_TOKEN], {
+                windowsHide: true,
+                stdio: ["pipe", "pipe", "ignore"]
+            });
+            audioSidecarProc = proc;
+
+            const timer = setTimeout(() => {
+                if (!settled) {
+                    stopAudioSidecar();
+                    done(null);
+                }
+            }, 3500);
+
+            let outBuf = "";
+            proc.stdout?.setEncoding("utf8");
+            proc.stdout?.on("data", chunk => {
+                outBuf += chunk;
+                const nl = outBuf.indexOf("\n");
+                if (nl === -1) return;
+                const firstLine = outBuf.slice(0, nl).trim();
+                try {
+                    const parsed = JSON.parse(firstLine) as { ok?: boolean; port?: number; };
+                    if (parsed.ok && typeof parsed.port === "number" && parsed.port > 0) {
+                        clearTimeout(timer);
+                        audioSidecarPort = parsed.port;
+                        done(getCurrentAudioUrl());
+                    }
+                } catch {
+                    clearTimeout(timer);
+                    stopAudioSidecar();
+                    done(null);
+                }
+            });
+
+            proc.on("exit", () => {
+                clearTimeout(timer);
+                if (audioSidecarProc === proc) {
+                    audioSidecarProc = null;
+                    audioSidecarPort = 0;
+                }
+                done(null);
+            });
+
+            proc.on("error", () => {
+                clearTimeout(timer);
+                stopAudioSidecar();
+                done(null);
+            });
+        } catch {
+            done(null);
+        }
+    });
+
+    return audioSidecarPromise;
+}
+
 function buildSceneLiveUrl(port: number, folderPath: string): string {
     const resolved = path.resolve(folderPath);
     const slug = Buffer.from(resolved.toLowerCase()).toString("base64url");
     sceneFolderRegistry.set(slug, resolved);
     const mediaBase = `http://127.0.0.1:${port}/scene-files/${SERVER_TOKEN}`;
     const hasAssets = resolveActiveWeAssetsDir() !== null;
-    return `http://127.0.0.1:${port}/scene-live/${SERVER_TOKEN}/index.html?src=${encodeURIComponent(slug)}&mediaBase=${encodeURIComponent(mediaBase)}&localAssets=${hasAssets ? "1" : "0"}`;
+    let url = `http://127.0.0.1:${port}/scene-live/${SERVER_TOKEN}/index.html?src=${encodeURIComponent(slug)}&mediaBase=${encodeURIComponent(mediaBase)}&localAssets=${hasAssets ? "1" : "0"}`;
+    const audioUrl = getCurrentAudioUrl();
+    if (audioUrl) {
+        url += `&audioUrl=${encodeURIComponent(audioUrl)}`;
+    }
+    return url;
 }
 
 function checkAnimatedGif(filePath: string): boolean {
@@ -1884,7 +2143,24 @@ function resolveWallpaperItem(
     }
 
     const id = explicitId || path.basename(itemDir);
-    const weType = String(proj.type || (VIDEO_EXTS.has(path.extname(directFile).toLowerCase()) ? "video" : "unknown")).toLowerCase();
+    const projFileExt = typeof proj.file === "string" ? path.extname(proj.file).toLowerCase() : "";
+    let weType = String(proj.type || "").toLowerCase();
+    if (!weType || weType === "unknown") {
+        if (VIDEO_EXTS.has(path.extname(directFile).toLowerCase()) || VIDEO_EXTS.has(projFileExt)) {
+            weType = "video";
+        } else if (projFileExt === ".html" || projFileExt === ".htm") {
+            weType = "web";
+        } else if (
+            projFileExt === ".json"
+            || projFileExt === ".pkg"
+            || fs.existsSync(path.join(itemDir, "scene.pkg"))
+            || fs.existsSync(path.join(itemDir, "scene.json"))
+        ) {
+            weType = "scene";
+        } else {
+            weType = "unknown";
+        }
+    }
     const title = String(proj.title || id).trim();
     const previewPath = findPreviewFile(itemDir, typeof proj.preview === "string" ? proj.preview : undefined);
     const hasAnimatedPreview = checkAnimatedGif(previewPath);
@@ -2187,4 +2463,44 @@ export async function resolveWallpaperEngineMediaUrl(
     } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
+}
+
+export async function getWallpaperEngineAudioSyncStatus(_?: IpcMainInvokeEvent): Promise<{
+    ok: boolean;
+    available: boolean;
+    running: boolean;
+    audioUrl: string | null;
+}> {
+    const available = resolveAudioSidecarPath() !== null;
+    const audioUrl = getCurrentAudioUrl();
+    return {
+        ok: true,
+        available,
+        running: Boolean(audioUrl),
+        audioUrl
+    };
+}
+
+export async function setWallpaperEngineAudioSync(
+    _?: IpcMainInvokeEvent,
+    enabled?: boolean
+): Promise<{
+    ok: boolean;
+    available: boolean;
+    running: boolean;
+    audioUrl: string | null;
+}> {
+    audioSyncDesired = Boolean(enabled);
+    const available = resolveAudioSidecarPath() !== null;
+    if (!audioSyncDesired) {
+        stopAudioSidecar();
+        return { ok: true, available, running: false, audioUrl: null };
+    }
+    const audioUrl = await ensureAudioSidecar();
+    return {
+        ok: true,
+        available,
+        running: Boolean(audioUrl),
+        audioUrl
+    };
 }
