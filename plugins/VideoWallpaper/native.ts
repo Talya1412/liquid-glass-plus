@@ -3017,8 +3017,8 @@ export async function analyzeRgbaDominantColor(
     rgbaBytes?: Uint8Array | Uint8ClampedArray | number[],
     width = 64,
     height = 64
-): Promise<{ ok: boolean; hex: string; luma: number; saturation: number; vivid: boolean; }> {
-    const fallback = { ok: false, hex: "#0071e3", luma: 0.5, saturation: 0, vivid: false };
+): Promise<{ ok: boolean; hex: string; luma: number; saturation: number; vivid: boolean; lightAngle: number; }> {
+    const fallback = { ok: false, hex: "#0071e3", luma: 0.5, saturation: 0, vivid: false, lightAngle: 135 };
     const wasm = getTexWasm();
     if (!wasm || !wasm.wasm_analyze_dominant_color || !rgbaBytes) return fallback;
     const w = Math.max(1, Math.min(512, Math.floor(width)));
@@ -3030,19 +3030,22 @@ export async function analyzeRgbaDominantColor(
     try {
         wasm.wasm_reset();
         const inPtr = wasm.wasm_alloc(expected);
-        const metaPtr = wasm.wasm_alloc(16);
+        const metaPtr = wasm.wasm_alloc(20);
         if (!inPtr || !metaPtr) return fallback;
         new Uint8Array(wasm.memory.buffer, inPtr, expected).set(raw.subarray(0, expected));
         const rgb = wasm.wasm_analyze_dominant_color(inPtr, w, h, metaPtr) >>> 0;
-        const meta = new Uint32Array(wasm.memory.buffer, metaPtr, 4);
+        const meta = new Uint32Array(wasm.memory.buffer, metaPtr, 5);
         wasm.wasm_reset();
         const hex = `#${(rgb & 0xffffff).toString(16).padStart(6, "0")}`;
+        const rawAngle = Number(meta[4]);
+        const lightAngle = Number.isFinite(rawAngle) ? ((rawAngle % 360) + 360) % 360 : 135;
         return {
             ok: true,
             hex,
             luma: (meta[1] || 500) / 1000,
             saturation: (meta[2] || 0) / 1000,
-            vivid: Boolean(meta[3])
+            vivid: Boolean(meta[3]),
+            lightAngle
         };
     } catch {
         try {

@@ -276,6 +276,7 @@ let activeSlideTimer: number | null = null;
 let extractedDominantColor: string | null = null;
 let analyzedColorKey = "";
 let isOverLightBackdrop = false;
+let activeLightAngle = 135;
 let sdfLensesInjected = false;
 let snapshotCaptureTimer: number | null = null;
 let isUiPressureThrottled = false;
@@ -443,6 +444,7 @@ function syncGlassMaterialVars() {
         "html:root:root {",
         `  --lg-blur-scale: ${blurScale} !important;`,
         `  --lg-dim: ${baseDim.toFixed(2)} !important;`,
+        `  --lg-light-angle: ${activeLightAngle}deg !important;`,
         lensOverride,
         "}"
     ].filter(Boolean).join("\n");
@@ -456,15 +458,25 @@ function syncGlassMaterialVars() {
     if (el.textContent !== css) el.textContent = css;
 }
 
-function updateBackdropLuminanceHysteresis(luma: number) {
-    if (!Number.isFinite(luma)) return;
-    if (!isOverLightBackdrop && luma >= 0.60) {
-        isOverLightBackdrop = true;
-        syncGlassMaterialVars();
-    } else if (isOverLightBackdrop && luma <= 0.45) {
-        isOverLightBackdrop = false;
-        syncGlassMaterialVars();
+function updateBackdropLuminanceHysteresis(luma: number, lightAngle?: number) {
+    let changed = false;
+    if (Number.isFinite(lightAngle)) {
+        const nextAngle = Math.round(Number(lightAngle)) % 360;
+        if (Math.abs(nextAngle - activeLightAngle) >= 4) {
+            activeLightAngle = (nextAngle + 360) % 360;
+            changed = true;
+        }
     }
+    if (Number.isFinite(luma)) {
+        if (!isOverLightBackdrop && luma >= 0.60) {
+            isOverLightBackdrop = true;
+            changed = true;
+        } else if (isOverLightBackdrop && luma <= 0.45) {
+            isOverLightBackdrop = false;
+            changed = true;
+        }
+    }
+    if (changed) syncGlassMaterialVars();
 }
 
 async function ensureSdfSvgLenses() {
@@ -581,7 +593,7 @@ async function analyzeAndCacheMediaFrame(sourceEl: HTMLVideoElement | HTMLImageE
         const rgba = ctx64.getImageData(0, 0, 64, 64).data;
         const res = await Native.analyzeRgbaDominantColor(new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength), 64, 64);
         if (isPluginRunning && res?.ok && analyzedColorKey === colorKey) {
-            updateBackdropLuminanceHysteresis(res.luma);
+            updateBackdropLuminanceHysteresis(res.luma, res.lightAngle);
             if (res.vivid) {
                 extractedDominantColor = res.hex;
                 syncDynamicAccent();
@@ -1889,7 +1901,7 @@ function handleWebFrameMessage(ev: MessageEvent) {
                 analyzedColorKey = colorKey;
                 void Native.analyzeRgbaDominantColor(data.rgba64, 64, 64).then(res => {
                     if (isPluginRunning && res?.ok && analyzedColorKey === colorKey) {
-                        updateBackdropLuminanceHysteresis(res.luma);
+                        updateBackdropLuminanceHysteresis(res.luma, res.lightAngle);
                         if (res.vivid) {
                             extractedDominantColor = res.hex;
                             syncDynamicAccent();
@@ -2429,6 +2441,8 @@ async function clearWeOverride(silent = true) {
     activeSlideIndex = 0;
     extractedDominantColor = null;
     analyzedColorKey = "";
+    activeLightAngle = 135;
+    syncGlassMaterialVars();
     syncSlideTimer();
     syncDynamicAccent();
     await DataStore.del(WE_SYNC_KEY);
@@ -3152,6 +3166,7 @@ function cleanup() {
     document.getElementById(MATERIAL_STYLE_ID)?.remove();
     sdfLensesInjected = false;
     isOverLightBackdrop = false;
+    activeLightAngle = 135;
     document.getElementById(FX_CANVAS_ID)?.remove();
     if (activeSlideTimer !== null) {
         window.clearInterval(activeSlideTimer);

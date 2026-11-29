@@ -14,7 +14,7 @@ flowchart LR
     subgraph HOST["Equicord Main Process (native.ts)"]
         SRV["127.0.0.1 HTTP Loopback Server (pkgHeaderCache + webHtmlCache)"]
         VFS["mp4Vfs (Zero-Copy Faststart 206 Range)"]
-        WASM["texDecoder.wasm (Rust #![no_std] 13.1 KB)"]
+        WASM["texDecoder.wasm (Rust #![no_std] 13.5 KB)"]
         AUDIO["vw-audio-sidecar.exe (Rust WASAPI + 1024-pt FFT)"]
     end
 
@@ -52,9 +52,9 @@ flowchart LR
 | --- | --- | --- |
 | `plugins/VideoWallpaper/index.tsx` | Stage controller, `display: none` layer retirement, 3-Tab Control Deck, conditional properties, `48x27` offscreen ambient canvas, `/wallpaper` commands, focus handback | TypeScript + React |
 | `plugins/VideoWallpaper/native.ts` | Wallpaper Engine auto-discovery, HTTP Range server, bounded `pkgHeaderCache` & `webHtmlCache`, GPU snapshot store, WASM bridge, WASAPI process manager | Node.js / Electron |
-| `plugins/VideoWallpaper/rust-wasm/` | `#![no_std]` `wasm32-unknown-unknown` LZ4 + DXT1/DXT3/DXT5/RGBA/RG88/R8 decoder, box downsample, 4096-bucket dominant color + luminance, 2D SDF PNG generator, PNG CRC32 | Rust (`13.1 KB` `.wasm`) |
+| `plugins/VideoWallpaper/rust-wasm/` | `#![no_std]` `wasm32-unknown-unknown` LZ4 + DXT1/DXT3/DXT5/RGBA/RG88/R8 decoder, box downsample, 4096-bucket dominant color + luminance + directional light vector, 2D SDF PNG generator, PNG CRC32 | Rust (`13.5 KB` `.wasm`) |
 | `plugins/VideoWallpaper/rust-audio/` | Ephemeral loopback HTTP server + Windows WASAPI loopback 1024-pt FFT (`bass`/`mid`/`treble`/`beat`) + hardware `VK_MEDIA` triggers | Rust + `ole32` / `user32` |
 | `plugins/VideoWallpaper/sceneRunner.js` | Adapter around WebWallGL v3.1.1 (audio silence-backoff polling, media, wheel, pointer, DPR/FPS quality guard, `Simple_Audio_Bars` auto-hide) | Vanilla JS |
 | `plugins/VideoWallpaper/weCond.ts` | Safe AST expression evaluator for Wallpaper Engine conditional properties | TypeScript |
 | `plugins/VideoWallpaper/mp4Vfs.ts` | Zero-copy virtual Range layout relocating MP4 `moov` atoms for faststart streaming | TypeScript |
-| `themes/LiquidGlass-Plus.theme.css` | Single-pass Liquid Glass tokens, symmetric dual-lobe specular rims, progressive scroll-edge feathering, `Regular`/`Clear` vars, zero idle keyframes | CSS |
+| `themes/LiquidGlass-Plus.theme.css` | Curved 1px Fresnel rims (`--lg-light-angle`), single-pass glass optics, dual-lobe specular rims, progressive scroll-edge feathering, `Regular`/`Clear` vars, zero idle paint churn | CSS |

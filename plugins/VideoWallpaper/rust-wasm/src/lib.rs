@@ -604,6 +604,29 @@ fn shape_glass_accent(r_in: u8, g_in: u8, b_in: u8) -> (u32, u32) {
     (((nr << 16) | (ng << 8) | nb), sat_milli)
 }
 
+#[inline]
+fn atan2_f32_deg(y: f32, x: f32) -> f32 {
+    if x == 0.0 && y == 0.0 {
+        return 0.0;
+    }
+    let ax = x.abs();
+    let ay = y.abs();
+    let (mn, mx) = if ax < ay { (ax, ay) } else { (ay, ax) };
+    let a = mn / mx.max(1e-6);
+    let s = a * a;
+    let mut r = ((-0.0464964749 * s + 0.15931422) * s - 0.327622764) * s * a + a;
+    if ay > ax {
+        r = 1.5707963 - r;
+    }
+    if x < 0.0 {
+        r = 3.1415927 - r;
+    }
+    if y < 0.0 {
+        r = -r;
+    }
+    r * 57.29578
+}
+
 #[no_mangle]
 pub extern "C" fn wasm_analyze_dominant_color(
     rgba_ptr: *const u8,
@@ -633,6 +656,11 @@ pub extern "C" fn wasm_analyze_dominant_color(
     let step = (pixel_count / 4096).max(1);
     let mut luma_sum = 0u64;
     let mut luma_count = 0u64;
+    let mut light_x_sum = 0.0f32;
+    let mut light_y_sum = 0.0f32;
+    let mut light_w_sum = 0.0f32;
+    let inv_w = 1.0f32 / (width as f32);
+    let inv_h = 1.0f32 / (height as f32);
 
     let mut idx = 0usize;
     while idx < pixel_count {
@@ -645,6 +673,15 @@ pub extern "C" fn wasm_analyze_dominant_color(
             let luma = (2126 * r + 7152 * g + 722 * b) / 10000;
             luma_sum += luma as u64;
             luma_count += 1;
+
+            let lw = (luma * luma) as f32;
+            if lw > 64.0 {
+                let px = (((idx % width) as f32) + 0.5) * inv_w * 2.0 - 1.0;
+                let py = (((idx / width) as f32) + 0.5) * inv_h * 2.0 - 1.0;
+                light_x_sum += px * lw;
+                light_y_sum += py * lw;
+                light_w_sum += lw;
+            }
 
             let max_c = r.max(g).max(b);
             let min_c = r.min(g).min(b);
@@ -662,6 +699,24 @@ pub extern "C" fn wasm_analyze_dominant_color(
         }
         idx += step;
     }
+
+    let light_angle_deg: u32 = if light_w_sum > 0.0 {
+        let cx = light_x_sum / light_w_sum;
+        let cy = light_y_sum / light_w_sum;
+        let mag2 = cx * cx + cy * cy;
+        if mag2 > 0.0064 {
+            // Gradient shines away from bright centroid: vector = (-cx, -cy), CSS 0deg = up (0, -1)
+            let mut deg = atan2_f32_deg(-cx, cy);
+            if deg < 0.0 {
+                deg += 360.0;
+            }
+            (deg + 0.5) as u32 % 360
+        } else {
+            135
+        }
+    } else {
+        135
+    };
 
     let mut best_bucket = 0usize;
     let mut best_score = 0u64;
@@ -726,11 +781,12 @@ pub extern "C" fn wasm_analyze_dominant_color(
     };
 
     if !out_meta_ptr.is_null() {
-        let meta = unsafe { slice::from_raw_parts_mut(out_meta_ptr, 4) };
+        let meta = unsafe { slice::from_raw_parts_mut(out_meta_ptr, 5) };
         meta[0] = rgb;
         meta[1] = avg_luma_milli;
         meta[2] = sat_milli;
         meta[3] = is_vivid;
+        meta[4] = light_angle_deg;
     }
 
     rgb

@@ -1,19 +1,19 @@
 /**
  * @name Liquid Glass+
- * @description Tactile macOS Liquid Glass+ UI upgrade (single-pass frosted glass optics, dual-lobe specular rims, Regular/Clear materials, unified glass cards, and VideoWallpaper integration).
+ * @description Tactile macOS Liquid Glass+ UI upgrade (curved Fresnel crystal bevels, Rust-extracted directional lighting, single-pass frosted optics, Regular/Clear materials, and VideoWallpaper integration).
  * @author Talya1412
- * @version 2.7.1
+ * @version 2.8.0
  * @website https://github.com/Talya1412/liquid-glass-plus
  * @source https://github.com/Talya1412/liquid-glass-plus
  * @updateUrl https://raw.githubusercontent.com/Talya1412/liquid-glass-plus/main/themes/LiquidGlass-Plus.theme.css
  */
 
 /* ==========================================================================
-   Liquid Glass+ v2.7.1 (Equicord / Vencord / BetterDiscord Theme Add-On)
+   Liquid Glass+ v2.8.0 (Equicord / Vencord / BetterDiscord Theme Add-On)
+   - Curved 1px Fresnel crystal bevels tracking Rust-extracted light direction
    - Zero-idle-GPU single-pass blur + saturate translucent glass optics
    - Symmetric dual-lobe specular rims & progressive scroll-edge feathering
    - Regular / Clear glass materials + opt-in Rust WASM 2D SDF edge lenses
-   - Dark / Darker / Midnight & Light parity + spring motion & panel clipping
    ========================================================================== */
 
 /* --------------------------------------------------------------------------
@@ -24,12 +24,13 @@ html:root {
   /* --dp-wallpaper-dark: url("https://example.com/dark.jpg"); */
   /* --dp-wallpaper-light: url("https://example.com/light.jpg"); */
 
-  /* Accent, material, spacing & corner overrides */
+  /* Accent, material, light angle, spacing & corner overrides */
   --dapple-accent: #0071e3;
   --dapple-gap: 9px;
   --dapple-corners: 22px;
   --lg-blur-scale: 1;
   --lg-dim: 0;
+  --lg-light-angle: 135deg;
 
   /* Fast single-pass blur + saturation for Liquid Glass controls (SDF lenses opt-in via plugin) */
   --dp-control-filter: blur(calc(8px * var(--lg-blur-scale, 1))) saturate(calc(2.15 * var(--dp-sat)));
@@ -50,19 +51,20 @@ html.theme-midnight {
   --dp-menu-filter: blur(calc(16px * var(--lg-blur-scale, 1))) saturate(calc(2.05 * var(--dp-sat)));
   --dp-sheet-filter: blur(calc(20px * var(--lg-blur-scale, 1))) saturate(calc(2.0 * var(--dp-sat)));
 
-  --dp-panel-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.21) 0%, rgba(255, 255, 255, 0.04) 34%, transparent 60%, rgba(255, 255, 255, 0.08) 100%), color-mix(in srgb, var(--dp-accent) 7%, rgba(12, 16, 28, calc(0.22 + var(--lg-dim, 0))));
+  --dp-panel-bg: linear-gradient(var(--lg-light-angle, 135deg), rgba(255, 255, 255, 0.21) 0%, rgba(255, 255, 255, 0.04) 34%, transparent 60%, rgba(255, 255, 255, 0.08) 100%), color-mix(in srgb, var(--dp-accent) 7%, rgba(12, 16, 28, calc(0.22 + var(--lg-dim, 0))));
   --dp-dock-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.06) 40%, rgba(255, 255, 255, 0.14) 100%), color-mix(in srgb, var(--dp-accent) 8%, rgba(12, 16, 28, calc(0.18 + var(--lg-dim, 0))));
-  --dp-content-bg: linear-gradient(140deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.03) 30%, rgba(255, 255, 255, 0.04) 100%), color-mix(in srgb, var(--dp-accent) 4%, rgba(10, 13, 24, calc(0.32 + var(--lg-dim, 0))));
+  --dp-content-bg: linear-gradient(var(--lg-light-angle, 140deg), rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.03) 30%, rgba(255, 255, 255, 0.04) 100%), color-mix(in srgb, var(--dp-accent) 4%, rgba(10, 13, 24, calc(0.32 + var(--lg-dim, 0))));
   --dp-control-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.07) 52%, rgba(255, 255, 255, 0.15) 100%), color-mix(in srgb, var(--dp-accent) 9%, rgba(18, 22, 36, calc(0.18 + var(--lg-dim, 0))));
   --dp-composer-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.06) 50%, rgba(255, 255, 255, 0.13) 100%), color-mix(in srgb, var(--dp-accent) 7%, rgba(16, 20, 32, calc(0.24 + var(--lg-dim, 0))));
-  --dp-menu-bg: linear-gradient(140deg, rgba(255, 255, 255, 0.20) 0%, rgba(255, 255, 255, 0.04) 38%, rgba(255, 255, 255, 0.08) 100%), color-mix(in srgb, var(--dp-accent) 7%, rgba(16, 20, 34, calc(0.38 + var(--lg-dim, 0))));
-  --dp-sheet-bg: linear-gradient(140deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.03) 36%, rgba(255, 255, 255, 0.07) 100%), color-mix(in srgb, var(--dp-accent) 6%, rgba(14, 18, 30, calc(0.44 + var(--lg-dim, 0))));
+  --dp-menu-bg: linear-gradient(var(--lg-light-angle, 140deg), rgba(255, 255, 255, 0.20) 0%, rgba(255, 255, 255, 0.04) 38%, rgba(255, 255, 255, 0.08) 100%), color-mix(in srgb, var(--dp-accent) 7%, rgba(16, 20, 34, calc(0.38 + var(--lg-dim, 0))));
+  --dp-sheet-bg: linear-gradient(var(--lg-light-angle, 140deg), rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.03) 36%, rgba(255, 255, 255, 0.07) 100%), color-mix(in srgb, var(--dp-accent) 6%, rgba(14, 18, 30, calc(0.44 + var(--lg-dim, 0))));
   --dp-edge: rgba(12, 16, 26, 0.20);
 
-  --lg-card-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.03) 50%, rgba(255, 255, 255, 0.08));
-  --lg-card-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.36), inset 0 -0.8px 0 rgba(255, 255, 255, 0.12), var(--dp-depth-low);
-  --lg-profile-shell-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.03) 48%, rgba(255, 255, 255, 0.08)), color-mix(in srgb, var(--profile-gradient-primary-color, var(--dp-accent)) 16%, rgba(16, 20, 32, 0.34));
-  --lg-profile-panel-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.03) 50%, rgba(255, 255, 255, 0.07)), color-mix(in srgb, var(--dp-accent) 6%, rgba(16, 20, 32, 0.28));
+  --lg-fresnel-edge: linear-gradient(var(--lg-light-angle, 135deg), rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.14) 24%, rgba(255, 255, 255, 0.03) 50%, color-mix(in srgb, var(--dp-accent) 26%, rgba(255, 255, 255, 0.10)) 78%, rgba(255, 255, 255, 0.34) 100%);
+  --lg-card-bg: linear-gradient(var(--lg-light-angle, 145deg), rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.03) 50%, rgba(255, 255, 255, 0.09));
+  --lg-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38), inset 0 -0.8px 0 rgba(255, 255, 255, 0.12), var(--dp-depth-low);
+  --lg-profile-shell-bg: linear-gradient(var(--lg-light-angle, 145deg), rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.03) 48%, rgba(255, 255, 255, 0.08)), color-mix(in srgb, var(--profile-gradient-primary-color, var(--dp-accent)) 16%, rgba(16, 20, 32, 0.34));
+  --lg-profile-panel-bg: linear-gradient(var(--lg-light-angle, 145deg), rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.03) 50%, rgba(255, 255, 255, 0.07)), color-mix(in srgb, var(--dp-accent) 6%, rgba(16, 20, 32, 0.28));
 
   /* Symmetric dual-lobe specular bevel: lit top-left rim + opposing internal bottom-right reflection */
   --dp-panel-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18), inset 0 1.25px 0 rgba(255, 255, 255, 0.62), inset 1.25px 0 0 rgba(255, 255, 255, 0.32), inset 0 -1px 0 rgba(255, 255, 255, 0.20), inset -1px 0 0 rgba(255, 255, 255, 0.14);
@@ -84,19 +86,20 @@ html.theme-light {
   --dp-control-filter-tall: blur(calc(10px * var(--lg-blur-scale, 1))) saturate(calc(1.95 * var(--dp-sat)));
   --dp-btn-filter: blur(calc(8px * var(--lg-blur-scale, 1))) saturate(calc(1.9 * var(--dp-sat)));
 
-  --dp-panel-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.16) 40%, rgba(255, 255, 255, 0.08) 100%), color-mix(in srgb, var(--dp-accent) 4%, rgba(255, 255, 255, calc(0.28 + var(--lg-dim, 0))));
+  --dp-panel-bg: linear-gradient(var(--lg-light-angle, 135deg), rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.16) 40%, rgba(255, 255, 255, 0.08) 100%), color-mix(in srgb, var(--dp-accent) 4%, rgba(255, 255, 255, calc(0.28 + var(--lg-dim, 0))));
   --dp-dock-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.66) 0%, rgba(255, 255, 255, 0.22) 44%, rgba(255, 255, 255, 0.36) 100%), color-mix(in srgb, var(--dp-accent) 5%, rgba(248, 250, 255, calc(0.28 + var(--lg-dim, 0))));
-  --dp-content-bg: linear-gradient(140deg, rgba(255, 255, 255, 0.44) 0%, rgba(255, 255, 255, 0.14) 35%, rgba(255, 255, 255, 0.08) 100%), rgba(255, 255, 255, calc(0.36 + var(--lg-dim, 0)));
+  --dp-content-bg: linear-gradient(var(--lg-light-angle, 140deg), rgba(255, 255, 255, 0.44) 0%, rgba(255, 255, 255, 0.14) 35%, rgba(255, 255, 255, 0.08) 100%), rgba(255, 255, 255, calc(0.36 + var(--lg-dim, 0)));
   --dp-control-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.70), rgba(255, 255, 255, 0.34) 55%, rgba(255, 255, 255, 0.48)), color-mix(in srgb, var(--dp-accent) 6%, rgba(248, 250, 255, calc(0.30 + var(--lg-dim, 0))));
   --dp-composer-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.74), rgba(255, 255, 255, 0.42) 52%, rgba(255, 255, 255, 0.56)), color-mix(in srgb, var(--dp-accent) 5%, rgba(250, 252, 255, calc(0.36 + var(--lg-dim, 0))));
-  --dp-menu-bg: linear-gradient(140deg, rgba(255, 255, 255, 0.58) 0%, rgba(255, 255, 255, 0.20) 42%, rgba(255, 255, 255, 0.14) 100%), rgba(248, 250, 255, calc(0.58 + var(--lg-dim, 0)));
-  --dp-sheet-bg: linear-gradient(140deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.18) 38%, rgba(255, 255, 255, 0.24) 100%), rgba(248, 250, 255, calc(0.68 + var(--lg-dim, 0)));
+  --dp-menu-bg: linear-gradient(var(--lg-light-angle, 140deg), rgba(255, 255, 255, 0.58) 0%, rgba(255, 255, 255, 0.20) 42%, rgba(255, 255, 255, 0.14) 100%), rgba(248, 250, 255, calc(0.58 + var(--lg-dim, 0)));
+  --dp-sheet-bg: linear-gradient(var(--lg-light-angle, 140deg), rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.18) 38%, rgba(255, 255, 255, 0.24) 100%), rgba(248, 250, 255, calc(0.68 + var(--lg-dim, 0)));
   --dp-edge: rgba(245, 248, 255, 0.58);
 
-  --lg-card-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.58), rgba(255, 255, 255, 0.20) 52%, rgba(255, 255, 255, 0.30));
-  --lg-card-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.96), var(--dp-depth-low);
-  --lg-profile-shell-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.56), rgba(255, 255, 255, 0.18) 48%, rgba(255, 255, 255, 0.28)), color-mix(in srgb, var(--profile-gradient-primary-color, var(--dp-accent)) 14%, rgba(248, 250, 255, 0.56));
-  --lg-profile-panel-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.52), rgba(255, 255, 255, 0.16) 50%, rgba(255, 255, 255, 0.24)), color-mix(in srgb, var(--dp-accent) 6%, rgba(248, 250, 255, 0.48));
+  --lg-fresnel-edge: linear-gradient(var(--lg-light-angle, 135deg), rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0.48) 26%, color-mix(in srgb, var(--dp-accent) 18%, rgba(255, 255, 255, 0.24)) 55%, color-mix(in srgb, var(--dp-accent) 30%, rgba(255, 255, 255, 0.42)) 80%, rgba(255, 255, 255, 0.84) 100%);
+  --lg-card-bg: linear-gradient(var(--lg-light-angle, 145deg), rgba(255, 255, 255, 0.58), rgba(255, 255, 255, 0.20) 52%, rgba(255, 255, 255, 0.30));
+  --lg-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), var(--dp-depth-low);
+  --lg-profile-shell-bg: linear-gradient(var(--lg-light-angle, 145deg), rgba(255, 255, 255, 0.56), rgba(255, 255, 255, 0.18) 48%, rgba(255, 255, 255, 0.28)), color-mix(in srgb, var(--profile-gradient-primary-color, var(--dp-accent)) 14%, rgba(248, 250, 255, 0.56));
+  --lg-profile-panel-bg: linear-gradient(var(--lg-light-angle, 145deg), rgba(255, 255, 255, 0.52), rgba(255, 255, 255, 0.16) 50%, rgba(255, 255, 255, 0.24)), color-mix(in srgb, var(--dp-accent) 6%, rgba(248, 250, 255, 0.48));
 
   --dp-panel-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.72), inset 0 1.5px 0 rgba(255, 255, 255, 1), inset 1px 0 0 rgba(255, 255, 255, 0.85), inset 0 -1px 0 rgba(255, 255, 255, 0.65);
   --dp-content-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.68), inset 0 1.5px 0 rgba(255, 255, 255, 0.96), inset 1px 0 0 rgba(255, 255, 255, 0.75);
@@ -213,7 +216,7 @@ html.theme-light {
   color: var(--dp-label) !important;
 }
 :is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="unread_"], [class*=" unread_"]) {
-  animation: lg-unread-pulse 2.6s ease-in-out infinite;
+  box-shadow: 0 0 8px color-mix(in srgb, var(--dp-tint) 65%, transparent);
 }
 
 /* DM Search Pill & Private Channel Rows */
@@ -250,7 +253,7 @@ html.theme-light {
   background: var(--dp-fill-4);
 }
 :is([class^="avatarSpeakingOutline_"], [class*=" avatarSpeakingOutline_"]) {
-  animation: lg-speaking-ring 1.5s ease-in-out infinite !important;
+  box-shadow: 0 0 0 2px var(--dp-green), 0 0 12px color-mix(in srgb, var(--dp-green) 70%, transparent) !important;
 }
 :is([class^="wrapper_"], [class*=" wrapper_"]):has(> :is([class^="users_"], [class*=" users_"]) + :is([class^="total_"], [class*=" total_"])) {
   border-radius: var(--dp-capsule) !important;
@@ -350,6 +353,13 @@ html.theme-light {
   border-radius: var(--dp-r-card) !important;
   box-shadow: var(--dp-menu-shadow) !important;
 }
+:is([class^="jumpToPresentBar_"], [class*=" jumpToPresentBar_"]),
+:is([class^="newMessagesBar_"], [class*=" newMessagesBar_"]) {
+  border-radius: var(--dp-capsule) !important;
+  background: var(--dp-chip-bg) !important;
+  box-shadow: var(--dp-chip-shadow) !important;
+  border: 0 !important;
+}
 
 /* Chat messages, hover action pill, mentions, replies, date dividers & thread cards */
 :is([class^="messageListItem_"], [class*=" messageListItem_"]) > :is([class^="message_"], [class*=" message_"]):hover {
@@ -369,7 +379,8 @@ html.theme-light {
 }
 :is([class^="messageListItem_"], [class*=" messageListItem_"]) :is([class^="cozy_"], [class*=" cozy_"]):has(:is([class^="spine_"], [class*=" spine_"])) {
   border-radius: var(--dp-r-row);
-  background: var(--lg-card-bg);
+  border: 1px solid transparent;
+  background: var(--lg-card-bg) padding-box, var(--lg-fresnel-edge) border-box;
   box-shadow: var(--lg-card-shadow);
   padding: 8px 12px;
 }
@@ -384,7 +395,8 @@ html.theme-light {
 :is([class^="messageListItem_"], [class*=" messageListItem_"]) :is([class^="buttonsInner_"], [class*=" buttonsInner_"]) {
   border-radius: var(--dp-capsule) !important;
   background: var(--dp-menu-bg) !important;
-  backdrop-filter: var(--dp-btn-filter) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   box-shadow: var(--dp-control-shadow) !important;
   border: 0 !important;
   padding: 2px 4px;
@@ -402,8 +414,8 @@ html.theme-light {
 :is([class^="wrapperAudio_"], [class*=" wrapperAudio_"]),
 :is([class^="forwardPreview_"], [class*=" forwardPreview_"]) {
   border-radius: 14px !important;
-  background: var(--lg-card-bg) !important;
-  border: 0 !important;
+  border: 1px solid transparent !important;
+  background: var(--lg-card-bg) padding-box, var(--lg-fresnel-edge) border-box !important;
   box-shadow: var(--lg-card-shadow) !important;
   transition: box-shadow var(--dp-snap-t) var(--dp-snap);
 }
@@ -459,8 +471,8 @@ html.theme-light {
 :is([class^="pollContainer_"], [class*=" pollContainer_"]),
 :is([class^="pollEmbed_"], [class*=" pollEmbed_"]) {
   border-radius: var(--dp-r-card) !important;
-  background: var(--lg-card-bg) !important;
-  border: 0 !important;
+  border: 1px solid transparent !important;
+  background: var(--lg-card-bg) padding-box, var(--lg-fresnel-edge) border-box !important;
   box-shadow: var(--lg-card-shadow) !important;
 }
 :is([class^="pollAnswerOption_"], [class*=" pollAnswerOption_"]),
@@ -475,8 +487,8 @@ html.theme-light {
 
 :is([class^="waveformContainer_"], [class*=" waveformContainer_"]) {
   border-radius: var(--dp-capsule) !important;
-  background: var(--lg-card-bg) !important;
-  border: 0 !important;
+  border: 1px solid transparent !important;
+  background: var(--lg-card-bg) padding-box, var(--lg-fresnel-edge) border-box !important;
   box-shadow: var(--lg-card-shadow) !important;
 }
 :is([class^="waveformContainer_"], [class*=" waveformContainer_"]) :is([class^="playButton_"], [class*=" playButton_"]) {
@@ -623,8 +635,8 @@ form.form :is([class^="attachButton_"], [class*=" attachButton_"]):active {
 }
 :is([class^="nowPlayingColumn_"], [class*=" nowPlayingColumn_"]) :is([class^="itemCard_"], [class*=" itemCard_"]) {
   border-radius: var(--dp-r-card) !important;
-  background: var(--lg-card-bg) !important;
-  border: 0 !important;
+  border: 1px solid transparent !important;
+  background: var(--lg-card-bg) padding-box, var(--lg-fresnel-edge) border-box !important;
   box-shadow: var(--lg-card-shadow) !important;
   transition: transform var(--dp-snap-t) var(--dp-snap), background-color var(--dp-snap-t) var(--dp-snap);
 }
@@ -868,8 +880,8 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 :is([class^="messagesPopoutWrap_"], [class*=" messagesPopoutWrap_"]) :is([class^="messageGroupWrapper_"], [class*=" messageGroupWrapper_"]),
 .vc-addon-card {
   border-radius: var(--dp-r-card) !important;
-  background: var(--lg-card-bg) !important;
-  border: 0 !important;
+  border: 1px solid transparent !important;
+  background: var(--lg-card-bg) padding-box, var(--lg-fresnel-edge) border-box !important;
   box-shadow: var(--lg-card-shadow) !important;
 }
 :is([class^="mainCard_"], [class*=" mainCard_"]),
@@ -1002,8 +1014,8 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 [data-mana-component$="modal"] :is([class^="overlay_"], [class*=" overlay_"]),
 :is([class^="outer_"], [class*=" outer_"]):has(:is([class^="statusText_"], [class*=" statusText_"], [class^="addStatusPrompt_"], [class*=" addStatusPrompt_"])) {
   border-radius: var(--dp-r-card) !important;
-  background: var(--lg-card-bg) !important;
-  border: 0 !important;
+  border: 1px solid transparent !important;
+  background: var(--lg-card-bg) padding-box, var(--lg-fresnel-edge) border-box !important;
   box-shadow: var(--lg-card-shadow) !important;
 }
 
@@ -1068,26 +1080,6 @@ html.theme-light :is([class^="markup_"], [class*=" markup_"]) a {
 /* --------------------------------------------------------------------------
    15. Keyframes & Accessibility Respect
    -------------------------------------------------------------------------- */
-@keyframes lg-unread-pulse {
-  0%, 100% {
-    transform: scale(1);
-    opacity: 0.85;
-  }
-  50% {
-    transform: scale(1.22);
-    opacity: 1;
-  }
-}
-
-@keyframes lg-speaking-ring {
-  0%, 100% {
-    box-shadow: 0 0 0 2px var(--dp-green), 0 0 8px color-mix(in srgb, var(--dp-green) 55%, transparent);
-  }
-  50% {
-    box-shadow: 0 0 0 3px var(--dp-green), 0 0 16px color-mix(in srgb, var(--dp-green) 80%, transparent);
-  }
-}
-
 @keyframes lg-fade-in {
   from {
     opacity: 0;
@@ -1125,11 +1117,6 @@ html.theme-light :is([class^="markup_"], [class*=" markup_"]) a {
   }
 }
 
-html:not(.app-focused) :is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="unread_"], [class*=" unread_"]),
-html:not(.app-focused) :is([class^="avatarSpeakingOutline_"], [class*=" avatarSpeakingOutline_"]) {
-  animation-play-state: paused !important;
-}
-
 [data-list-id="chat-messages"] {
   contain: layout style;
   will-change: scroll-position;
@@ -1153,11 +1140,7 @@ html:not(.app-focused) :is([class^="avatarSpeakingOutline_"], [class*=" avatarSp
 }
 
 :is([class*="scrollerBase_"], [class*="scroller_"], [class*="thin_"], [class*="auto_"])::-webkit-scrollbar-thumb {
-  transition: background-color 200ms ease, box-shadow 200ms ease;
-}
-
-:is([class*="scrollerBase_"], [class*="scroller_"], [class*="thin_"], [class*="auto_"]):hover::-webkit-scrollbar-thumb {
-  box-shadow: 0 0 8px color-mix(in srgb, var(--dp-accent) 45%, transparent);
+  transition: background-color 200ms ease;
 }
 
 #app-mount > :is([class^="app_"], [class*=" app_"]) {

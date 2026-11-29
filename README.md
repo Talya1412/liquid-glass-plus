@@ -42,9 +42,9 @@
     <td width="50%" valign="top">
 
 ### Liquid Glass+ Theme (`themes/`)
-- **Single-Pass Optics & Dual-Lobe Bevels**: Streamlined `blur() saturate()` glass tokens, symmetric top-left + bottom-right specular rim reflections, `135deg` diagonal sheen gradients, and pure CSS `drop-shadow` hover highlights.
+- **Directional Fresnel Rims & Single-Pass Optics**: Curved `1px` `padding-box`/`border-box` diagonal crystal rims (`--lg-fresnel-edge`) tracking `--lg-light-angle`, dual-lobe specular bevels, streamlined `blur() saturate()` tokens, floating chat jump/unread capsules, and pure CSS `drop-shadow` hover highlights.
 - **Regular & Clear Materials (`glassMaterial`)**: Balanced `Regular` frosted lens vs high-transparency `Clear` media glass with Rust WASM frame luminance hysteresis (`0.45` / `0.60`).
-- **Progressive Scroll Edge & Clean Clipping**: Header feather blur under scrolled chat messages, zero-drift idle stardust backdrop (`0%` idle re-blur), cleanly clipped rounded `.panels_` / nameplates, and `lg-fade-in` flicker-free popouts.
+- **Zero-Paint-Churn & Clean Clipping**: Nested backdrop-filter readback removed from message hover bars (`buttonsInner_`), zero idle keyframe/box-shadow loops, progressive scroll-edge blur behind chat headers, cleanly clipped rounded `.panels_` / nameplates, and `lg-fade-in` popouts.
 - **Dark, Darker, Midnight & Light Parity**: Balanced contrast tokens across all Discord themes plus Expression Picker and Profile Popout polish.
 
     </td>
@@ -53,7 +53,7 @@
 ### VideoWallpaper Plugin (`plugins/VideoWallpaper/`)
 - **Live WebGL, Video, GIF & Web Scenes**: Runs Steam Wallpaper Engine `scene.pkg` / `scene.json` wallpapers interactively via **WebWallGL v3.1.1**, preserving click pulses (`>= 20ms`), mouse wheels, and smart focus handback.
 - **Hybrid Rust Core**:
-  - [`texDecoder.wasm`](plugins/VideoWallpaper/rust-wasm/src/lib.rs) (`13.1 KB`, `#![no_std]`): Accelerates `LZ4` + `DXT1`/`DXT3`/`DXT5`/`RGBA`/`RG88`/`R8`, box downsampling, 4096-bucket dominant-color & luminance extraction, 2D SDF lens PNG generation, and PNG CRC32.
+  - [`texDecoder.wasm`](plugins/VideoWallpaper/rust-wasm/src/lib.rs) (`13.5 KB`, `#![no_std]`): Accelerates `LZ4` + `DXT1`/`DXT3`/`DXT5`/`RGBA`/`RG88`/`R8`, box downsampling, 4096-bucket dominant-color, luminance & directional light-angle extraction, 2D SDF lens PNG generation, and PNG CRC32.
   - [`vw-audio-sidecar.exe`](plugins/VideoWallpaper/rust-audio/src/main.rs): Captures desktop `WASAPI` loopback + 1024-pt Hann FFT (`bass`/`mid`/`treble`/`beat`) and drives hardware `VK_MEDIA_*` keys.
 - **GPU-First Runtime & Controls**: Offscreen `48x27` `ctx.filter` ambient `contain` backdrop (`filter: none` in DOM), `1.0x`-capped Auto WebGL DPR, LongTask `liveUiGuard`, modal occlusion throttling, conditional WE properties (`weCond.ts`), and `/wallpaper` commands.
 
@@ -126,7 +126,7 @@ liquid-glass-plus/
 │   └── VideoWallpaper/
 │       ├── index.tsx                  # Plugin controller, Control Deck, media & slash commands
 │       ├── native.ts                  # Electron IPC, HTTP Range server, PKGV/WASM & WASAPI host
-│       ├── texDecoder.wasm            # Prebuilt Rust #![no_std] WASM module (13.1 KB)
+│       ├── texDecoder.wasm            # Prebuilt Rust #![no_std] WASM module (13.5 KB)
 │       ├── rust-wasm/                 # Rust wasm32-unknown-unknown crate
 │       ├── rust-audio/                # Rust Windows WASAPI loopback FFT + VK_MEDIA sidecar
 │       ├── sceneLive.html             # Sandboxed WebWallGL scene host

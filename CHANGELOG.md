@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.8.0 — Directional Light Fresnel Rims, Rust WASM Light-Vector & Zero-Nested-Readback Polish
+- **Rust WASM Directional Light-Vector Extraction (`wasm_analyze_dominant_color`)**: Extended `#![no_std]` `texDecoder.wasm` (`13.5 KB`) with single-pass brightness-weighted centroid coordinates and fast polynomial `atan2_f32_deg` (`out_meta_ptr[4]`), computing each wallpaper's dominant light direction (`--lg-light-angle`) once per frame load in `native.ts` & `index.tsx` so glass highlights align physically with the scene's light source.
+- **Curved 1px Diagonal Fresnel Crystal Bevels (`--lg-fresnel-edge`)**: Upgraded embeds, attachments, polls, waveforms, active-now cards, forum/addon cards, profile widgets, and Control Deck panels (`styles.css`) to use `background-clip: padding-box, border-box` crystal gradient rims around rounded corners with zero extra compositor cost.
+- **Nested Backdrop-Filter & Paint Churn Elimination (`LiquidGlass-Plus.theme.css`)**:
+  - Removed nested `backdrop-filter` readback on message hover action bars (`buttonsInner_`) while keeping frosted menu glass and dual-lobe specular bevels.
+  - Replaced infinite `lg-unread-pulse` animations inside frosted sidebars and non-composited `box-shadow` voice speaking loops (`lg-speaking-ring`) with static luminous glow rings, and removed `box-shadow` transitions from scrollbar thumbs.
+  - Added frosted Liquid Glass capsule styling to `.jumpToPresentBar_` and `.newMessagesBar_`.
+
 ## v2.7.1 — Zero-Idle-GPU Performance Pass & GitHub Reformat
 - **Theme GPU Streamlining (`LiquidGlass-Plus.theme.css`, `QuickCSS-Snippet.css`)**: Removed Houdini `@property --dapple-accent` global transitions, redundant `contrast()/brightness()` filter passes, infinite idle ambient bokeh keyframe animations, and hover SVG color-matrix filters in favor of fast single-pass `blur() saturate()` glass tokens + pure CSS `drop-shadow` highlights. Updated theme metadata to `@version 2.7.1`.
 - **VideoWallpaper Runtime Optimizations (`plugins/VideoWallpaper/index.tsx`)**:
