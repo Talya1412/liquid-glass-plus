@@ -3645,7 +3645,7 @@ export default definePlugin({
                 const resPart = snap.resolution ? ` (${snap.resolution})` : "";
                 const audioPart = snap.audioSyncRunning ? " | WASAPI Audio: ON" : "";
                 sendBotMessage(ctx.channel.id, {
-                    content: `**VideoWallpaper**: \`${title}\`${resPart}${fpsPart} — ${snap.detail}${audioPart}`
+                    content: `**VideoWallpaper**: \`${title}\`${resPart}${fpsPart} - ${snap.detail}${audioPart}`
                 });
             }
         }

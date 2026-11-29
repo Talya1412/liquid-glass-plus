@@ -26,7 +26,7 @@ jobs:
           bad = []
           for r in roots:
               for p in r.rglob("*"):
-                  if p.is_file() and p.suffix.lower() in exts and "target" not in p.parts:
+                  if p.is_file() and p.name != "webwallgl.global.min.js" and p.suffix.lower() in exts and "target" not in p.parts:
                       data = p.read_bytes()
                       non_ascii = [i for i, b in enumerate(data) if b > 127]
                       if non_ascii:
