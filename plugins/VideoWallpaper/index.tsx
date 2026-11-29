@@ -263,6 +263,12 @@ let occlusionTimer: number | null = null;
 let occlusionGen = 0;
 let lastOcclusionActive = false;
 let lastMediaSignature = "";
+let weLibraryCache: WallpaperEngineItem[] = [];
+let weRotationTimer: number | null = null;
+let weRotationInFlight = false;
+let gpuAdapterSummary = "";
+let isSoftwareWebGl = false;
+let activeRippleCount = 0;
 let pointerDownAtMs = 0;
 let delayedPointerUpTimer: number | null = null;
 let focusLastHostEl: HTMLElement | null = null;
@@ -1172,6 +1178,7 @@ function handlePointerMoveForScene(e: MouseEvent, overrideButtons?: number) {
 
 function handlePointerDownForScene(e: MouseEvent) {
     focusLastGestureAt = Date.now();
+    handleGlassClickRipple(e);
     if (e.button !== 0) return;
     pointerDownAtMs = Date.now();
     if (delayedPointerUpTimer !== null) {
@@ -1179,6 +1186,62 @@ function handlePointerDownForScene(e: MouseEvent) {
         delayedPointerUpTimer = null;
     }
     handlePointerMoveForScene(e, 1);
+}
+
+function handleGlassClickRipple(e: MouseEvent) {
+    if (!isPluginRunning || !settings.store.enableClickRipple) return;
+    if (shouldPause().paused || activeRippleCount >= 4) return;
+    const t = e.target;
+    if (!(t instanceof Element)) return;
+    const hit = t.closest('button, [role="button"], [role="tab"], .vc-vw-we-card, .vc-vw-preset-card, [class*="link_"], [class*="centerButton_"]');
+    if (!hit || !document.body) return;
+
+    activeRippleCount++;
+    const ripple = document.createElement("div");
+    ripple.className = "vc-lg-ripple";
+    ripple.style.left = `${Math.round(e.clientX)}px`;
+    ripple.style.top = `${Math.round(e.clientY)}px`;
+    let removed = false;
+    const remove = () => {
+        if (removed) return;
+        removed = true;
+        activeRippleCount = Math.max(0, activeRippleCount - 1);
+        ripple.remove();
+    };
+    ripple.addEventListener("animationend", remove, { once: true });
+    window.setTimeout(remove, 520);
+    document.body.appendChild(ripple);
+}
+
+function detectGpuAdapterOnce() {
+    if (gpuAdapterSummary) return;
+    try {
+        const c = document.createElement("canvas");
+        c.width = 1;
+        c.height = 1;
+        const gl = c.getContext("webgl2") || c.getContext("webgl");
+        if (!gl) {
+            isSoftwareWebGl = true;
+            gpuAdapterSummary = "WebGL Unavailable";
+            return;
+        }
+        let renderer = "";
+        const ext = gl.getExtension("WEBGL_debug_renderer_info");
+        if (ext) {
+            renderer = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || "");
+        }
+        if (!renderer) {
+            renderer = String(gl.getParameter(gl.RENDERER) || "WebGL GPU");
+        }
+        // Clean verbose ANGLE wrapper text for display
+        const clean = renderer.replace(/^ANGLE \([^,]+,\s*/i, "").replace(/,\s*OpenGL.*|\)\s*$/i, "").trim();
+        gpuAdapterSummary = clean.slice(0, 48) || "Hardware WebGL2";
+        isSoftwareWebGl = /swiftshader|llvmpipe|softpipe|microsoft basic render|software/i.test(renderer);
+        const lose = gl.getExtension("WEBGL_lose_context");
+        lose?.loseContext();
+    } catch {
+        gpuAdapterSummary = "WebGL Ready";
+    }
 }
 
 function handlePointerUpForScene(e: MouseEvent) {
@@ -2120,6 +2183,52 @@ function syncWeAutoWatcher() {
     }
 }
 
+async function rotateNextWeWallpaper(silent = false): Promise<boolean> {
+    if (!isPluginRunning || weRotationInFlight) return false;
+    weRotationInFlight = true;
+    try {
+        if (weLibraryCache.length === 0 && Native?.listWallpaperEngineLibrary) {
+            const res = await Native.listWallpaperEngineLibrary(settings.store.weCustomPath, settings.store.weMonitor);
+            if (res.ok && res.found && Array.isArray(res.items)) {
+                weLibraryCache = res.items;
+            }
+        }
+        const candidates = weLibraryCache.filter(it => it.mediaKind !== "unsupported");
+        if (candidates.length === 0) {
+            if (!silent) showToast({ text: "No playable Wallpaper Engine wallpapers found to rotate", variant: "default" });
+            return false;
+        }
+        const currentFolder = activeWeOverride?.folderPath?.toLowerCase() || "";
+        const pool = candidates.length > 1
+            ? candidates.filter(it => it.folderPath.toLowerCase() !== currentFolder)
+            : candidates;
+
+        let next: WallpaperEngineItem;
+        if (settings.store.weRotationShuffle !== false) {
+            next = pool[Math.floor(Math.random() * pool.length)];
+        } else {
+            const curIdx = candidates.findIndex(it => it.folderPath.toLowerCase() === currentFolder);
+            next = candidates[(curIdx + 1) % candidates.length];
+        }
+        return await applyWallpaperEngineItem(next, silent);
+    } finally {
+        weRotationInFlight = false;
+    }
+}
+
+function syncWeRotationTimer() {
+    if (weRotationTimer !== null) {
+        window.clearInterval(weRotationTimer);
+        weRotationTimer = null;
+    }
+    const mins = Number(settings.store.weRotationMinutes) || 0;
+    if (!isPluginRunning || mins <= 0 || !Native?.listWallpaperEngineLibrary) return;
+    weRotationTimer = window.setInterval(() => {
+        if (!isPluginRunning || document.visibilityState === "hidden" || shouldPause().paused) return;
+        void rotateNextWeWallpaper(true);
+    }, mins * 60_000);
+}
+
 async function loadStoredData() {
     const gen = ++loadGeneration;
     try {
@@ -2504,6 +2613,13 @@ function cleanup() {
         window.clearInterval(weWatchTimer);
         weWatchTimer = null;
     }
+    if (weRotationTimer !== null) {
+        window.clearInterval(weRotationTimer);
+        weRotationTimer = null;
+    }
+    weLibraryCache = [];
+    activeRippleCount = 0;
+    document.querySelectorAll(".vc-lg-ripple").forEach(n => n.remove());
 
     if (ambientTimer !== null) {
         window.clearInterval(ambientTimer);
@@ -2623,6 +2739,7 @@ function VideoWallpaperControlDeck() {
             const res = await Native.listWallpaperEngineLibrary(s.weCustomPath, s.weMonitor);
             setWeScannedOnce(true);
             if (res.ok && res.found) {
+                weLibraryCache = res.items;
                 setWeItems(res.items);
             } else if (!silent) {
                 showToast({ text: res.error || "Wallpaper Engine library not found", variant: "critical" });
@@ -2973,6 +3090,9 @@ function VideoWallpaperControlDeck() {
                         <div className="vc-vw-we-controls">
                             <Button variant="primary" size="xs" onClick={() => void syncFromWallpaperEngine({ silent: false, forceRefresh: true })}>
                                 Sync Active
+                            </Button>
+                            <Button variant="secondary" size="xs" onClick={() => void rotateNextWeWallpaper(false)}>
+                                Next
                             </Button>
                             <Button
                                 variant={s.weAutoSync ? "positive" : "secondary"}
@@ -3418,7 +3538,7 @@ function VideoWallpaperControlDeck() {
 
             <div className="vc-vw-footer">
                 <span className="vc-vw-footer-meta">
-                    VideoWallpaper + Liquid Glass+ | WebWallGL Engine (MIT) + Rust Hybrid
+                    VideoWallpaper + Liquid Glass+ | {gpuAdapterSummary || "WebWallGL Engine (MIT)"}{isSoftwareWebGl ? " [Software GPU]" : ""}
                 </span>
             </div>
         </div>
@@ -3712,6 +3832,28 @@ const settings = definePluginSettings({
         default: true,
         onChange: () => pushCurrentMediaSnapshot(true)
     },
+    weRotationMinutes: {
+        type: OptionType.SELECT,
+        description: "Automatically rotate across your Wallpaper Engine library on a timer",
+        options: [
+            { label: "Off (Manual)", value: 0, default: true },
+            { label: "Every 15 Minutes", value: 15 },
+            { label: "Every 30 Minutes", value: 30 },
+            { label: "Every 1 Hour", value: 60 },
+            { label: "Every 3 Hours", value: 180 }
+        ],
+        onChange: syncWeRotationTimer
+    },
+    weRotationShuffle: {
+        type: OptionType.BOOLEAN,
+        description: "Pick random non-repeating wallpapers when auto-rotating",
+        default: true
+    },
+    enableClickRipple: {
+        type: OptionType.BOOLEAN,
+        description: "Show a tactile chromatic shockwave ripple on Discord UI & Control Deck clicks",
+        default: true
+    },
     weMonitor: {
         type: OptionType.STRING,
         description: "Target Wallpaper Engine monitor ID (leave as 'auto' or set e.g. Monitor0, Monitor1)",
@@ -3750,6 +3892,7 @@ export default definePlugin({
                         { label: "Pause", name: "Pause", value: "pause" },
                         { label: "Resume", name: "Resume", value: "resume" },
                         { label: "Sync Wallpaper Engine", name: "Sync Wallpaper Engine", value: "sync" },
+                        { label: "Next Wallpaper", name: "Next Wallpaper", value: "next" },
                         { label: "Mode: Live WebGL", name: "Mode: Live WebGL", value: "webgl" },
                         { label: "Mode: Living 4K", name: "Mode: Living 4K", value: "living" },
                         { label: "Mode: GIF Loop", name: "Mode: GIF Loop", value: "animated" },
@@ -3774,6 +3917,11 @@ export default definePlugin({
                 if (action === "sync") {
                     void syncFromWallpaperEngine({ silent: false, forceRefresh: true });
                     sendBotMessage(ctx.channel.id, { content: "Syncing active Wallpaper Engine wallpaper..." });
+                    return;
+                }
+                if (action === "next") {
+                    void rotateNextWeWallpaper(false);
+                    sendBotMessage(ctx.channel.id, { content: "Switching to next Wallpaper Engine wallpaper..." });
                     return;
                 }
                 if (action === "webgl" || action === "living" || action === "animated" || action === "static") {
@@ -3834,6 +3982,11 @@ export default definePlugin({
                     label="Sync from Wallpaper Engine"
                     action={() => void syncFromWallpaperEngine({ silent: false, forceRefresh: true })}
                 />
+                <Menu.MenuItem
+                    id="video-wallpaper-we-next"
+                    label="Next Wallpaper Engine Scene"
+                    action={() => void rotateNextWeWallpaper(false)}
+                />
                 {snap.library.length > 0 && (
                     <Menu.MenuItem id="video-wallpaper-presets" label="Saved Video Wallpapers">
                         {snap.library.map(item => (
@@ -3889,8 +4042,10 @@ export default definePlugin({
 
         const init = () => {
             if (!isPluginRunning) return;
+            detectGpuAdapterOnce();
             apply();
             syncWeAutoWatcher();
+            syncWeRotationTimer();
             void syncAudioSidecarState(true);
             void loadStoredData();
         };

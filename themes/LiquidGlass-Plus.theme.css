@@ -1260,9 +1260,47 @@ form.form :is([class^="channelTextArea_"], [class*=" channelTextArea_"]):focus-w
   filter: var(--dp-lens-chroma, drop-shadow(-0.8px 0 rgba(75, 225, 255, 0.45)) drop-shadow(0.8px 0 rgba(255, 90, 175, 0.45)));
 }
 
+/* Soft optical edge mask on scrollable channel & member lists */
+:is([class^="sidebarList_"], [class*=" sidebarList_"]) :is([class*="scroller_"], [class*="scrollerBase_"]),
+:is([class^="membersWrap_"], [class*=" membersWrap_"]) :is([class*="scroller_"], [class*="scrollerBase_"]) {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 10px, #000 calc(100% - 14px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 10px, #000 calc(100% - 14px), transparent 100%);
+}
+
+/* Optical tactile click shockwave ripple spawned by VideoWallpaper */
+.vc-lg-ripple {
+  position: fixed;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 999999;
+  transform: translate3d(-50%, -50%, 0) scale(0.18);
+  border: 1.5px solid color-mix(in srgb, var(--dapple-accent) 72%, rgba(255, 255, 255, 0.85));
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.24) 0%, color-mix(in srgb, var(--dapple-accent) 22%, transparent) 46%, transparent 72%);
+  box-shadow:
+    -1.2px -0.6px 8px rgba(78, 226, 255, 0.55),
+    1.2px 0.6px 8px rgba(255, 92, 178, 0.52),
+    0 0 18px color-mix(in srgb, var(--dapple-accent) 35%, transparent);
+  animation: lg-click-ripple 440ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes lg-click-ripple {
+  0% {
+    opacity: 0.92;
+    transform: translate3d(-50%, -50%, 0) scale(0.18);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale(1.25);
+  }
+}
+
 @media (prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce) {
   #app-mount > :is([class^="app_"], [class*=" app_"])::before,
-  #app-mount > :is([class^="app_"], [class*=" app_"])::after {
+  #app-mount > :is([class^="app_"], [class*=" app_"])::after,
+  .vc-lg-ripple {
     display: none !important;
   }
 }

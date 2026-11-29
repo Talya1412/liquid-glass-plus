@@ -43,7 +43,7 @@
 
 ### Liquid Glass+ Theme (`themes/`)
 - **Optical SVG Refraction & Chromatic Aberration**: Curved displacement filters (`--dp-lens-composer`, `--dp-lens-tool`, `--dp-lens-glass`) plus SVG RGB dispersion (`--dp-lens-chroma`) and cyan/magenta prismatic glass rims.
-- **Ambient Bokeh Particles & Tactile Feedback**: Dual-layer drifting bokeh stardust behind frosted glass panels, smooth GPU scrolling, and spring squash hover/press feedback (`cubic-bezier(0.34, 1.56, 0.64, 1)`).
+- **Ambient Bokeh Particles & Optical Feedback**: Dual-layer drifting bokeh stardust behind frosted glass panels, smooth GPU scrolling with soft-masked sidebar edges, spring press squash, and tactile chromatic click shockwave ripples (`.vc-lg-ripple`).
 - **Smooth `--dapple-accent` Morphing**: CSS Houdini `@property` interpolates theme tints smoothly over `420ms` whenever switching Wallpaper Engine scenes.
 - **Full Theme Parity**: Balanced contrast tokens across `Dark`, `Darker`, `Midnight`, and `Light` Discord modes plus Expression Picker & Profile Popout fixes.
 
@@ -56,7 +56,7 @@
   - `texDecoder.wasm` (**7.6 KB** `#![no_std]`): Accelerates `LZ4` + `DXT1`/`DXT3`/`DXT5`/`RGBA`/`RG88`/`R8` + PNG CRC32.
   - `vw-audio-sidecar.exe`: Captures live Windows `WASAPI` loopback + 1024-pt Hann FFT for 64-band reactive scenes and hardware media keys.
 - **Universal Now Playing & Fallback BGM**: Streams track metadata & cover art from Spotify, Rich Presence, and Windows WinRT SMTC (`Chrome`, `YouTube Music`, `VLC`), plus standalone `.pkg` audio BGM in `Living 4K` / `GIF` fallback modes.
-- **Zero-Copy MP4, Occlusion & Control Deck**: HTTP `206` faststart streaming (`mp4Vfs.ts`), modal occlusion throttling (`vw:occlusion`), conditional WE `general.properties` UI (`weCond.ts`), and `/wallpaper` slash commands.
+- **Zero-Copy MP4, Auto-Rotation & Control Deck**: HTTP `206` faststart streaming (`mp4Vfs.ts`), timed shuffle playlist rotation, GPU adapter guard, modal occlusion throttling (`vw:occlusion`), conditional WE `general.properties` UI (`weCond.ts`), and `/wallpaper` slash commands.
 
     </td>
   </tr>
@@ -95,6 +95,7 @@ Control playback directly from any Discord chat bar with **`/wallpaper`**:
 | `/wallpaper action:Status` | Shows active wallpaper, resolution, live FPS, and WASAPI audio state |
 | `/wallpaper action:Pause` / `Resume` | Toggles wallpaper rendering pause immediately |
 | `/wallpaper action:Sync Wallpaper Engine` | Re-syncs from your active Steam Wallpaper Engine monitor |
+| `/wallpaper action:Next Wallpaper` | Advances or shuffles to the next Wallpaper Engine item |
 | `/wallpaper action:Mode: ...` | Switches between `Live WebGL`, `Living 4K`, `GIF Loop`, and `Still 4K` |
 
 ---

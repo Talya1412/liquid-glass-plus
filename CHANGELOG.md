@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.5.0 — Loop 3: Click Shockwave Ripple, Soft Scroller Masks, Playlist Rotation & GPU Guard
+- **Optical Click Shockwave Ripple (`enableClickRipple`)**: Spawns a transient chromatic refraction ring (`.vc-lg-ripple`) with cyan/magenta dispersion at cursor click coordinates across Discord buttons, channel pills, and Control Deck cards (max 4 simultaneous rings, zero idle cost).
+- **Masked Soft Edge Scrollers**: Vertical linear mask feathering along Discord channel lists and member sidebars so scrolling melts smoothly underneath frosted headers.
+- **Wallpaper Engine Auto-Rotation & Shuffle (`weRotationMinutes`, `weRotationShuffle`)**: Timed playlist cycling (`15m` / `30m` / `1h` / `3h`), one-click **`Next`** button in Control Deck & Toolbox, plus `/wallpaper action:Next Wallpaper` slash command.
+- **GPU Adapter Diagnostic Guard (`detectGpuAdapterOnce`)**: Inspects active WebGL2 adapter (`WEBGL_debug_renderer_info`) safely and surfaces GPU/Software renderer info directly in the Control Deck footer.
+
 ## v2.4.0 — Loop 2: Universal Now Playing, Fallback BGM, Occlusion & Optical Theme FX
 - **Native Windows SMTC Now Playing (`getWallpaperEngineNowPlaying`)**: Persistent Windows Runtime session bridge feeds live title, artist, album, timeline, and cover artwork thumbnails from any desktop/browser player (YouTube Music, Chrome/Edge, Apple Music, VLC, Spotify) cleanly to WebWallGL and Web wallpapers.
 - **Fallback Scene BGM Audio (`sceneAudioUrl`)**: Extracts `.mp3`/`.ogg`/`.wav` audio tracks from packed `scene.pkg` files and streams them via `206 Partial Content` cleanly when running scenes in `Living 4K` / `GIF` / `Still` fallback modes.
