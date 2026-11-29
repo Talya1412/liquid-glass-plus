@@ -71,6 +71,7 @@
 
     let settled = false;
     let desiredPaused = params.get("paused") === "1";
+    let isOccluded = false;
     let currentVolume = Math.max(0, Math.min(1, Number(params.get("volume")) || 0));
     let pendingErrorWatchdog = null;
     let statsTimer = null;
@@ -195,7 +196,7 @@
     };
 
     const pollAudioOnce = () => {
-        if (!audioUrl || !settled || desiredPaused || document.hidden || audioInFlight) return;
+        if (!audioUrl || !settled || desiredPaused || isOccluded || document.hidden || audioInFlight) return;
         audioInFlight = true;
         fetch(audioUrl, { cache: "no-store" })
             .then(res => (res.ok ? res.arrayBuffer() : null))
@@ -335,15 +336,54 @@
         }
         const width = (info && Number(info.width)) || (scene.canvas && scene.canvas.width) || 0;
         const height = (info && Number(info.height)) || (scene.canvas && scene.canvas.height) || 0;
-        postEvent("ready", { width, height });
-        startStatsLoop();
-        syncAudioLoop(audioUrl);
-        if (!audioUrl) syncAudioBarsVisibility(false);
+        const announceReady = () => {
+            if (!alive) return;
+            postEvent("ready", { width, height });
+            startStatsLoop();
+            syncAudioLoop(audioUrl);
+            if (!audioUrl) syncAudioBarsVisibility(false);
+        };
+        if (typeof window.requestAnimationFrame === "function") {
+            window.requestAnimationFrame(() => window.requestAnimationFrame(announceReady));
+        } else {
+            announceReady();
+        }
     }).catch(fail);
 
     window.addEventListener("message", ev => {
         const data = ev.data;
         if (!data || typeof data !== "object") return;
+
+        if (data.type === "vw:capture") {
+            try {
+                const srcCanvas = scene && scene.canvas;
+                if (!srcCanvas || !srcCanvas.width || !srcCanvas.height) return;
+                const w = 320;
+                const h = Math.max(90, Math.round((srcCanvas.height / srcCanvas.width) * w));
+                const snapCvs = document.createElement("canvas");
+                snapCvs.width = w;
+                snapCvs.height = h;
+                const sctx = snapCvs.getContext("2d");
+                let dataUrl = "";
+                if (sctx) {
+                    sctx.drawImage(srcCanvas, 0, 0, w, h);
+                    dataUrl = snapCvs.toDataURL("image/jpeg", 0.82);
+                }
+                const c64 = document.createElement("canvas");
+                c64.width = 64;
+                c64.height = 64;
+                const ctx64 = c64.getContext("2d");
+                let rgba64 = null;
+                if (ctx64) {
+                    ctx64.drawImage(srcCanvas, 0, 0, 64, 64);
+                    rgba64 = Array.from(ctx64.getImageData(0, 0, 64, 64).data);
+                }
+                postMsg({ type: "vw:snapshot", loadId, dataUrl, rgba64 });
+            } catch {
+                // ignore capture failure on tainted canvas
+            }
+            return;
+        }
 
         if (data.type === "vw:state") {
             if (typeof data.paused === "boolean") {
@@ -427,6 +467,7 @@
         }
 
         if (data.type === "vw:occlusion" && typeof scene.setOcclusion === "function") {
+            isOccluded = Boolean(data.occlusion && Array.isArray(data.occlusion.occluders) && data.occlusion.occluders.length > 0);
             try {
                 scene.setOcclusion(data.occlusion || null);
             } catch {

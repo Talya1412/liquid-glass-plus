@@ -188,6 +188,7 @@ export function weEvalCondition(expr: string | undefined, values: Record<string,
         } catch {
             compiled = null;
         }
+        if (condCache.size >= 512) condCache.clear();
         condCache.set(key, compiled);
     }
     if (!compiled) return true;

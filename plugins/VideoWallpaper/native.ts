@@ -6,7 +6,7 @@
 
 import { CspPolicies, ImageMediaAndCssSrc } from "@main/csp";
 import { type ChildProcess, execFile, spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { randomBytes, createHash } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -28,7 +28,14 @@ CspPolicies["http://127.0.0.1:*"] = [...ImageMediaAndCssSrc, "frame-src", "conne
 const execFileAsync = promisify(execFile);
 
 const VIDEO_EXTS = new Set([".mp4", ".webm", ".mov", ".m4v", ".mkv", ".ogv"]);
-const IMAGE_EXTS = new Set([".gif", ".webp", ".png", ".jpg", ".jpeg"]);
+const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".avif"]);
+const SLIDE_SWITCH_MS: Record<number, number> = {
+    1: 60_000,
+    2: 300_000,
+    3: 600_000,
+    4: 1_800_000,
+    5: 3_600_000
+};
 
 const MIME_TYPES: Record<string, string> = {
     ".mp4": "video/mp4",
@@ -41,7 +48,9 @@ const MIME_TYPES: Record<string, string> = {
     ".webp": "image/webp",
     ".png": "image/png",
     ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg"
+    ".jpeg": "image/jpeg",
+    ".bmp": "image/bmp",
+    ".avif": "image/avif"
 };
 
 export interface WePropertyOption {
@@ -88,6 +97,9 @@ export interface WallpaperEngineItem {
     sceneFullUrl?: string;
     sceneAudioUrl?: string;
     sceneResolution?: string;
+    slides?: string[];
+    slideUrls?: string[];
+    slideIntervalMs?: number | null;
     fileSize: number;
     folderPath: string;
     isActive: boolean;
@@ -186,6 +198,16 @@ const projectJsonCache = new Map<string, { mtimeMs: number; proj: Record<string,
 let activeWeAssetsDir: string | null = null;
 let weAssetsNamesCache: { dir: string; at: number; names: string[]; } | null = null;
 
+function setBoundedCache<K, V>(map: Map<K, V>, key: K, val: V, maxSize: number): void {
+    if (map.has(key)) {
+        map.delete(key);
+    } else if (map.size >= maxSize) {
+        const oldest = map.keys().next().value;
+        if (oldest !== undefined) map.delete(oldest);
+    }
+    map.set(key, val);
+}
+
 const SCENE_LIVE_HTML_BUF = Buffer.from(sceneLiveHtml, "utf8");
 const SCENE_RUNNER_JS_BUF = Buffer.from(sceneRunnerJs, "utf8");
 const WEBWALLGL_BUNDLE_BUF = Buffer.from(webwallglBundleJs, "utf8");
@@ -229,8 +251,11 @@ const CRC_TABLE = (() => {
     return t;
 })();
 
-function crc32(buf: Buffer): number {
-    let c = 0xffffffff;
+function crc32(buf: Buffer, initial = 0): number {
+    if (typeof (zlib as any).crc32 === "function") {
+        return ((zlib as any).crc32(buf, initial >>> 0) as number) >>> 0;
+    }
+    let c = (initial ^ 0xffffffff) >>> 0;
     for (let i = 0; i < buf.length; i++) {
         c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
     }
@@ -255,6 +280,8 @@ interface TexWasmExports {
     ): number;
     wasm_prepare_png_scanlines(rgbaPtr: number, width: number, height: number): number;
     wasm_crc32(ptr: number, len: number, initial: number): number;
+    wasm_downsample_rgba(srcPtr: number, srcW: number, srcH: number, dstW: number, dstH: number): number;
+    wasm_analyze_dominant_color(rgbaPtr: number, width: number, height: number, outMetaPtr: number): number;
 }
 
 let texWasmExports: TexWasmExports | null | undefined;
@@ -285,25 +312,27 @@ function getTexWasm(): TexWasmExports | null {
 }
 
 function makePngChunk(type: string, data: Buffer, wasm?: TexWasmExports | null): Buffer {
-    const typeBuf = Buffer.from(type, "ascii");
-    const lenBuf = Buffer.allocUnsafe(4);
-    lenBuf.writeUInt32BE(data.length, 0);
-    const crcInput = Buffer.concat([typeBuf, data]);
+    const out = Buffer.allocUnsafe(12 + data.length);
+    out.writeUInt32BE(data.length, 0);
+    out.write(type, 4, 4, "ascii");
+    if (data.length > 0) data.copy(out, 8);
+    const typeAndData = out.subarray(4, 8 + data.length);
     let crcVal: number;
-    if (wasm) {
-        const ptr = wasm.wasm_alloc(crcInput.length);
+    if (typeof (zlib as any).crc32 === "function") {
+        crcVal = ((zlib as any).crc32(typeAndData) as number) >>> 0;
+    } else if (wasm && typeAndData.length <= 256 * 1024) {
+        const ptr = wasm.wasm_alloc(typeAndData.length);
         if (ptr) {
-            new Uint8Array(wasm.memory.buffer, ptr, crcInput.length).set(crcInput);
-            crcVal = wasm.wasm_crc32(ptr, crcInput.length, 0) >>> 0;
+            new Uint8Array(wasm.memory.buffer, ptr, typeAndData.length).set(typeAndData);
+            crcVal = wasm.wasm_crc32(ptr, typeAndData.length, 0) >>> 0;
         } else {
-            crcVal = crc32(crcInput);
+            crcVal = crc32(typeAndData);
         }
     } else {
-        crcVal = crc32(crcInput);
+        crcVal = crc32(typeAndData);
     }
-    const crcBuf = Buffer.allocUnsafe(4);
-    crcBuf.writeUInt32BE(crcVal, 0);
-    return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
+    out.writeUInt32BE(crcVal, 8 + data.length);
+    return out;
 }
 
 function decodeTexToPngWithWasm(payload: Buffer, info: TexHeaderInfo): Buffer | null {
@@ -732,7 +761,7 @@ function resolvePrimarySceneAsset(pkgPath: string): SceneFullAsset | null {
 
         const pkg = parsePkgHeader(pkgPath);
         if (!pkg) {
-            sceneAssetCache.set(cacheKey, { mtimeMs: stat.mtimeMs, asset: null });
+            setBoundedCache(sceneAssetCache, cacheKey, { mtimeMs: stat.mtimeMs, asset: null }, 256);
             return null;
         }
 
@@ -839,7 +868,7 @@ function resolvePrimarySceneAsset(pkgPath: string): SceneFullAsset | null {
                 }
             }
 
-            sceneAssetCache.set(cacheKey, { mtimeMs: stat.mtimeMs, asset: best });
+            setBoundedCache(sceneAssetCache, cacheKey, { mtimeMs: stat.mtimeMs, asset: best }, 256);
             return best;
         } finally {
             fs.closeSync(fd);
@@ -858,7 +887,7 @@ function resolvePrimarySceneAudio(pkgPath: string): SceneAudioAsset | null {
 
         const pkg = parsePkgHeader(pkgPath);
         if (!pkg) {
-            sceneAudioCache.set(cacheKey, { mtimeMs: stat.mtimeMs, asset: null });
+            setBoundedCache(sceneAudioCache, cacheKey, { mtimeMs: stat.mtimeMs, asset: null }, 256);
             return null;
         }
 
@@ -880,7 +909,7 @@ function resolvePrimarySceneAudio(pkgPath: string): SceneAudioAsset | null {
                 result = { entryName: top.name, kind, byteStart, byteEnd };
             }
         }
-        sceneAudioCache.set(cacheKey, { mtimeMs: stat.mtimeMs, asset: result });
+        setBoundedCache(sceneAudioCache, cacheKey, { mtimeMs: stat.mtimeMs, asset: result }, 256);
         return result;
     } catch {
         return null;
@@ -890,7 +919,11 @@ function resolvePrimarySceneAudio(pkgPath: string): SceneAudioAsset | null {
 function getDecodedPngFromPkg(pkgPath: string, entryName: string): Buffer | null {
     const key = `${pkgPath.toLowerCase()}::${entryName.toLowerCase()}`;
     const cached = decodedPngCache.get(key);
-    if (cached) return cached;
+    if (cached) {
+        decodedPngCache.delete(key);
+        decodedPngCache.set(key, cached);
+        return cached;
+    }
 
     const pkg = parsePkgHeader(pkgPath);
     if (!pkg) return null;
@@ -1611,11 +1644,11 @@ function buildWebEntryUrl(
     const resolved = path.resolve(folderPath);
     const slug = Buffer.from(resolved.toLowerCase()).toString("base64url");
     const cleanRel = entryRelPath.replace(/\\/g, "/").replace(/^\/+/, "");
-    webFolderRegistry.set(slug, {
+    setBoundedCache(webFolderRegistry, slug, {
         baseDir: resolved,
         entryRel: cleanRel,
         rawProperties
-    });
+    }, 128);
     return `http://127.0.0.1:${port}/web/${SERVER_TOKEN}/${encodeURIComponent(slug)}/${cleanRel}`;
 }
 
@@ -1750,7 +1783,7 @@ async function ensureAudioSidecar(): Promise<string | null> {
 function buildSceneLiveUrl(port: number, folderPath: string): string {
     const resolved = path.resolve(folderPath);
     const slug = Buffer.from(resolved.toLowerCase()).toString("base64url");
-    sceneFolderRegistry.set(slug, resolved);
+    setBoundedCache(sceneFolderRegistry, slug, resolved, 128);
     const mediaBase = `http://127.0.0.1:${port}/scene-files/${SERVER_TOKEN}`;
     const hasAssets = resolveActiveWeAssetsDir() !== null;
     let url = `http://127.0.0.1:${port}/scene-live/${SERVER_TOKEN}/index.html?src=${encodeURIComponent(slug)}&mediaBase=${encodeURIComponent(mediaBase)}&localAssets=${hasAssets ? "1" : "0"}`;
@@ -1766,48 +1799,75 @@ function checkAnimatedGif(filePath: string): boolean {
     const key = filePath.toLowerCase();
     const cached = animatedGifCache.get(key);
     if (cached !== undefined) return cached;
+    let fd = -1;
     try {
-        const buf = fs.readFileSync(filePath);
-        if (buf.subarray(0, 3).toString("ascii") !== "GIF") {
-            animatedGifCache.set(key, false);
-            return false;
-        }
+        fd = fs.openSync(filePath, "r");
+        const chunkSize = 65536;
+        const maxScanBytes = 2 * 1024 * 1024;
+        const buf = Buffer.allocUnsafe(chunkSize + 3);
+        let carry = 0;
+        let scanned = 0;
         let frames = 0;
-        for (let i = 0; i < buf.length - 3; i++) {
-            if (buf[i] === 0x21 && buf[i + 1] === 0xf9 && buf[i + 2] === 0x04) {
-                frames++;
-                if (frames >= 2) {
-                    animatedGifCache.set(key, true);
-                    return true;
+        let checkedHeader = false;
+
+        while (scanned < maxScanBytes) {
+            const read = fs.readSync(fd, buf, carry, chunkSize, scanned);
+            if (read <= 0) break;
+            const total = carry + read;
+            if (!checkedHeader) {
+                checkedHeader = true;
+                if (total < 6 || buf.subarray(0, 3).toString("ascii") !== "GIF") {
+                    setBoundedCache(animatedGifCache, key, false, 512);
+                    return false;
                 }
+            }
+            const limit = total - 3;
+            for (let i = 0; i <= limit; i++) {
+                if (buf[i] === 0x21 && buf[i + 1] === 0xf9 && buf[i + 2] === 0x04) {
+                    frames++;
+                    if (frames >= 2) {
+                        setBoundedCache(animatedGifCache, key, true, 512);
+                        return true;
+                    }
+                }
+            }
+            scanned += read;
+            if (total >= 3) {
+                buf.copy(buf, 0, total - 3, total);
+                carry = 3;
             }
         }
     } catch {
         // ignore read error
+    } finally {
+        if (fd >= 0) {
+            try { fs.closeSync(fd); } catch { /* ignore */ }
+        }
     }
-    animatedGifCache.set(key, false);
+    setBoundedCache(animatedGifCache, key, false, 512);
     return false;
 }
 
 async function querySteamPathFromRegistry(): Promise<string[]> {
     if (process.platform !== "win32") return [];
-    const results: string[] = [];
     const queries: Array<[string, string]> = [
         ["HKCU\\Software\\Valve\\Steam", "SteamPath"],
         ["HKLM\\SOFTWARE\\WOW6432Node\\Valve\\Steam", "InstallPath"],
         ["HKLM\\SOFTWARE\\Valve\\Steam", "InstallPath"]
     ];
 
-    for (const [key, val] of queries) {
-        try {
-            const { stdout } = await execFileAsync("reg", ["query", key, "/v", val], { windowsHide: true });
-            const match = stdout.match(/REG_SZ\s+(.+)/i);
-            if (match?.[1]) results.push(normalizeWinPath(match[1].trim()));
-        } catch {
-            // registry key absent
-        }
-    }
-    return results;
+    const settled = await Promise.all(
+        queries.map(async ([key, val]) => {
+            try {
+                const { stdout } = await execFileAsync("reg", ["query", key, "/v", val], { windowsHide: true });
+                const match = stdout.match(/REG_SZ\s+(.+)/i);
+                return match?.[1] ? normalizeWinPath(match[1].trim()) : null;
+            } catch {
+                return null;
+            }
+        })
+    );
+    return settled.filter((p): p is string => Boolean(p));
 }
 
 function collectSteamLibraries(steamRoots: string[]): string[] {
@@ -1833,7 +1893,12 @@ function collectSteamLibraries(steamRoots: string[]): string[] {
 async function discoverPaths(customPath?: string): Promise<DiscoveredPaths | null> {
     const cleanCustom = (customPath || "").trim();
     const cacheKey = cleanCustom.toLowerCase();
-    if (cachedDiscovery && cachedDiscovery.key === cacheKey && Date.now() - cachedDiscovery.at < 10_000) {
+    if (
+        cachedDiscovery
+        && cachedDiscovery.key === cacheKey
+        && Date.now() - cachedDiscovery.at < 120_000
+        && (!cachedDiscovery.paths?.configPath || fs.existsSync(cachedDiscovery.paths.configPath))
+    ) {
         return cachedDiscovery.paths;
     }
 
@@ -2193,8 +2258,7 @@ function resolveWallpaperItem(
                 proj = cachedProj.proj;
             } else {
                 proj = JSON.parse(fs.readFileSync(projectJsonPath, "utf8")) as Record<string, any>;
-                if (projectJsonCache.size > 512) projectJsonCache.clear();
-                projectJsonCache.set(normItemDir, { mtimeMs: pStat.mtimeMs, proj });
+                setBoundedCache(projectJsonCache, normItemDir, { mtimeMs: pStat.mtimeMs, proj }, 512);
             }
         } catch {
             // fallback to folder metadata
@@ -2265,7 +2329,73 @@ function resolveWallpaperItem(
         mediaKind = "web";
         mediaPath = path.resolve(itemDir, typeof proj.file === "string" ? proj.file : "index.html");
         fileSize = fs.statSync(mediaPath).size;
-    } else if (previewPath && fs.existsSync(previewPath)) {
+    }
+
+    let slides: string[] | undefined;
+    let slideUrls: string[] | undefined;
+    let slideIntervalMs: number | null = null;
+    if (weType === "image" || (weType === "unknown" && proj?.preset && typeof proj.preset === "object")) {
+        const collected: string[] = [];
+        const preset = proj?.preset && typeof proj.preset === "object" ? proj.preset as Record<string, any> : null;
+        const customDir = typeof preset?.customdirectory === "string" ? preset.customdirectory.trim() : "";
+        const singlePreset = typeof preset?.image === "string" ? preset.image.trim() : "";
+        const rootBase = path.resolve(itemDir);
+
+        const isInsideItem = (candidatePath: string): boolean => {
+            const rel = path.relative(rootBase, candidatePath);
+            return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
+        };
+
+        if (customDir) {
+            const targetDir = path.resolve(itemDir, customDir);
+            if ((targetDir === rootBase || isInsideItem(targetDir)) && fs.existsSync(targetDir) && fs.statSync(targetDir).isDirectory()) {
+                const walkSlides = (cur: string, depth: number) => {
+                    if (collected.length >= 500 || depth > 3) return;
+                    let entries: fs.Dirent[];
+                    try {
+                        entries = fs.readdirSync(cur, { withFileTypes: true });
+                    } catch {
+                        return;
+                    }
+                    for (const ent of entries) {
+                        if (collected.length >= 500) break;
+                        if (ent.name.startsWith(".")) continue;
+                        const full = path.join(cur, ent.name);
+                        if (ent.isDirectory()) {
+                            walkSlides(full, depth + 1);
+                        } else if (ent.isFile() && IMAGE_EXTS.has(path.extname(ent.name).toLowerCase())) {
+                            collected.push(full);
+                        }
+                    }
+                };
+                walkSlides(targetDir, 0);
+                collected.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+            }
+        } else {
+            const candidate = singlePreset || (typeof proj.file === "string" ? proj.file.trim() : "") || directFile;
+            if (candidate) {
+                const abs = path.resolve(itemDir, candidate);
+                if (isInsideItem(abs) && fs.existsSync(abs) && fs.statSync(abs).isFile() && IMAGE_EXTS.has(path.extname(abs).toLowerCase())) {
+                    collected.push(abs);
+                }
+            }
+        }
+
+        if (collected.length > 0) {
+            slides = collected;
+            slideUrls = collected.map(p => buildStreamUrl(port, p));
+            const switchTier = Number(preset?.imageswitchtimes);
+            slideIntervalMs = SLIDE_SWITCH_MS[switchTier] || (collected.length > 1 ? 60_000 : null);
+            if (mediaKind === "unsupported") {
+                mediaKind = "image";
+                mediaPath = collected[0];
+                fileSize = fs.statSync(collected[0]).size;
+                weType = "image";
+            }
+        }
+    }
+
+    if (mediaKind === "unsupported" && previewPath && fs.existsSync(previewPath)) {
         mediaKind = "image";
         mediaPath = previewPath;
         fileSize = fs.statSync(previewPath).size;
@@ -2346,11 +2476,27 @@ function resolveWallpaperItem(
         sceneFullUrl,
         sceneAudioUrl,
         sceneResolution,
+        slides,
+        slideUrls,
+        slideIntervalMs,
         fileSize,
         folderPath: itemDir,
         isActive: activeDirSet.has(normItemDir),
         importedSettings
     };
+}
+
+function resolveActiveDirs(selected: Record<string, string>): Set<string> {
+    const dirs = new Set<string>();
+    for (const f of Object.values(selected)) {
+        try {
+            const isDir = fs.existsSync(f) && fs.statSync(f).isDirectory();
+            dirs.add(path.resolve(isDir ? f : path.dirname(f)).toLowerCase());
+        } catch {
+            dirs.add(path.resolve(path.dirname(f)).toLowerCase());
+        }
+    }
+    return dirs;
 }
 
 export async function getActiveWallpaperEngine(
@@ -2383,9 +2529,7 @@ export async function getActiveWallpaperEngine(
             : monitors[0] || "";
 
         const activeEntry = chosenMonitor ? selected[chosenMonitor] : "";
-        const activeDirs = new Set(
-            Object.values(selected).map(f => path.resolve(fs.existsSync(f) && fs.statSync(f).isDirectory() ? f : path.dirname(f)).toLowerCase())
-        );
+        const activeDirs = resolveActiveDirs(selected);
 
         const item = activeEntry
             ? resolveWallpaperItem(port, activeEntry, activeDirs, wproperties, chosenMonitor)
@@ -2435,9 +2579,7 @@ export async function listWallpaperEngineLibrary(
             ? preferredMonitor
             : monitors[0] || "";
 
-        const activeDirs = new Set(
-            Object.values(selected).map(f => path.resolve(fs.existsSync(f) && fs.statSync(f).isDirectory() ? f : path.dirname(f)).toLowerCase())
-        );
+        const activeDirs = resolveActiveDirs(selected);
 
         const seenFolders = new Set<string>();
         const candidateFolders: Array<{ folder: string; id: string; }> = [];
@@ -2516,9 +2658,7 @@ export async function resolveWallpaperEngineMediaUrl(
             const chosenMonitor = preferredMonitor && preferredMonitor !== "auto" && selected[preferredMonitor]
                 ? preferredMonitor
                 : monitors[0] || "";
-            const activeDirs = new Set(
-                Object.values(selected).map(f => path.resolve(fs.existsSync(f) && fs.statSync(f).isDirectory() ? f : path.dirname(f)).toLowerCase())
-            );
+            const activeDirs = resolveActiveDirs(selected);
             const item = resolveWallpaperItem(port, filePath, activeDirs, wproperties, chosenMonitor);
             return { ok: Boolean(item), item, streamUrl: item?.sceneFullUrl || item?.streamUrl };
         }
@@ -2632,6 +2772,7 @@ let smtcReady = false;
 let smtcShutdownHooked = false;
 let smtcPendingResolve: ((line: string) => void) | null = null;
 let smtcQueue: Promise<SmtcMediaResult> = Promise.resolve(SMTC_EMPTY);
+let smtcCachedThumb: string | undefined;
 
 const SMTC_PS_SCRIPT = [
     "[Console]::InputEncoding = [System.Text.Encoding]::UTF8",
@@ -2642,13 +2783,14 @@ const SMTC_PS_SCRIPT = [
     "$null = [Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType=WindowsRuntime]",
     "function AwaitWinRt($op, $t) { $task = $asTask.MakeGenericMethod($t).Invoke($null, @($op)); $null = $task.Wait(1500); return $task.Result }",
     "$mgr = AwaitWinRt ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])",
-    "$lastKey = ''; $lastThumb = ''",
+    "$lastKey = ''",
     "[Console]::Out.WriteLine('{\"ready\":true}'); [Console]::Out.Flush()",
     "while (($line = [Console]::In.ReadLine()) -ne $null) {",
     "  if ($line -eq 'quit') { break }",
     "  try {",
     "    $sess = if ($mgr) { $mgr.GetCurrentSession() } else { $null }",
     "    if (-not $sess) {",
+    "      $lastKey = ''",
     "      [Console]::Out.WriteLine('{\"ok\":true,\"hasMedia\":false}')",
     "      [Console]::Out.Flush(); continue",
     "    }",
@@ -2658,8 +2800,10 @@ const SMTC_PS_SCRIPT = [
     "    $stStr = [string]$pb.PlaybackStatus",
     "    $playing = ($stStr -eq 'Playing'); $stNum = if ($playing) { 1 } elseif ($stStr -eq 'Paused') { 2 } else { 0 }",
     "    $key = \"$title|$artist|$album\"",
-    "    if ($key -ne $lastKey) {",
-    "      $lastKey = $key; $lastThumb = ''",
+    "    $thumbChanged = ($key -ne $lastKey)",
+    "    $thumbOut = ''",
+    "    if ($thumbChanged) {",
+    "      $lastKey = $key",
     "      if ($props.Thumbnail) {",
     "        try {",
     "          $ras = AwaitWinRt ($props.Thumbnail.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])",
@@ -2667,13 +2811,15 @@ const SMTC_PS_SCRIPT = [
     "            $stream = [System.IO.WindowsRuntimeStreamExtensions]::AsStream($ras)",
     "            $ms = New-Object System.IO.MemoryStream; $stream.CopyTo($ms); $bytes = $ms.ToArray()",
     "            $ctype = if ($ras.ContentType) { [string]$ras.ContentType } else { 'image/jpeg' }",
-    "            $lastThumb = \"data:$ctype;base64,\" + [Convert]::ToBase64String($bytes)",
+    "            $thumbOut = \"data:$ctype;base64,\" + [Convert]::ToBase64String($bytes)",
     "            $ms.Dispose(); $stream.Dispose(); $ras.Dispose()",
     "          }",
-    "        } catch { $lastThumb = '' }",
+    "        } catch { $thumbOut = '' }",
     "      }",
     "    }",
-    "    $payload = @{ ok = $true; hasMedia = [bool]($title -or $artist); playing = $playing; state = $stNum; title = $title; artist = $artist; album = $album; position = [int][Math]::Max(0, $tl.Position.TotalSeconds); duration = [int][Math]::Max(0, $tl.EndTime.TotalSeconds); thumbnail = $lastThumb } | ConvertTo-Json -Compress",
+    "    $obj = @{ ok = $true; hasMedia = [bool]($title -or $artist); playing = $playing; state = $stNum; title = $title; artist = $artist; album = $album; position = [int][Math]::Max(0, $tl.Position.TotalSeconds); duration = [int][Math]::Max(0, $tl.EndTime.TotalSeconds); thumbChanged = $thumbChanged }",
+    "    if ($thumbChanged) { $obj.thumbnail = $thumbOut }",
+    "    $payload = $obj | ConvertTo-Json -Compress",
     "    [Console]::Out.WriteLine($payload)",
     "  } catch {",
     "    [Console]::Out.WriteLine('{\"ok\":false,\"hasMedia\":false}')",
@@ -2684,6 +2830,7 @@ const SMTC_PS_SCRIPT = [
 
 export function stopWallpaperEngineNowPlayingWorker() {
     smtcReady = false;
+    smtcCachedThumb = undefined;
     const proc = smtcProc;
     smtcProc = null;
     if (smtcPendingResolve) {
@@ -2716,11 +2863,17 @@ function querySmtcWorkerOnce(): Promise<SmtcMediaResult> {
         const finish = (rawLine: string) => {
             if (!rawLine) return resolve(SMTC_EMPTY);
             try {
-                const p = JSON.parse(rawLine) as Partial<SmtcMediaResult>;
+                const p = JSON.parse(rawLine) as Partial<SmtcMediaResult> & { thumbChanged?: boolean; };
                 const st = p.state === 1 ? 1 : p.state === 2 ? 2 : 0;
+                const hasMedia = Boolean(p.hasMedia);
+                if (!hasMedia) {
+                    smtcCachedThumb = undefined;
+                } else if (p.thumbChanged) {
+                    smtcCachedThumb = p.thumbnail ? String(p.thumbnail) : undefined;
+                }
                 resolve({
                     ok: Boolean(p.ok),
-                    hasMedia: Boolean(p.hasMedia),
+                    hasMedia,
                     playing: Boolean(p.playing),
                     state: st,
                     title: String(p.title || ""),
@@ -2728,7 +2881,7 @@ function querySmtcWorkerOnce(): Promise<SmtcMediaResult> {
                     album: String(p.album || ""),
                     position: Number(p.position) || 0,
                     duration: Number(p.duration) || 0,
-                    thumbnail: p.thumbnail ? String(p.thumbnail) : undefined
+                    thumbnail: hasMedia ? smtcCachedThumb : undefined
                 });
             } catch {
                 resolve(SMTC_EMPTY);
@@ -2821,4 +2974,104 @@ function querySmtcWorkerOnce(): Promise<SmtcMediaResult> {
 export async function getWallpaperEngineNowPlaying(_?: IpcMainInvokeEvent): Promise<SmtcMediaResult> {
     smtcQueue = smtcQueue.then(() => querySmtcWorkerOnce()).catch(() => SMTC_EMPTY);
     return smtcQueue;
+}
+
+export async function analyzeRgbaDominantColor(
+    _?: IpcMainInvokeEvent,
+    rgbaBytes?: Uint8Array | Uint8ClampedArray | number[],
+    width = 64,
+    height = 64
+): Promise<{ ok: boolean; hex: string; luma: number; saturation: number; vivid: boolean; }> {
+    const fallback = { ok: false, hex: "#0071e3", luma: 0.5, saturation: 0, vivid: false };
+    const wasm = getTexWasm();
+    if (!wasm || !wasm.wasm_analyze_dominant_color || !rgbaBytes) return fallback;
+    const w = Math.max(1, Math.min(512, Math.floor(width)));
+    const h = Math.max(1, Math.min(512, Math.floor(height)));
+    const expected = w * h * 4;
+    const raw = rgbaBytes instanceof Uint8Array ? rgbaBytes : Uint8Array.from(rgbaBytes);
+    if (raw.length < expected) return fallback;
+
+    try {
+        wasm.wasm_reset();
+        const inPtr = wasm.wasm_alloc(expected);
+        const metaPtr = wasm.wasm_alloc(16);
+        if (!inPtr || !metaPtr) return fallback;
+        new Uint8Array(wasm.memory.buffer, inPtr, expected).set(raw.subarray(0, expected));
+        const rgb = wasm.wasm_analyze_dominant_color(inPtr, w, h, metaPtr) >>> 0;
+        const meta = new Uint32Array(wasm.memory.buffer, metaPtr, 4);
+        wasm.wasm_reset();
+        const hex = `#${(rgb & 0xffffff).toString(16).padStart(6, "0")}`;
+        return {
+            ok: true,
+            hex,
+            luma: (meta[1] || 500) / 1000,
+            saturation: (meta[2] || 0) / 1000,
+            vivid: Boolean(meta[3])
+        };
+    } catch {
+        try {
+            texWasmExports?.wasm_reset();
+        } catch {
+            // ignore
+        }
+        return fallback;
+    }
+}
+
+function getSnapshotCacheDir(): string | null {
+    const base = process.env.APPDATA || process.env.LOCALAPPDATA;
+    if (!base) return null;
+    const dir = path.join(base, "Equicord", "cache", "VideoWallpaper");
+    try {
+        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+        return dir;
+    } catch {
+        return null;
+    }
+}
+
+function snapshotFilePath(cacheKey: string): string | null {
+    const dir = getSnapshotCacheDir();
+    if (!dir || !cacheKey) return null;
+    const hash = createHash("sha1").update(cacheKey).digest("hex").slice(0, 20);
+    return path.join(dir, `${hash}_gpu.jpg`);
+}
+
+export async function getWallpaperSnapshot(_?: IpcMainInvokeEvent, cacheKey = ""): Promise<string | null> {
+    const file = snapshotFilePath(cacheKey);
+    if (!file || !fs.existsSync(file)) return null;
+    try {
+        const buf = fs.readFileSync(file);
+        if (buf.length < 128 || buf.length > 512 * 1024) return null;
+        return `data:image/jpeg;base64,${buf.toString("base64")}`;
+    } catch {
+        return null;
+    }
+}
+
+export async function saveWallpaperSnapshot(_?: IpcMainInvokeEvent, cacheKey = "", dataUrl = ""): Promise<boolean> {
+    const file = snapshotFilePath(cacheKey);
+    if (!file || typeof dataUrl !== "string") return false;
+    const prefix = "data:image/jpeg;base64,";
+    if (!dataUrl.startsWith(prefix)) return false;
+    try {
+        const buf = Buffer.from(dataUrl.slice(prefix.length), "base64");
+        if (buf.length < 128 || buf.length > 512 * 1024) return false;
+        fs.writeFileSync(file, buf);
+
+        const dir = path.dirname(file);
+        const files = fs.readdirSync(dir)
+            .filter(f => f.endsWith("_gpu.jpg"))
+            .map(f => {
+                const p = path.join(dir, f);
+                return { p, mtime: fs.statSync(p).mtimeMs };
+            })
+            .sort((a, b) => b.mtime - a.mtime);
+        for (let i = 36; i < files.length; i++) {
+            try { fs.unlinkSync(files[i].p); } catch { /* ignore */ }
+        }
+        return true;
+    } catch {
+        return false;
+    }
 }

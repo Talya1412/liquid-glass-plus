@@ -49,14 +49,52 @@ foreach ($sub in @('rust-wasm', 'rust-audio')) {
 
 Write-Host "Installed VideoWallpaper to: $destPluginDir" -ForegroundColor Green
 
+$cargoDir = Join-Path $env:USERPROFILE '.cargo\bin'
+$wingetPkgDir = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages'
+$extraPaths = @()
+if (Test-Path $cargoDir) { $extraPaths += $cargoDir }
+if (Test-Path $wingetPkgDir) {
+    Get-ChildItem -Directory $wingetPkgDir -Filter 'BrechtSanders.WinLibs*' -ErrorAction SilentlyContinue | ForEach-Object {
+        $mg = Join-Path $_.FullName 'mingw64\bin'
+        if (Test-Path $mg) { $extraPaths += $mg }
+    }
+}
+if ($extraPaths.Count -gt 0) {
+    $env:PATH = ($extraPaths -join ';') + ';' + $env:PATH
+}
+
 $cargoCmd = Get-Command cargo -ErrorAction SilentlyContinue
 if ($cargoCmd -and $IsWindows -ne $false) {
+    $wasmCrate = Join-Path $srcPluginDir 'rust-wasm'
+    if (Test-Path (Join-Path $wasmCrate 'Cargo.toml')) {
+        Write-Host 'Building Rust WASM texture & color analyzer...' -ForegroundColor DarkCyan
+        Push-Location $wasmCrate
+        $prevPref = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            & $cargoCmd.Source build --target wasm32-unknown-unknown --release --quiet
+            $builtWasm = Join-Path $wasmCrate 'target\wasm32-unknown-unknown\release\vw_tex_wasm.wasm'
+            if ($LASTEXITCODE -eq 0 -and (Test-Path $builtWasm)) {
+                Copy-Item -Force $builtWasm (Join-Path $srcPluginDir 'texDecoder.wasm')
+                Copy-Item -Force $builtWasm (Join-Path $destPluginDir 'texDecoder.wasm')
+                Write-Host "Built and deployed texDecoder.wasm" -ForegroundColor Green
+            }
+        } catch {
+            Write-Host 'Skipping WASM build (wasm32-unknown-unknown target unavailable).' -ForegroundColor Yellow
+        } finally {
+            $ErrorActionPreference = $prevPref
+            Pop-Location
+        }
+    }
+
     $audioCrate = Join-Path $destPluginDir 'rust-audio'
     if (Test-Path (Join-Path $audioCrate 'Cargo.toml')) {
         Write-Host 'Building optional Rust WASAPI audio sidecar...' -ForegroundColor DarkCyan
         Push-Location $audioCrate
+        $prevPref = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
         try {
-            & $cargoCmd.Source build --release 2>$null
+            & $cargoCmd.Source build --release --quiet
             $builtExe = Join-Path $audioCrate 'target\release\vw-audio-sidecar.exe'
             if ($LASTEXITCODE -eq 0 -and (Test-Path $builtExe)) {
                 $binDir = Join-Path $env:APPDATA 'Equicord\bin'
@@ -67,6 +105,7 @@ if ($cargoCmd -and $IsWindows -ne $false) {
         } catch {
             Write-Host 'Skipping WASAPI sidecar build (toolchain linker unavailable; simulated audio fallback stays active).' -ForegroundColor Yellow
         } finally {
+            $ErrorActionPreference = $prevPref
             Pop-Location
         }
     }

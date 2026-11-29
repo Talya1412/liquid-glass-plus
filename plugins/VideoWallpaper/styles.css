@@ -809,9 +809,8 @@
     opacity: 0.45;
 }
 
-/* Smooth scrolling, prismatic edge dispersion & tactile spring press inside Control Deck */
+/* Prismatic edge dispersion & tactile spring press inside Control Deck */
 .vc-vw-scroll {
-    scroll-behavior: smooth;
     overscroll-behavior: contain;
 }
 

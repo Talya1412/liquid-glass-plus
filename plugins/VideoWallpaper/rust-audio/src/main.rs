@@ -1,16 +1,15 @@
 #![allow(non_snake_case, non_camel_case_types, dead_code)]
 
-use std::collections::VecDeque;
 use std::env;
 use std::f32::consts::PI;
 use std::ffi::c_void;
-use std::io::{Read, Write};
+use std::io::{Cursor, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const FFT_SIZE: usize = 1024;
 const BANDS: usize = 64;
@@ -201,6 +200,12 @@ enum SampleFmt {
 struct SpectrumShared {
     bands: [f32; BANDS * SAMPLE_CHANNELS],
     peak: f32,
+    bass: f32,
+    mid: f32,
+    treble: f32,
+    beat: f32,
+    rms: f32,
+    device_gen: u64,
     active_audio: bool,
 }
 
@@ -283,27 +288,80 @@ fn decode_sample(ptr: *const u8, fmt: SampleFmt) -> f32 {
     }
 }
 
-fn fft_in_place(re: &mut [f32; FFT_SIZE], im: &mut [f32; FFT_SIZE]) {
-    let mut j = 0usize;
-    for i in 1..FFT_SIZE {
-        let mut bit = FFT_SIZE >> 1;
-        while (j & bit) != 0 {
+struct FftPlan {
+    bit_rev: [usize; FFT_SIZE],
+    stage_cos: [f32; 10],
+    stage_sin: [f32; 10],
+}
+
+impl FftPlan {
+    fn new() -> Self {
+        let mut bit_rev = [0usize; FFT_SIZE];
+        let mut j = 0usize;
+        for i in 1..FFT_SIZE {
+            let mut bit = FFT_SIZE >> 1;
+            while (j & bit) != 0 {
+                j ^= bit;
+                bit >>= 1;
+            }
             j ^= bit;
-            bit >>= 1;
+            bit_rev[i] = j;
         }
-        j ^= bit;
+        let mut stage_cos = [0.0f32; 10];
+        let mut stage_sin = [0.0f32; 10];
+        for s in 0..10 {
+            let len = 1usize << (s + 1);
+            let angle = -2.0 * PI / (len as f32);
+            stage_cos[s] = angle.cos();
+            stage_sin[s] = angle.sin();
+        }
+        Self { bit_rev, stage_cos, stage_sin }
+    }
+}
+
+struct BandPlan {
+    sample_rate: u32,
+    bins: [(usize, usize, f32); BANDS],
+}
+
+impl BandPlan {
+    fn new(sample_rate: u32) -> Self {
+        let nyquist = (sample_rate as f32) * 0.5;
+        let bin_hz = (sample_rate as f32) / (FFT_SIZE as f32);
+        let min_hz = 28.0f32;
+        let max_hz = nyquist.min(16500.0f32).max(1200.0);
+        let ratio = (max_hz / min_hz).ln();
+        let max_bin = (FFT_SIZE / 2) - 1;
+        let norm_scale = 1.0f32 / (FFT_SIZE as f32 * 0.25);
+
+        let mut bins = [(1usize, 1usize, 0.0f32); BANDS];
+        for b in 0..BANDS {
+            let f0 = min_hz * (ratio * (b as f32) / (BANDS as f32)).exp();
+            let f1 = min_hz * (ratio * ((b + 1) as f32) / (BANDS as f32)).exp();
+            let b0 = ((f0 / bin_hz).floor() as usize).clamp(1, max_bin);
+            let b1 = ((f1 / bin_hz).ceil() as usize).clamp(b0, max_bin);
+            let count = (b1 - b0 + 1) as f32;
+            let tilt = 1.0 + (b as f32 / BANDS as f32) * 1.4;
+            bins[b] = (b0, b1, (tilt * norm_scale) / count);
+        }
+        Self { sample_rate, bins }
+    }
+}
+
+fn fft_in_place(plan: &FftPlan, re: &mut [f32; FFT_SIZE], im: &mut [f32; FFT_SIZE]) {
+    for i in 1..FFT_SIZE {
+        let j = plan.bit_rev[i];
         if i < j {
             re.swap(i, j);
             im.swap(i, j);
         }
     }
 
-    let mut len = 2usize;
-    while len <= FFT_SIZE {
+    for s in 0..10 {
+        let len = 1usize << (s + 1);
         let half = len >> 1;
-        let angle = -2.0 * PI / (len as f32);
-        let wlen_r = angle.cos();
-        let wlen_i = angle.sin();
+        let wlen_r = plan.stage_cos[s];
+        let wlen_i = plan.stage_sin[s];
         let mut i = 0usize;
         while i < FFT_SIZE {
             let mut wr = 1.0f32;
@@ -323,48 +381,37 @@ fn fft_in_place(re: &mut [f32; FFT_SIZE], im: &mut [f32; FFT_SIZE]) {
             }
             i += len;
         }
-        len <<= 1;
     }
 }
 
 fn compute_bands(
-    ring: &VecDeque<f32>,
+    plan: &FftPlan,
+    band_plan: &BandPlan,
+    ring: &[f32; FFT_SIZE],
+    ring_pos: usize,
     hann: &[f32; FFT_SIZE],
-    sample_rate: u32,
     out: &mut [f32; BANDS],
 ) {
     let mut re = [0.0f32; FFT_SIZE];
     let mut im = [0.0f32; FFT_SIZE];
-    for (i, sample) in ring.iter().enumerate().take(FFT_SIZE) {
-        re[i] = *sample * hann[i];
+    let first_len = FFT_SIZE - ring_pos;
+    for i in 0..first_len {
+        re[i] = ring[ring_pos + i] * hann[i];
     }
-    fft_in_place(&mut re, &mut im);
+    for i in 0..ring_pos {
+        re[first_len + i] = ring[i] * hann[first_len + i];
+    }
+    fft_in_place(plan, &mut re, &mut im);
 
-    let nyquist = (sample_rate as f32) * 0.5;
-    let bin_hz = (sample_rate as f32) / (FFT_SIZE as f32);
-    let min_hz = 28.0f32;
-    let max_hz = nyquist.min(16500.0f32).max(1200.0);
-    let ratio = (max_hz / min_hz).ln();
-    let max_bin = (FFT_SIZE / 2) - 1;
-
+    let inv_ln29 = 1.0f32 / 29.0f32.ln();
     for b in 0..BANDS {
-        let f0 = min_hz * (ratio * (b as f32) / (BANDS as f32)).exp();
-        let f1 = min_hz * (ratio * ((b + 1) as f32) / (BANDS as f32)).exp();
-        let b0 = ((f0 / bin_hz).floor() as usize).clamp(1, max_bin);
-        let b1 = ((f1 / bin_hz).ceil() as usize).clamp(b0, max_bin);
-
+        let (b0, b1, weight) = band_plan.bins[b];
         let mut mag_sum = 0.0f32;
-        let mut count = 0usize;
         for k in b0..=b1 {
-            let m = (re[k] * re[k] + im[k] * im[k]).sqrt() / (FFT_SIZE as f32 * 0.25);
-            mag_sum += m;
-            count += 1;
+            mag_sum += (re[k] * re[k] + im[k] * im[k]).sqrt();
         }
-        let avg = if count > 0 { mag_sum / (count as f32) } else { 0.0 };
-        // Mild perceptual tilt + log compression so quiet desktop audio stays expressive
-        let tilted = avg * (1.0 + (b as f32 / BANDS as f32) * 1.4);
-        let val = ((1.0 + tilted * 28.0).ln() / (1.0f32 + 28.0).ln()).clamp(0.0, 1.0);
-        out[b] = val;
+        let tilted = mag_sum * weight;
+        out[b] = ((1.0 + tilted * 28.0).ln() * inv_ln29).clamp(0.0, 1.0);
     }
 }
 
@@ -377,13 +424,16 @@ fn wasapi_capture_loop(
     for i in 0..FFT_SIZE {
         hann[i] = 0.5 * (1.0 - (2.0 * PI * (i as f32) / ((FFT_SIZE - 1) as f32)).cos());
     }
+    let fft_plan = FftPlan::new();
+    let mut band_plan: Option<BandPlan> = None;
 
     unsafe {
         let _ = CoInitializeEx(std::ptr::null_mut(), COINIT_MULTITHREADED);
     }
 
-    let mut ring_l: VecDeque<f32> = VecDeque::from(vec![0.0; FFT_SIZE]);
-    let mut ring_r: VecDeque<f32> = VecDeque::from(vec![0.0; FFT_SIZE]);
+    let mut ring_l = [0.0f32; FFT_SIZE];
+    let mut ring_r = [0.0f32; FFT_SIZE];
+    let mut ring_pos = 0usize;
     let mut smooth_l = [0.0f32; BANDS];
     let mut smooth_r = [0.0f32; BANDS];
 
@@ -495,8 +545,17 @@ fn wasapi_capture_loop(
             continue;
         }
 
+        if band_plan.as_ref().map(|p| p.sample_rate) != Some(sample_rate) {
+            band_plan = Some(BandPlan::new(sample_rate));
+        }
+        if let Ok(mut st) = shared.lock() {
+            st.device_gen = st.device_gen.saturating_add(1);
+        }
+
+        let mut prev_energy = 0.0f32;
+        let mut avg_flux = 0.0f32;
+        let mut beat_env = 0.0f32;
         let mut need_reinit = false;
-        let mut last_device_check = Instant::now();
         while !stop_flag.load(Ordering::Relaxed) && !need_reinit {
             let now_ms_inner = current_millis();
             let last_p = last_poll_ms.load(Ordering::Relaxed);
@@ -543,27 +602,28 @@ fn wasapi_capture_loop(
                 }
 
                 let is_silent = (flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0 || data_ptr.is_null();
-                for f in 0..(num_frames as usize) {
-                    let (sl, sr) = if is_silent {
-                        (0.0, 0.0)
-                    } else {
-                        let base = unsafe { data_ptr.add(f * block_align) };
-                        let l = decode_sample(base, fmt);
-                        let r = if channels >= 2 {
-                            decode_sample(unsafe { base.add(bps) }, fmt)
+                if is_silent && (num_frames as usize) >= FFT_SIZE {
+                    ring_l.fill(0.0);
+                    ring_r.fill(0.0);
+                    ring_pos = 0;
+                } else {
+                    for f in 0..(num_frames as usize) {
+                        let (sl, sr) = if is_silent {
+                            (0.0, 0.0)
                         } else {
-                            l
+                            let base = unsafe { data_ptr.add(f * block_align) };
+                            let l = decode_sample(base, fmt);
+                            let r = if channels >= 2 {
+                                decode_sample(unsafe { base.add(bps) }, fmt)
+                            } else {
+                                l
+                            };
+                            (l, r)
                         };
-                        (l, r)
-                    };
-                    if ring_l.len() >= FFT_SIZE {
-                        ring_l.pop_front();
+                        ring_l[ring_pos] = sl;
+                        ring_r[ring_pos] = sr;
+                        ring_pos = (ring_pos + 1) & (FFT_SIZE - 1);
                     }
-                    if ring_r.len() >= FFT_SIZE {
-                        ring_r.pop_front();
-                    }
-                    ring_l.push_back(sl);
-                    ring_r.push_back(sr);
                 }
 
                 unsafe {
@@ -576,11 +636,17 @@ fn wasapi_capture_loop(
             let mut cur_l = [0.0f32; BANDS];
             let mut cur_r = [0.0f32; BANDS];
             if got_new {
-                compute_bands(&ring_l, &hann, sample_rate, &mut cur_l);
-                compute_bands(&ring_r, &hann, sample_rate, &mut cur_r);
+                if let Some(bp) = band_plan.as_ref() {
+                    compute_bands(&fft_plan, bp, &ring_l, ring_pos, &hann, &mut cur_l);
+                    compute_bands(&fft_plan, bp, &ring_r, ring_pos, &hann, &mut cur_r);
+                }
             }
 
             let mut peak = 0.0f32;
+            let mut sum_sq = 0.0f32;
+            let mut bass_sum = 0.0f32;
+            let mut mid_sum = 0.0f32;
+            let mut treble_sum = 0.0f32;
             for b in 0..BANDS {
                 let tl = cur_l[b];
                 let tr = cur_r[b];
@@ -594,6 +660,15 @@ fn wasapi_capture_loop(
                 } else {
                     smooth_r[b] * 0.84 + tr * 0.16
                 };
+                let avg_b = 0.5 * (smooth_l[b] + smooth_r[b]);
+                sum_sq += avg_b * avg_b;
+                if b < 10 {
+                    bass_sum += avg_b;
+                } else if b < 34 {
+                    mid_sum += avg_b;
+                } else {
+                    treble_sum += avg_b;
+                }
                 if smooth_l[b] > peak {
                     peak = smooth_l[b];
                 }
@@ -602,16 +677,31 @@ fn wasapi_capture_loop(
                 }
             }
 
+            let bass = (bass_sum / 10.0).min(1.0);
+            let mid = (mid_sum / 24.0).min(1.0);
+            let treble = (treble_sum / 30.0).min(1.0);
+            let rms = (sum_sq / (BANDS as f32)).sqrt().min(1.0);
+            let low_energy = bass * 0.72 + mid * 0.28;
+            let flux = (low_energy - prev_energy).max(0.0);
+            prev_energy = low_energy;
+            avg_flux = avg_flux * 0.90 + flux * 0.10;
+            let onset = if flux > (avg_flux * 1.45 + 0.012) {
+                ((flux - avg_flux) * 6.0).min(1.0)
+            } else {
+                0.0
+            };
+            beat_env = if onset > beat_env { onset } else { beat_env * 0.82 };
+
             if let Ok(mut st) = shared.lock() {
                 st.bands[..BANDS].copy_from_slice(&smooth_l);
                 st.bands[BANDS..].copy_from_slice(&smooth_r);
                 st.peak = peak;
+                st.bass = bass;
+                st.mid = mid;
+                st.treble = treble;
+                st.beat = beat_env;
+                st.rms = rms;
                 st.active_audio = peak > 0.002;
-            }
-
-            // Re-check occasionally in case device swapped silently without error
-            if last_device_check.elapsed() > Duration::from_secs(30) {
-                last_device_check = Instant::now();
             }
 
             thread::sleep(Duration::from_millis(15));
@@ -647,6 +737,13 @@ fn extract_query_param<'a>(target: &'a str, key: &str) -> Option<&'a str> {
     None
 }
 
+fn contains_ascii_ci(haystack: &[u8], needle: &[u8]) -> bool {
+    if needle.is_empty() || haystack.len() < needle.len() {
+        return false;
+    }
+    haystack.windows(needle.len()).any(|w| w.eq_ignore_ascii_case(needle))
+}
+
 fn write_http_response(
     stream: &mut TcpStream,
     status: &str,
@@ -655,11 +752,15 @@ fn write_http_response(
     keep_alive: bool,
 ) {
     let conn = if keep_alive { "keep-alive" } else { "close" };
-    let header = format!(
+    let mut hdr_buf = [0u8; 384];
+    let mut cur = Cursor::new(&mut hdr_buf[..]);
+    let _ = write!(
+        cur,
         "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, OPTIONS\r\nCache-Control: no-store\r\nConnection: {conn}\r\n\r\n",
         body.len()
     );
-    let _ = stream.write_all(header.as_bytes());
+    let hdr_len = cur.position() as usize;
+    let _ = stream.write_all(&hdr_buf[..hdr_len]);
     if !body.is_empty() {
         let _ = stream.write_all(body);
     }
@@ -682,13 +783,14 @@ fn handle_client(
             Ok(n) if n > 0 => n,
             _ => return,
         };
-        let req = String::from_utf8_lossy(&buf[..n]);
+        let req_bytes = &buf[..n];
+        let req = String::from_utf8_lossy(req_bytes);
         let line = req.lines().next().unwrap_or("");
         let mut parts = line.split_whitespace();
         let method = parts.next().unwrap_or("");
         let target = parts.next().unwrap_or("/");
         let path = target.split('?').next().unwrap_or("/");
-        let keep_alive = !req.to_ascii_lowercase().contains("connection: close");
+        let keep_alive = !contains_ascii_ci(req_bytes, b"connection: close");
 
         if method == "OPTIONS" {
             write_http_response(&mut stream, "204 No Content", "text/plain", &[], keep_alive);
@@ -704,8 +806,22 @@ fn handle_client(
         }
 
         if path == "/health" {
-            let (active, peak) = shared.lock().map(|s| (s.active_audio, s.peak)).unwrap_or((false, 0.0));
-            let body = format!("{{\"ok\":true,\"pid\":{},\"activeAudio\":{},\"peak\":{:.4}}}", process::id(), active, peak);
+            let (active, peak, bass, mid, treble, beat, rms, dev_gen) = shared
+                .lock()
+                .map(|s| (s.active_audio, s.peak, s.bass, s.mid, s.treble, s.beat, s.rms, s.device_gen))
+                .unwrap_or((false, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0));
+            let body = format!(
+                "{{\"ok\":true,\"pid\":{},\"activeAudio\":{},\"peak\":{:.4},\"bass\":{:.4},\"mid\":{:.4},\"treble\":{:.4},\"beat\":{:.4},\"rms\":{:.4},\"deviceGen\":{}}}",
+                process::id(),
+                active,
+                peak,
+                bass,
+                mid,
+                treble,
+                beat,
+                rms,
+                dev_gen
+            );
             write_http_response(&mut stream, "200 OK", "application/json", body.as_bytes(), keep_alive);
         } else if path == "/media-control" {
             let action = extract_query_param(target, "action").unwrap_or("");
@@ -737,6 +853,21 @@ fn handle_client(
                 for (i, val) in st.bands.iter().enumerate() {
                     raw_bytes[i * 4..(i + 1) * 4].copy_from_slice(&val.to_le_bytes());
                 }
+            }
+            write_http_response(&mut stream, "200 OK", "application/octet-stream", &raw_bytes, keep_alive);
+        } else if path == "/spectrum-v2" {
+            last_poll_ms.store(current_millis(), Ordering::Relaxed);
+            let mut raw_bytes = [0u8; (BANDS * SAMPLE_CHANNELS + 5) * 4];
+            if let Ok(st) = shared.lock() {
+                for (i, val) in st.bands.iter().enumerate() {
+                    raw_bytes[i * 4..(i + 1) * 4].copy_from_slice(&val.to_le_bytes());
+                }
+                let base = BANDS * SAMPLE_CHANNELS * 4;
+                raw_bytes[base..base + 4].copy_from_slice(&st.bass.to_le_bytes());
+                raw_bytes[base + 4..base + 8].copy_from_slice(&st.mid.to_le_bytes());
+                raw_bytes[base + 8..base + 12].copy_from_slice(&st.treble.to_le_bytes());
+                raw_bytes[base + 12..base + 16].copy_from_slice(&st.beat.to_le_bytes());
+                raw_bytes[base + 16..base + 20].copy_from_slice(&st.peak.to_le_bytes());
             }
             write_http_response(&mut stream, "200 OK", "application/octet-stream", &raw_bytes, keep_alive);
         } else {
@@ -775,6 +906,12 @@ fn main() {
     let shared = Arc::new(Mutex::new(SpectrumShared {
         bands: [0.0; BANDS * SAMPLE_CHANNELS],
         peak: 0.0,
+        bass: 0.0,
+        mid: 0.0,
+        treble: 0.0,
+        beat: 0.0,
+        rms: 0.0,
+        device_gen: 0,
         active_audio: false,
     }));
 

@@ -217,8 +217,11 @@ fn decode_tex_to_rgba(
 
     match format {
         0 => {
-            rgba.fill(255);
             let copy_row = out_w * 4;
+            let needed = out_h.saturating_sub(1).saturating_mul(mip_w * 4).saturating_add(copy_row);
+            if needed > raw.len() {
+                rgba.fill(255);
+            }
             for y in 0..out_h {
                 let src_row = y.saturating_mul(mip_w * 4);
                 let dst_row = y * out_w * 4;
@@ -234,17 +237,16 @@ fn decode_tex_to_rgba(
         }
         4 | 6 => {
             // Both DXT5 (4) and DXT3 (6) are 16 bytes/block with color data at byte offset +8
-            rgba.fill(255);
             let blocks_x = ((mip_w + 3) / 4).max(1);
             let blocks_y = ((mip_h + 3) / 4).max(1);
-            for by in 0..blocks_y {
-                if by * 4 >= out_h {
-                    break;
-                }
-                for bx in 0..blocks_x {
-                    if bx * 4 >= out_w {
-                        break;
-                    }
+            let used_by = blocks_y.min((out_h + 3) / 4);
+            let used_bx = blocks_x.min((out_w + 3) / 4);
+            let needed = used_by.saturating_sub(1) * blocks_x * 16 + used_bx * 16;
+            if needed > raw.len() {
+                rgba.fill(255);
+            }
+            for by in 0..used_by {
+                for bx in 0..used_bx {
                     let off = (by * blocks_x + bx) * 16;
                     if off + 16 > raw.len() {
                         break;
@@ -255,17 +257,16 @@ fn decode_tex_to_rgba(
             Some(rgba)
         }
         7 => {
-            rgba.fill(255);
             let blocks_x = ((mip_w + 3) / 4).max(1);
             let blocks_y = ((mip_h + 3) / 4).max(1);
-            for by in 0..blocks_y {
-                if by * 4 >= out_h {
-                    break;
-                }
-                for bx in 0..blocks_x {
-                    if bx * 4 >= out_w {
-                        break;
-                    }
+            let used_by = blocks_y.min((out_h + 3) / 4);
+            let used_bx = blocks_x.min((out_w + 3) / 4);
+            let needed = used_by.saturating_sub(1) * blocks_x * 8 + used_bx * 8;
+            if needed > raw.len() {
+                rgba.fill(255);
+            }
+            for by in 0..used_by {
+                for bx in 0..used_bx {
                     let off = (by * blocks_x + bx) * 8;
                     if off + 8 > raw.len() {
                         break;
@@ -462,4 +463,275 @@ pub extern "C" fn wasm_crc32(ptr: *const u8, len: usize, initial: u32) -> u32 {
         c = CRC_TABLE[idx] ^ (c >> 8);
     }
     !c
+}
+
+#[no_mangle]
+pub extern "C" fn wasm_downsample_rgba(
+    src_ptr: *const u8,
+    src_w: usize,
+    src_h: usize,
+    dst_w: usize,
+    dst_h: usize,
+) -> *mut u8 {
+    if src_ptr.is_null() || src_w == 0 || src_h == 0 || dst_w == 0 || dst_h == 0 {
+        return core::ptr::null_mut();
+    }
+    if src_w > MAX_DIM || src_h > MAX_DIM || dst_w > MAX_DIM || dst_h > MAX_DIM {
+        return core::ptr::null_mut();
+    }
+    let Some(src_len) = src_w.checked_mul(src_h).and_then(|v| v.checked_mul(4)) else {
+        return core::ptr::null_mut();
+    };
+    let Some(dst_len) = dst_w.checked_mul(dst_h).and_then(|v| v.checked_mul(4)) else {
+        return core::ptr::null_mut();
+    };
+
+    let dst_ptr = wasm_alloc(dst_len);
+    if dst_ptr.is_null() {
+        return core::ptr::null_mut();
+    }
+
+    let src = unsafe { slice::from_raw_parts(src_ptr, src_len) };
+    let dst = unsafe { slice::from_raw_parts_mut(dst_ptr, dst_len) };
+
+    for dy in 0..dst_h {
+        let sy0 = (dy * src_h) / dst_h;
+        let mut sy1 = ((dy + 1) * src_h) / dst_h;
+        if sy1 <= sy0 {
+            sy1 = (sy0 + 1).min(src_h);
+        }
+        for dx in 0..dst_w {
+            let sx0 = (dx * src_w) / dst_w;
+            let mut sx1 = ((dx + 1) * src_w) / dst_w;
+            if sx1 <= sx0 {
+                sx1 = (sx0 + 1).min(src_w);
+            }
+            let mut sr = 0u32;
+            let mut sg = 0u32;
+            let mut sb = 0u32;
+            let mut sa = 0u32;
+            let mut cnt = 0u32;
+            for sy in sy0..sy1 {
+                let row = sy * src_w;
+                for sx in sx0..sx1 {
+                    let i = (row + sx) * 4;
+                    sr += src[i] as u32;
+                    sg += src[i + 1] as u32;
+                    sb += src[i + 2] as u32;
+                    sa += src[i + 3] as u32;
+                    cnt += 1;
+                }
+            }
+            let out_i = (dy * dst_w + dx) * 4;
+            let div = cnt.max(1);
+            dst[out_i] = (sr / div) as u8;
+            dst[out_i + 1] = (sg / div) as u8;
+            dst[out_i + 2] = (sb / div) as u8;
+            dst[out_i + 3] = (sa / div) as u8;
+        }
+    }
+
+    dst_ptr
+}
+
+#[inline]
+fn hue_to_rgb_q(p: f32, q: f32, mut t: f32) -> f32 {
+    if t < 0.0 {
+        t += 1.0;
+    }
+    if t > 1.0 {
+        t -= 1.0;
+    }
+    if t < (1.0 / 6.0) {
+        return p + (q - p) * 6.0 * t;
+    }
+    if t < 0.5 {
+        return q;
+    }
+    if t < (2.0 / 3.0) {
+        return p + (q - p) * ((2.0 / 3.0) - t) * 6.0;
+    }
+    p
+}
+
+fn shape_glass_accent(r_in: u8, g_in: u8, b_in: u8) -> (u32, u32) {
+    let r = (r_in as f32) / 255.0;
+    let g = (g_in as f32) / 255.0;
+    let b = (b_in as f32) / 255.0;
+    let max_c = r.max(g).max(b);
+    let min_c = r.min(g).min(b);
+    let delta = max_c - min_c;
+    let mut l = (max_c + min_c) * 0.5;
+    if delta < 0.001 {
+        return (0x0071e3, 0);
+    }
+
+    let mut s = if l > 0.5 {
+        delta / (2.0 - max_c - min_c).max(0.0001)
+    } else {
+        delta / (max_c + min_c).max(0.0001)
+    };
+    let mut h = if (max_c - r).abs() < 0.0001 {
+        ((g - b) / delta) + (if g < b { 6.0 } else { 0.0 })
+    } else if (max_c - g).abs() < 0.0001 {
+        ((b - r) / delta) + 2.0
+    } else {
+        ((r - g) / delta) + 4.0
+    };
+    h /= 6.0;
+
+    let sat_milli = (s * 1000.0).clamp(0.0, 1000.0) as u32;
+    if s < 0.42 {
+        s = (s * 1.45).clamp(0.32, 0.72);
+    } else if s > 0.92 {
+        s = 0.92;
+    }
+    if l < 0.46 {
+        l = 0.46 + (l * 0.14);
+    } else if l > 0.68 {
+        l = 0.68;
+    }
+
+    let q = if l < 0.5 {
+        l * (1.0 + s)
+    } else {
+        l + s - l * s
+    };
+    let p = 2.0 * l - q;
+    let nr = (hue_to_rgb_q(p, q, h + (1.0 / 3.0)) * 255.0 + 0.5).clamp(0.0, 255.0) as u32;
+    let ng = (hue_to_rgb_q(p, q, h) * 255.0 + 0.5).clamp(0.0, 255.0) as u32;
+    let nb = (hue_to_rgb_q(p, q, h - (1.0 / 3.0)) * 255.0 + 0.5).clamp(0.0, 255.0) as u32;
+    (((nr << 16) | (ng << 8) | nb), sat_milli)
+}
+
+#[no_mangle]
+pub extern "C" fn wasm_analyze_dominant_color(
+    rgba_ptr: *const u8,
+    width: usize,
+    height: usize,
+    out_meta_ptr: *mut u32,
+) -> u32 {
+    if rgba_ptr.is_null() || width == 0 || height == 0 || width > MAX_DIM || height > MAX_DIM {
+        return 0x0071e3;
+    }
+    let Some(pixel_count) = width.checked_mul(height) else {
+        return 0x0071e3;
+    };
+    let Some(byte_len) = pixel_count.checked_mul(4) else {
+        return 0x0071e3;
+    };
+    let rgba = unsafe { slice::from_raw_parts(rgba_ptr, byte_len) };
+
+    const BUCKETS: usize = 4096;
+    let hist_ptr = wasm_alloc(BUCKETS * 16) as *mut u32;
+    if hist_ptr.is_null() {
+        return 0x0071e3;
+    }
+    let hist = unsafe { slice::from_raw_parts_mut(hist_ptr, BUCKETS * 4) };
+    hist.fill(0);
+
+    let step = (pixel_count / 4096).max(1);
+    let mut luma_sum = 0u64;
+    let mut luma_count = 0u64;
+
+    let mut idx = 0usize;
+    while idx < pixel_count {
+        let i = idx * 4;
+        let r = rgba[i] as u32;
+        let g = rgba[i + 1] as u32;
+        let b = rgba[i + 2] as u32;
+        let a = rgba[i + 3] as u32;
+        if a >= 48 {
+            let luma = (2126 * r + 7152 * g + 722 * b) / 10000;
+            luma_sum += luma as u64;
+            luma_count += 1;
+
+            let max_c = r.max(g).max(b);
+            let min_c = r.min(g).min(b);
+            let chroma = max_c - min_c;
+            if max_c >= 24 && !(min_c > 234 && chroma < 24) {
+                let sat_w = if max_c > 0 { (chroma * 255) / max_c } else { 0 };
+                let weight = 8 + ((sat_w * sat_w) >> 7);
+                let bucket = (((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4)) as usize;
+                let base = bucket * 4;
+                hist[base] = hist[base].saturating_add(weight);
+                hist[base + 1] = hist[base + 1].saturating_add(r * weight);
+                hist[base + 2] = hist[base + 2].saturating_add(g * weight);
+                hist[base + 3] = hist[base + 3].saturating_add(b * weight);
+            }
+        }
+        idx += step;
+    }
+
+    let mut best_bucket = 0usize;
+    let mut best_score = 0u64;
+    for b in 0..BUCKETS {
+        let base = b * 4;
+        let w = hist[base] as u64;
+        if w == 0 {
+            continue;
+        }
+        let br = ((b >> 8) & 15) as i32;
+        let bg = ((b >> 4) & 15) as i32;
+        let bb = (b & 15) as i32;
+        let cmax = br.max(bg).max(bb);
+        let cmin = br.min(bg).min(bb);
+        let cdiff = (cmax - cmin) as u64;
+        let score = w * (1 + cdiff * 2);
+        if score > best_score {
+            best_score = score;
+            best_bucket = b;
+        }
+    }
+
+    let avg_luma_milli = if luma_count > 0 {
+        ((luma_sum * 1000) / (luma_count * 255)) as u32
+    } else {
+        500
+    };
+
+    let (rgb, sat_milli, is_vivid) = if best_score > 0 {
+        let br = ((best_bucket >> 8) & 15) as i32;
+        let bg = ((best_bucket >> 4) & 15) as i32;
+        let bb = (best_bucket & 15) as i32;
+        let mut tot_w = 0u64;
+        let mut tot_r = 0u64;
+        let mut tot_g = 0u64;
+        let mut tot_b = 0u64;
+        for dr in -1..=1 {
+            for dg in -1..=1 {
+                for db in -1..=1 {
+                    let nr = br + dr;
+                    let ng = bg + dg;
+                    let nb = bb + db;
+                    if (0..=15).contains(&nr) && (0..=15).contains(&ng) && (0..=15).contains(&nb) {
+                        let b = ((nr as usize) << 8) | ((ng as usize) << 4) | (nb as usize);
+                        let base = b * 4;
+                        tot_w += hist[base] as u64;
+                        tot_r += hist[base + 1] as u64;
+                        tot_g += hist[base + 2] as u64;
+                        tot_b += hist[base + 3] as u64;
+                    }
+                }
+            }
+        }
+        let w = tot_w.max(1);
+        let ar = (tot_r / w).min(255) as u8;
+        let ag = (tot_g / w).min(255) as u8;
+        let ab = (tot_b / w).min(255) as u8;
+        let (shaped, sat_m) = shape_glass_accent(ar, ag, ab);
+        (shaped, sat_m, if sat_m >= 180 { 1u32 } else { 0u32 })
+    } else {
+        (0x0071e3, 0, 0)
+    };
+
+    if !out_meta_ptr.is_null() {
+        let meta = unsafe { slice::from_raw_parts_mut(out_meta_ptr, 4) };
+        meta[0] = rgb;
+        meta[1] = avg_luma_milli;
+        meta[2] = sat_milli;
+        meta[3] = is_vivid;
+    }
+
+    rgb
 }

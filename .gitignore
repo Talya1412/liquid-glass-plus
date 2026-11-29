@@ -17,6 +17,7 @@ dist/
 
 # Rust build artifacts & Windows sidecar executables
 **/target/
+Cargo.lock
 *.exe
 *.pdb
 *.rlib

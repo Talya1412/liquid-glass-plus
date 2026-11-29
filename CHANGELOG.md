@@ -1,5 +1,18 @@
 # Changelog
 
+## v2.6.0 — Rust WASM/WASAPI Upgrade, Anti-Flicker Engine, Parallax & Theme Polish
+- **Floating User Panel & Scroll Jank Fixes (`LiquidGlass-Plus.theme.css`)**:
+  - Sealed floating `.panels_` (`overflow: clip`, `isolation: isolate`) and rounded Quest / Activity / RPC / Nameplate layers cleanly inside `var(--dp-r-card)` corners.
+  - Replaced heavy `dp-materialize` (`filter: blur` + `scale`) menu/tooltip/popout animations with flicker-free opacity fades (`lg-fade-in`) and shrunk offscreen SVG displacement lens buffers (`--dp-lens-composer`, `--dp-lens-tool`, `--dp-lens-glass`).
+  - Removed SVG displacement & hover transform jumps from message hover action bars (`buttonsInner_`) and embeds/attachments; isolated `[data-list-id="chat-messages"]` compositor layers and paused ambient bokeh drift during scrolling/UI bursts.
+- **Supercharged Rust Core (`rust-wasm`, `rust-audio`, `install-plugin.ps1`)**:
+  - Added `#![no_std]` `wasm_analyze_dominant_color` (4096-bucket HSL-shaped accent quantization + WCAG luminance) and `wasm_downsample_rgba` to `texDecoder.wasm`.
+  - Expanded `vw-audio-sidecar.exe` with Rust-side `bass`/`mid`/`treble`/`rms` energy bands, spectral-flux `beat` detection, WASAPI `deviceGen` hot-swap tracking, `/health` telemetry, and `/spectrum-v2` binary framing.
+  - Updated `install-plugin.ps1` to auto-build and deploy both `texDecoder.wasm` and `vw-audio-sidecar.exe`.
+- **VideoWallpaper Stability & Visual Upgrades**:
+  - Added anti-flicker content reveal gates (`requestVideoFrameCallback`, `img.decode()`, dual-`rAF` `sceneRunner.js` ready signal) and LRU GPU poster snapshots (`_gpu.jpg`).
+  - Added `PerformanceObserver('longtask')` + scroll UI-pressure FPS guard (`liveUiGuard`), 3D mouse depth parallax (`parallaxDepth`), batched canvas cursor comet/ring FX (`cursorFx`), Rust WASM dominant accent extraction (`dominantAccentFallback`), and Wallpaper Engine `preset` picture/slideshow crossfade rotation.
+
 ## v2.5.0 — Loop 3: Click Shockwave Ripple, Soft Scroller Masks, Playlist Rotation & GPU Guard
 - **Optical Click Shockwave Ripple (`enableClickRipple`)**: Spawns a transient chromatic refraction ring (`.vc-lg-ripple`) with cyan/magenta dispersion at cursor click coordinates across Discord buttons, channel pills, and Control Deck cards (max 4 simultaneous rings, zero idle cost).
 - **Masked Soft Edge Scrollers**: Vertical linear mask feathering along Discord channel lists and member sidebars so scrolling melts smoothly underneath frosted headers.
