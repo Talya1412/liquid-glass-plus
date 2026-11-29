@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.8.1 — Adaptive Caustic Vibrancy, Zero Scroll DOM Churn & Popout Polish
+- **Adaptive Caustic Glint & Text Halo (`LiquidGlass-Plus.theme.css`)**: Added `--lg-caustic-top` modulated by Rust-computed `--lg-dim` so top bevel highlights automatically soften over bright backdrops, plus a subtle `0 1px 2px` legibility halo on channel titles & chat timestamps over active wallpapers in dark modes.
+- **Zero Wheel-Scroll & Pointer DOM Churn (`plugins/VideoWallpaper/index.tsx`)**: Removed unused `data-lg-scrolling` / `data-vw-ui-busy` root `<html>` attribute writes on every wheel/longtask tick, gated `noteUiScrollActivity()` cleanly to active `liveUiGuard` Web/WebGL scenes, and added an early return on `handlePointerMoveForScene()` when parallax/trails/web-scenes are inactive.
+- **Popout, Forum Tags & Control Deck Polish (`LiquidGlass-Plus.theme.css`, `styles.css`)**: Extended curved Fresnel glass styling to Inbox/Recent Mentions containers, Forum `.pill_` tags, and active Settings navigation pills (`itemContainer_`), and added top caustic glints + hover accent borders to Control Deck look buttons and library items.
+
 ## v2.8.0 — Directional Light Fresnel Rims, Rust WASM Light-Vector & Zero-Nested-Readback Polish
 - **Rust WASM Directional Light-Vector Extraction (`wasm_analyze_dominant_color`)**: Extended `#![no_std]` `texDecoder.wasm` (`13.5 KB`) with single-pass brightness-weighted centroid coordinates and fast polynomial `atan2_f32_deg` (`out_meta_ptr[4]`), computing each wallpaper's dominant light direction (`--lg-light-angle`) once per frame load in `native.ts` & `index.tsx` so glass highlights align physically with the scene's light source.
 - **Curved 1px Diagonal Fresnel Crystal Bevels (`--lg-fresnel-edge`)**: Upgraded embeds, attachments, polls, waveforms, active-now cards, forum/addon cards, profile widgets, and Control Deck panels (`styles.css`) to use `background-clip: padding-box, border-box` crystal gradient rims around rounded corners with zero extra compositor cost.

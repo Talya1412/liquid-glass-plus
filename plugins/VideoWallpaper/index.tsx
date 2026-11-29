@@ -1552,15 +1552,14 @@ function kickFxLoop() {
 }
 
 function noteUiScrollActivity() {
-    document.documentElement?.setAttribute("data-lg-scrolling", "true");
+    if (!settings.store.liveUiGuard || currentActiveKind !== "web" || cachedPaused) return;
     if (scrollBusyTimer !== null) {
         window.clearTimeout(scrollBusyTimer);
-    } else if (settings.store.liveUiGuard && currentActiveKind === "web") {
+    } else {
         syncSceneFrameState();
     }
     scrollBusyTimer = window.setTimeout(() => {
         scrollBusyTimer = null;
-        document.documentElement?.removeAttribute("data-lg-scrolling");
         if (settings.store.liveUiGuard && currentActiveKind === "web") {
             syncSceneFrameState();
         }
@@ -1586,14 +1585,12 @@ function startLongTaskGuard() {
                 longTaskScore = 0;
                 if (!isUiPressureThrottled) {
                     isUiPressureThrottled = true;
-                    document.documentElement?.setAttribute("data-vw-ui-busy", "true");
                     if (currentActiveKind === "web") syncSceneFrameState();
                 }
                 if (uiPressureTimer !== null) window.clearTimeout(uiPressureTimer);
                 uiPressureTimer = window.setTimeout(() => {
                     uiPressureTimer = null;
                     isUiPressureThrottled = false;
-                    document.documentElement?.removeAttribute("data-vw-ui-busy");
                     if (currentActiveKind === "web") syncSceneFrameState();
                 }, 10_000);
             }
@@ -1606,19 +1603,23 @@ function startLongTaskGuard() {
 
 function handlePointerMoveForScene(e: MouseEvent, overrideButtons?: number) {
     if (!isPluginRunning || cachedPaused) return;
+    const parallaxDepth = Number(settings.store.parallaxDepth) || 0;
+    const fxMode = (settings.store.cursorFx || "ripple") as string;
+    const wantTrail = fxMode === "trail" || fxMode === "both";
+    const wantParallax = parallaxDepth > 0 && settings.store.fitMode !== "contain";
+    if (!wantParallax && !wantTrail && currentActiveKind !== "web") return;
+
     const vw = cachedVw || window.innerWidth || 1;
     const vh = cachedVh || window.innerHeight || 1;
 
-    const parallaxDepth = Number(settings.store.parallaxDepth) || 0;
-    if (parallaxDepth > 0 && settings.store.fitMode !== "contain") {
+    if (wantParallax) {
         const nx = (e.clientX / vw - 0.5) * 2;
         const ny = (e.clientY / vh - 0.5) * 2;
         const maxShift = Math.min(vw, vh) * (parallaxDepth * 0.011);
         kickParallaxLoop(-nx * maxShift, -ny * maxShift);
     }
 
-    const fxMode = (settings.store.cursorFx || "ripple") as string;
-    if ((fxMode === "trail" || fxMode === "both") && overrideButtons === undefined) {
+    if (wantTrail && overrideButtons === undefined) {
         const dx = e.clientX - fxLastX;
         const dy = e.clientY - fxLastY;
         if (dx * dx + dy * dy >= 16) {
@@ -3138,8 +3139,6 @@ function cleanup() {
     longTaskObserver?.disconnect();
     longTaskObserver = null;
     isUiPressureThrottled = false;
-    document.documentElement?.removeAttribute("data-lg-scrolling");
-    document.documentElement?.removeAttribute("data-vw-ui-busy");
     if (uiPressureTimer !== null) {
         window.clearTimeout(uiPressureTimer);
         uiPressureTimer = null;
