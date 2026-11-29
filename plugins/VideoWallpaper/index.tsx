@@ -900,11 +900,11 @@ function syncContainLayout(mediaEl: HTMLElement, intrinsicWidth: number, intrins
         const videoRatio = intrinsicWidth / intrinsicHeight;
         const winRatio = vw / vh;
 
-        if (videoRatio < winRatio - 0.015) {
+        if (videoRatio < winRatio * 0.85) {
             isContainGapVisible = true;
             const targetWidth = Math.min(vw, Math.ceil(vh * videoRatio));
             mediaEl.style.width = `${targetWidth}px`;
-            mediaEl.style.height = "100vh";
+            mediaEl.style.height = "100%";
             mediaEl.style.margin = "auto";
             mediaEl.style.objectFit = "fill";
             const mask = "linear-gradient(to right, transparent 0%, #000 11%, #000 89%, transparent 100%)";
@@ -915,10 +915,10 @@ function syncContainLayout(mediaEl: HTMLElement, intrinsicWidth: number, intrins
             return;
         }
 
-        if (videoRatio > winRatio + 0.015) {
+        if (videoRatio > winRatio * 1.28) {
             isContainGapVisible = true;
             const targetHeight = Math.min(vh, Math.ceil(vw / videoRatio));
-            mediaEl.style.width = "100vw";
+            mediaEl.style.width = "100%";
             mediaEl.style.height = `${targetHeight}px`;
             mediaEl.style.margin = "auto";
             mediaEl.style.objectFit = "fill";
@@ -932,10 +932,11 @@ function syncContainLayout(mediaEl: HTMLElement, intrinsicWidth: number, intrins
     }
 
     isContainGapVisible = false;
-    if (mediaEl.style.width !== "100vw") mediaEl.style.width = "100vw";
-    if (mediaEl.style.height !== "100vh") mediaEl.style.height = "100vh";
+    const effectiveFit = mode === "contain" ? "cover" : mode;
+    if (mediaEl.style.width !== "100%") mediaEl.style.width = "100%";
+    if (mediaEl.style.height !== "100%") mediaEl.style.height = "100%";
     if (mediaEl.style.margin !== "0px" && mediaEl.style.margin !== "0") mediaEl.style.margin = "0";
-    if (mediaEl.style.objectFit !== mode) mediaEl.style.objectFit = mode;
+    if (mediaEl.style.objectFit !== effectiveFit) mediaEl.style.objectFit = effectiveFit;
     if (mediaEl.style.maskImage) {
         mediaEl.style.maskImage = "";
         mediaEl.style.webkitMaskImage = "";
@@ -953,10 +954,29 @@ function postToWebFrame(payload: Record<string, unknown>) {
     }
 }
 
-function getWebWallGlFit(): "cover" | "contain" | "stretch" {
+function getWebWallGlFit(resHint?: string): "cover" | "contain" | "stretch" {
     const mode = settings.store.fitMode;
-    if (mode === "contain") return "contain";
     if (mode === "fill") return "stretch";
+    if (mode === "contain") {
+        const raw = resHint || activeSceneItemCache?.sceneResolution || activeWeOverride?.sceneResolution || currentResolution || "";
+        const m = /(\d+)\s*x\s*(\d+)/i.exec(raw);
+        if (m) {
+            const sw = Number(m[1]);
+            const sh = Number(m[2]);
+            const vw = cachedVw || window.innerWidth || 1;
+            const vh = cachedVh || window.innerHeight || 1;
+            if (sw > 0 && sh > 0) {
+                const sceneRatio = sw / sh;
+                const winRatio = vw / vh;
+                if (sceneRatio >= winRatio * 0.85 && sceneRatio <= winRatio * 1.28) {
+                    return "cover";
+                }
+            }
+        } else {
+            return "cover";
+        }
+        return "contain";
+    }
     return "cover";
 }
 
@@ -1405,7 +1425,7 @@ function syncSceneFrameState(overridePause?: boolean) {
             type: "vw:state",
             paused,
             volume: vol,
-            fit: getWebWallGlFit(),
+            fit: getWebWallGlFit(activeSceneItemCache?.sceneResolution || activeWeOverride?.sceneResolution),
             fps: opts.fps,
             renderDpr: opts.renderDpr,
             videoTexScale: opts.videoTexScale,
@@ -2084,6 +2104,8 @@ function ensureDomElements(): { backdrop: HTMLCanvasElement; video: HTMLVideoEle
         style.id = STYLE_ID;
         style.textContent = [
             "#app-mount { position: relative; z-index: 1; }",
+            "html[data-vw-active='true'] body { background: #070910 !important; background-image: none !important; }",
+            "html.theme-light[data-vw-active='true'] body { background: #dde5f2 !important; background-image: none !important; }",
             "@keyframes vw-living-drift {",
             "  0%, 100% { transform: scale(1.035) translate3d(0, 0, 0); }",
             "  33% { transform: scale(1.065) translate3d(-1.1%, -0.7%, 0); }",
@@ -2106,8 +2128,8 @@ function ensureDomElements(): { backdrop: HTMLCanvasElement; video: HTMLVideoEle
         Object.assign(backdrop.style, {
             position: "fixed",
             inset: "0",
-            width: "100vw",
-            height: "100vh",
+            width: "100%",
+            height: "100%",
             zIndex: "0",
             pointerEvents: "none",
             display: "none",
@@ -2130,8 +2152,8 @@ function ensureDomElements(): { backdrop: HTMLCanvasElement; video: HTMLVideoEle
         Object.assign(img.style, {
             position: "fixed",
             inset: "0",
-            width: "100vw",
-            height: "100vh",
+            width: "100%",
+            height: "100%",
             zIndex: "0",
             pointerEvents: "none",
             contain: "strict",
@@ -2188,8 +2210,8 @@ function ensureDomElements(): { backdrop: HTMLCanvasElement; video: HTMLVideoEle
         Object.assign(video.style, {
             position: "fixed",
             inset: "0",
-            width: "100vw",
-            height: "100vh",
+            width: "100%",
+            height: "100%",
             zIndex: "0",
             pointerEvents: "none",
             contain: "strict",
@@ -2263,8 +2285,8 @@ function ensureDomElements(): { backdrop: HTMLCanvasElement; video: HTMLVideoEle
         Object.assign(web.style, {
             position: "fixed",
             inset: "0",
-            width: "100vw",
-            height: "100vh",
+            width: "100%",
+            height: "100%",
             border: "0",
             zIndex: "0",
             pointerEvents: "none",
@@ -2460,7 +2482,7 @@ async function clearWeOverride(silent = true) {
 
 function buildSceneLiveFrameUrl(item: WallpaperEngineItem): string {
     if (!item.sceneLiveUrl) return "";
-    const fit = getWebWallGlFit();
+    const fit = getWebWallGlFit(item.sceneResolution);
     const paused = shouldPause().paused ? "1" : "0";
     const opts = getWebWallGlOptions();
     const timeoutMs = Math.max(20000, Math.min(60000, 20000 + Math.round(((item.fileSize || 0) / (1024 * 1024)) * 120)));

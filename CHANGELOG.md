@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.9.1 — Edge-to-Edge Fit Tolerance & Top/Bottom Border Bleed Fix
+- **Fixed Top & Bottom Edge Letterbox Bleed (`plugins/VideoWallpaper/index.tsx`)**:
+  - Updated `syncContainLayout()` and `getWebWallGlFit()` so `fitMode: "contain"` cleanly fills edge-to-edge (`cover`, zero top/bottom letterbox gap or mask fade) for widescreen/near-aspect wallpapers (`0.85x .. 1.28x` of window aspect ratio, such as `16:9` inside taskbar-sized or `16:10` Discord windows), while preserving ambient side-fill for portrait `9:16` media.
+  - Switched fixed stage layers (`backdrop`, `img`, `video`, `web`) from `100vw` / `100vh` to `100%` so fractional Windows DPI scaling (`125%` / `150%`) never leaves a hairline `1px` edge seam.
+- **Static Body Wallpaper Bleed Suppression (`LiquidGlass-Plus.theme.css`, `VideoWallpaper`)**:
+  - Forced `body { background-image: none }` while `html[data-vw-active="true"]` so Dapple's static base64 wallpaper never bleeds through along top/bottom borders behind `VideoWallpaper`.
+
 ## v2.9.0 — Squircle Corner Parity, Apple Spring Motion & Instant-Boot Loading
 - **Comprehensive Squircle & Radius Audit (`LiquidGlass-Plus.theme.css`, `styles.css`)**:
   - Added missing `border-radius: var(--dp-r-row)` + `corner-shape: squircle` on Discord channel rows (`containerDefault_ .link_`), squircle banner headers (`bannerImg_`), `.panels_` dock buttons (`12px`), top search bar (`--dp-capsule`), Composer capsule (`24px`), menus/menuitems/tooltips/modals, code blocks (`15px`), media players/GIFs/stickers (`16px`), Quick Switcher inputs/results (`16px`/`13px`), and modal inputs (`14px`).
