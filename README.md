@@ -23,14 +23,35 @@
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/preview-home-glass.jpg" alt="Liquid Glass+ Home and Ambient Backdrop" />
+      <img src="docs/preview-home-regular.png" alt="Liquid Glass+ Home Regular Mode" />
       <br />
-      <sub><b>Liquid Glass+ UI</b> — Single-pass translucent blur, dual-lobe specular bevels &amp; adaptive accent tinting</sub>
+      <sub><b>Home — Regular Mode</b> — Balanced frosted lens (<code>glassMaterial: regular</code>) for crisp text legibility</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/preview-videowallpaper-deck.jpg" alt="VideoWallpaper 3-Tab Control Deck" />
+      <img src="docs/preview-home-clear.png" alt="Liquid Glass+ Home Clear Mode" />
       <br />
-      <sub><b>VideoWallpaper Control Deck</b> — Wallpaper Engine library, conditional properties &amp; live audio/media sync</sub>
+      <sub><b>Home — Clear Mode</b> — High-transparency media glass (<code>glassMaterial: clear</code>) showcasing the live wallpaper</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/preview-chat-regular.png" alt="Liquid Glass+ Server Chat Regular Mode" />
+      <br />
+      <sub><b>Server Chat — Regular Mode</b> — Curved Fresnel rims, floating top capsule &amp; frosted member list</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/preview-chat-clear.png" alt="Liquid Glass+ Server Chat Clear Mode" />
+      <br />
+      <sub><b>Server Chat — Clear Mode</b> — Deep transparent glass over Wallpaper Engine background</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <a href="https://github.com/Talya1412/liquid-glass-plus/releases/download/v2.10.1/VideoWallpaper-ControlDeck-Demo.mp4">
+        <img src="https://img.shields.io/badge/▶_Watch_Control_Deck_%26_Settings_Demo-46s_MP4-0a84ff?style=for-the-badge" alt="Watch VideoWallpaper Control Deck &amp; Settings Demo (46s MP4)" />
+      </a>
+      <br />
+      <sub><b>VideoWallpaper Control Deck &amp; Settings Walkthrough</b> — Wallpaper Engine workshop grid, live properties, hover tooltips, <code>Regular</code> / <code>Clear</code> switching &amp; <code>EN / VI</code> toggle</sub>
     </td>
   </tr>
 </table>

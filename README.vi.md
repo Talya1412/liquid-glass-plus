@@ -23,14 +23,35 @@
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/preview-home-glass.jpg" alt="Giao diện Liquid Glass+ và nền ambient" />
+      <img src="docs/preview-home-regular.png" alt="Liquid Glass+ Trang chủ chế độ Thường" />
       <br />
-      <sub><b>Giao diện Liquid Glass+</b> — Làm mờ một lớp trong suốt, viền bóng kép (dual-lobe) và màu nhấn tự thích ứng</sub>
+      <sub><b>Trang chủ — Chế độ Thường (Regular)</b> — Thấu kính mờ cân bằng giúp chữ luôn sắc nét, dễ đọc</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/preview-videowallpaper-deck.jpg" alt="Control Deck 3 tab của VideoWallpaper" />
+      <img src="docs/preview-home-clear.png" alt="Liquid Glass+ Trang chủ chế độ Trong" />
       <br />
-      <sub><b>Control Deck của VideoWallpaper</b> — Thư viện Wallpaper Engine, thuộc tính có điều kiện, đồng bộ âm thanh/media trực tiếp</sub>
+      <sub><b>Trang chủ — Chế độ Trong (Clear)</b> — Kính media trong suốt cao, làm nổi bật hình nền động phía sau</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/preview-chat-regular.png" alt="Liquid Glass+ Kênh chat chế độ Thường" />
+      <br />
+      <sub><b>Kênh chat — Chế độ Thường (Regular)</b> — Viền Fresnel cong, thanh tìm kiếm nổi &amp; danh sách thành viên mờ dịu</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/preview-chat-clear.png" alt="Liquid Glass+ Kênh chat chế độ Trong" />
+      <br />
+      <sub><b>Kênh chat — Chế độ Trong (Clear)</b> — Lớp kính siêu trong xuyên thấu hình nền Wallpaper Engine</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <a href="https://github.com/Talya1412/liquid-glass-plus/releases/download/v2.10.1/VideoWallpaper-ControlDeck-Demo.mp4">
+        <img src="https://img.shields.io/badge/▶_Xem_Video_Demo_Control_Deck_%26_Cài_Đặt-46s_MP4-0a84ff?style=for-the-badge" alt="Xem Video Demo Control Deck &amp; Cài Đặt (46s MP4)" />
+      </a>
+      <br />
+      <sub><b>Video demo Control Deck &amp; Cài đặt VideoWallpaper</b> — Thư viện Wallpaper Engine, thuộc tính live, tooltip hướng dẫn, chuyển chế độ <code>Regular</code> / <code>Clear</code> &amp; nút <code>EN / VI</code></sub>
     </td>
   </tr>
 </table>
