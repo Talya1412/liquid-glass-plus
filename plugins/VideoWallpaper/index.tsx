@@ -231,6 +231,13 @@ let activeSceneItemCache: WallpaperEngineItem | null = null;
 let activeSceneLoadId = "";
 let pointerRafId: number | null = null;
 let pendingPointerCoords: { u: number; v: number; buttons: number; } | null = null;
+let retireStageTimer: number | null = null;
+let videoFpsTimer: number | null = null;
+let prevVideoFrames = 0;
+let prevVideoFpsAt = 0;
+let warmSlot: { url: string; el: HTMLVideoElement; timer: number; } | null = null;
+let warmHoverTimer: number | null = null;
+let contextLostRetries = 0;
 
 const DEFAULT_FILTERS: FilterSnapshot = {
     brightness: 0.7,
@@ -646,6 +653,134 @@ function getWebWallGlFit(): "cover" | "contain" | "stretch" {
     return "cover";
 }
 
+function disposeWarmVideo() {
+    if (warmHoverTimer !== null) {
+        window.clearTimeout(warmHoverTimer);
+        warmHoverTimer = null;
+    }
+    const w = warmSlot;
+    warmSlot = null;
+    if (!w) return;
+    window.clearTimeout(w.timer);
+    try {
+        w.el.removeAttribute("src");
+        w.el.load();
+    } catch {
+        // ignore cleanup error
+    }
+}
+
+function scheduleWarmVideo(url: string, delayMs = 120) {
+    if (!isPluginRunning || !url) return;
+    if (warmSlot && warmSlot.url === url) return;
+    if (warmHoverTimer !== null) {
+        window.clearTimeout(warmHoverTimer);
+        warmHoverTimer = null;
+    }
+    const startWarm = () => {
+        warmHoverTimer = null;
+        if (!isPluginRunning) return;
+        if (warmSlot && warmSlot.url === url) return;
+        disposeWarmVideo();
+        try {
+            const el = document.createElement("video");
+            el.preload = "metadata";
+            el.muted = true;
+            el.loop = true;
+            el.autoplay = false;
+            el.playsInline = true;
+            el.src = url;
+            const timer = window.setTimeout(() => {
+                if (warmSlot && warmSlot.el === el) disposeWarmVideo();
+            }, 18000);
+            warmSlot = { url, el, timer };
+        } catch {
+            // ignore prewarm failure
+        }
+    };
+    if (delayMs <= 0) startWarm();
+    else warmHoverTimer = window.setTimeout(startWarm, delayMs);
+}
+
+function syncVideoFpsSampler(paused: boolean) {
+    if (videoFpsTimer !== null) {
+        window.clearInterval(videoFpsTimer);
+        videoFpsTimer = null;
+    }
+    prevVideoFrames = 0;
+    prevVideoFpsAt = 0;
+    if (!isPluginRunning || paused || currentActiveKind !== "video") return;
+
+    const sample = () => {
+        const video = document.getElementById(VIDEO_ID) as HTMLVideoElement | null;
+        if (!video || currentActiveKind !== "video" || video.paused || document.visibilityState === "hidden") return;
+        const q = typeof video.getVideoPlaybackQuality === "function" ? video.getVideoPlaybackQuality() : null;
+        const frames = q ? Number(q.totalVideoFrames) : 0;
+        const now = performance.now();
+        if (prevVideoFpsAt > 0 && frames >= prevVideoFrames) {
+            const dt = (now - prevVideoFpsAt) / 1000;
+            if (dt > 0.25) {
+                const fps = Math.max(0, Math.round((frames - prevVideoFrames) / dt));
+                if (fps !== currentLiveFps) {
+                    currentLiveFps = fps;
+                    notifyUi();
+                }
+            }
+        }
+        prevVideoFrames = frames;
+        prevVideoFpsAt = now;
+    };
+
+    videoFpsTimer = window.setInterval(sample, 1000);
+}
+
+function retireInactiveStages(keep: StageKind) {
+    const video = document.getElementById(VIDEO_ID) as HTMLVideoElement | null;
+    const img = document.getElementById(IMAGE_ID) as HTMLImageElement | null;
+    const web = document.getElementById(WEB_ID) as HTMLIFrameElement | null;
+    if (!video || !img || !web) return;
+
+    if (retireStageTimer !== null) {
+        window.clearTimeout(retireStageTimer);
+        retireStageTimer = null;
+    }
+
+    if (keep !== "video") {
+        video.style.opacity = "0";
+        if (!video.paused) video.pause();
+    }
+    if (keep !== "image") {
+        img.style.opacity = "0";
+        img.classList.remove("vw-living-drift");
+    }
+    if (keep !== "web") {
+        web.style.opacity = "0";
+    }
+
+    const delayMs = settings.store.fadeTransition ? 480 : 0;
+    const clearUnused = () => {
+        retireStageTimer = null;
+        if (currentActiveKind !== "video" && video.src) {
+            video.pause();
+            video.removeAttribute("src");
+            video.load();
+        }
+        if (currentActiveKind !== "image" && img.src) {
+            img.removeAttribute("src");
+        }
+        if (currentActiveKind !== "web" && web.src) {
+            web.removeAttribute("src");
+        }
+    };
+    if (delayMs === 0) clearUnused();
+    else retireStageTimer = window.setTimeout(clearUnused, delayMs);
+}
+
+function getEffectiveVolume(): number {
+    const v = Number(settings.store.wallpaperVolume);
+    return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0;
+}
+
 function getWebWallGlOptions() {
     const fps = Number(settings.store.webglFps) || 60;
     const renderDpr = Number(settings.store.webglRenderScale) || 0;
@@ -663,12 +798,14 @@ function syncSceneFrameState(overridePause?: boolean) {
     if (currentActiveKind !== "web") return;
     const paused = overridePause ?? shouldPause().paused;
     const opts = getWebWallGlOptions();
+    const vol = paused ? 0 : getEffectiveVolume();
     const props = getEffectiveWeRawProperties();
 
     if (activeWeOverride?.isWebWallGl) {
         postToWebFrame({
             type: "vw:state",
             paused,
+            volume: vol,
             fit: getWebWallGlFit(),
             fps: opts.fps,
             renderDpr: opts.renderDpr,
@@ -680,7 +817,7 @@ function syncSceneFrameState(overridePause?: boolean) {
 
     postToWebFrame({ __we: 1, op: "setPaused", v: paused });
     postToWebFrame({ __we: 1, op: "setFps", n: opts.fps });
-    postToWebFrame({ __we: 1, op: "setVolume", v: 0 });
+    postToWebFrame({ __we: 1, op: "setVolume", v: vol });
     if (props && Object.keys(props).length > 0) {
         postToWebFrame({ __we: 1, op: "applyProps", props: toWireProps(props) });
     }
@@ -751,13 +888,26 @@ function handleWebFrameMessage(ev: MessageEvent) {
     const web = document.getElementById(WEB_ID) as HTMLIFrameElement | null;
     if (data.status === "ready") {
         if (currentActiveKind !== "web") return;
+        contextLostRetries = 0;
         currentError = null;
         const w = Number(data.width) || 0;
         const h = Number(data.height) || 0;
         currentResolution = w > 0 && h > 0 ? `${w}x${h} WebGL` : "Live WebGL";
+        retireInactiveStages("web");
         if (web) web.style.opacity = String(settings.store.videoOpacity);
         syncSceneFrameState();
         updatePlaybackState();
+        return;
+    }
+
+    if (data.status === "context-lost" && activeWeOverride?.isWebWallGl && web && currentActiveSource && contextLostRetries < 2) {
+        contextLostRetries++;
+        const reloadUrl = currentActiveSource;
+        window.setTimeout(() => {
+            if (isPluginRunning && currentActiveKind === "web" && currentActiveSource === reloadUrl) {
+                web.src = reloadUrl;
+            }
+        }, 300);
         return;
     }
 
@@ -814,6 +964,7 @@ function updatePlaybackState() {
         currentDetail = "Load failed";
         syncRootAttributes(true);
         syncAmbientLoop(true);
+        syncVideoFpsSampler(true);
         notifyUi();
         return;
     }
@@ -828,6 +979,7 @@ function updatePlaybackState() {
         currentDetail = paused ? reason : isWebGl ? "WE Live WebGL" : "WE Web Live";
         syncRootAttributes(paused);
         syncAmbientLoop(true);
+        syncVideoFpsSampler(true);
         notifyUi();
         return;
     }
@@ -847,11 +999,19 @@ function updatePlaybackState() {
                     : "Playing";
         syncRootAttributes(paused);
         syncAmbientLoop(paused);
+        syncVideoFpsSampler(true);
         notifyUi();
         return;
     }
 
     img.classList.remove("vw-living-drift");
+    const targetVol = paused ? 0 : getEffectiveVolume();
+    try {
+        video.volume = targetVol;
+        video.muted = targetVol <= 0;
+    } catch {
+        video.muted = true;
+    }
     if (paused) {
         if (!video.paused) video.pause();
         currentStatus = "paused";
@@ -865,6 +1025,7 @@ function updatePlaybackState() {
     }
     syncRootAttributes(paused);
     syncAmbientLoop(paused);
+    syncVideoFpsSampler(paused);
     notifyUi();
 }
 
@@ -934,6 +1095,7 @@ function ensureDomElements(): { backdrop: HTMLCanvasElement; video: HTMLVideoEle
             if (img!.naturalWidth && img!.naturalHeight) {
                 currentResolution = `${img!.naturalWidth}x${img!.naturalHeight}`;
             }
+            retireInactiveStages("image");
             syncContainLayout(img!, img!.naturalWidth, img!.naturalHeight);
             img!.style.opacity = String(settings.store.videoOpacity);
             updatePlaybackState();
@@ -958,6 +1120,8 @@ function ensureDomElements(): { backdrop: HTMLCanvasElement; video: HTMLVideoEle
         video.loop = true;
         video.autoplay = true;
         video.playsInline = true;
+        video.disablePictureInPicture = true;
+        video.disableRemotePlayback = true;
         video.preload = "auto";
         Object.assign(video.style, {
             position: "fixed",
@@ -982,6 +1146,7 @@ function ensureDomElements(): { backdrop: HTMLCanvasElement; video: HTMLVideoEle
         video.addEventListener("loadeddata", () => {
             if (currentActiveKind !== "video") return;
             currentError = null;
+            retireInactiveStages("video");
             syncContainLayout(video!, video!.videoWidth, video!.videoHeight);
             video!.style.opacity = String(settings.store.videoOpacity);
             updatePlaybackState();
@@ -989,6 +1154,7 @@ function ensureDomElements(): { backdrop: HTMLCanvasElement; video: HTMLVideoEle
         video.addEventListener("canplay", () => {
             if (currentActiveKind !== "video") return;
             currentError = null;
+            retireInactiveStages("video");
             video!.style.opacity = String(settings.store.videoOpacity);
             updatePlaybackState();
         });
@@ -1045,6 +1211,7 @@ function ensureDomElements(): { backdrop: HTMLCanvasElement; video: HTMLVideoEle
             }
             currentError = null;
             currentResolution = "Live HTML/WebGL";
+            retireInactiveStages("web");
             web!.style.opacity = String(settings.store.videoOpacity);
             updatePlaybackState();
         });
@@ -1106,26 +1273,21 @@ function apply() {
     if (target.kind === "web") {
         currentActiveKind = "web";
         isContainGapVisible = false;
-        video.style.opacity = "0";
-        if (video.src) {
-            video.pause();
-            video.removeAttribute("src");
-            video.load();
-        }
-        img.style.opacity = "0";
-        if (img.src) img.removeAttribute("src");
 
         if (target.url !== currentActiveSource) {
             currentActiveSource = target.url;
             currentError = null;
             currentLiveFps = null;
+            contextLostRetries = 0;
             const isWebGl = Boolean(activeWeOverride?.isWebWallGl);
             currentResolution = isWebGl ? null : "Live HTML/WebGL";
             web.style.opacity = settings.store.fadeTransition ? "0" : String(settings.store.videoOpacity);
+            if (!settings.store.fadeTransition) retireInactiveStages("web");
             currentStatus = "loading";
             currentDetail = isWebGl ? "Loading WebGL Scene..." : "Loading WE Web...";
             web.src = target.url;
         } else {
+            retireInactiveStages("web");
             web.style.opacity = String(settings.store.videoOpacity);
             syncSceneFrameState();
         }
@@ -1133,28 +1295,21 @@ function apply() {
         return;
     }
 
-    web.style.opacity = "0";
-    if (web.src) web.removeAttribute("src");
-
     if (target.kind === "image") {
         currentActiveKind = "image";
         syncContainLayout(img, img.naturalWidth, img.naturalHeight);
-        video.style.opacity = "0";
-        if (video.src) {
-            video.pause();
-            video.removeAttribute("src");
-            video.load();
-        }
         if (target.url !== currentActiveSource) {
             currentActiveSource = target.url;
             currentError = null;
             currentResolution = null;
             currentLiveFps = null;
             img.style.opacity = settings.store.fadeTransition ? "0" : String(settings.store.videoOpacity);
+            if (!settings.store.fadeTransition) retireInactiveStages("image");
             currentStatus = "loading";
             currentDetail = "Loading...";
             img.src = target.url;
         } else if (img.complete && img.naturalWidth > 0 && !currentError) {
+            retireInactiveStages("image");
             img.style.opacity = String(settings.store.videoOpacity);
         }
         updatePlaybackState();
@@ -1163,8 +1318,6 @@ function apply() {
 
     currentActiveKind = "video";
     syncContainLayout(video, video.videoWidth, video.videoHeight);
-    img.style.opacity = "0";
-    if (img.src) img.removeAttribute("src");
 
     if (target.url !== currentActiveSource) {
         currentActiveSource = target.url;
@@ -1175,21 +1328,25 @@ function apply() {
         if (!target.url) {
             video.removeAttribute("src");
             video.load();
+            retireInactiveStages("video");
             video.style.opacity = "0";
             currentStatus = "paused";
             currentDetail = "No video source";
             syncRootAttributes(true);
             syncAmbientLoop(true);
+            syncVideoFpsSampler(true);
             notifyUi();
             return;
         }
 
         video.style.opacity = settings.store.fadeTransition ? "0" : String(settings.store.videoOpacity);
+        if (!settings.store.fadeTransition) retireInactiveStages("video");
         currentStatus = "loading";
         currentDetail = "Loading...";
         video.src = target.url;
         video.load();
     } else if (video.readyState >= 2 && !currentError) {
+        retireInactiveStages("video");
         video.style.opacity = String(settings.store.videoOpacity);
     }
 
@@ -1217,7 +1374,8 @@ function buildSceneLiveFrameUrl(item: WallpaperEngineItem): string {
     const opts = getWebWallGlOptions();
     const timeoutMs = Math.max(20000, Math.min(60000, 20000 + Math.round(((item.fileSize || 0) / (1024 * 1024)) * 120)));
     const loadId = item.id || item.folderPath.toLowerCase();
-    let url = `${item.sceneLiveUrl}&fit=${fit}&fps=${opts.fps}&renderDpr=${opts.renderDpr}`
+    const vol = shouldPause().paused ? 0 : getEffectiveVolume();
+    let url = `${item.sceneLiveUrl}&fit=${fit}&fps=${opts.fps}&renderDpr=${opts.renderDpr}&volume=${vol}`
         + `&aa=${opts.quality.antiAliasing}&particles=${opts.quality.particles}&post=${opts.quality.postProcessing}`
         + `&timeoutMs=${timeoutMs}&paused=${paused}&loadId=${encodeURIComponent(loadId)}`;
     const folderKey = item.folderPath.toLowerCase();
@@ -1859,6 +2017,18 @@ function cleanup() {
         ambientTimer = null;
     }
 
+    if (retireStageTimer !== null) {
+        window.clearTimeout(retireStageTimer);
+        retireStageTimer = null;
+    }
+
+    if (videoFpsTimer !== null) {
+        window.clearInterval(videoFpsTimer);
+        videoFpsTimer = null;
+    }
+
+    disposeWarmVideo();
+
     if (wePropsSaveTimer !== null) {
         window.clearTimeout(wePropsSaveTimer);
         wePropsSaveTimer = null;
@@ -2369,12 +2539,19 @@ function VideoWallpaperControlDeck() {
                                         : item.hasAnimatedPreview
                                             ? "gif"
                                             : "image";
+                                const warmUrl = item.weType === "video"
+                                    ? item.streamUrl
+                                    : item.hasEmbeddedMp4
+                                        ? item.sceneFullUrl
+                                        : "";
                                 return (
                                     <button
                                         key={item.folderPath}
                                         type="button"
                                         className="vc-vw-we-card"
                                         data-selected={snap.weOverride?.folderPath?.toLowerCase() === item.folderPath.toLowerCase()}
+                                        onMouseEnter={() => { if (warmUrl) scheduleWarmVideo(warmUrl, 120); }}
+                                        onPointerDown={() => { if (warmUrl) scheduleWarmVideo(warmUrl, 0); }}
                                         onClick={() => void applyWallpaperEngineItem(item, false)}
                                     >
                                         <div className="vc-vw-we-thumb-wrap">
@@ -2794,6 +2971,14 @@ const settings = definePluginSettings({
         default: 1.0,
         stickToMarkers: false,
         onChange: handleVisualSettingChange
+    },
+    wallpaperVolume: {
+        type: OptionType.SLIDER,
+        description: "Background wallpaper audio volume (0 = muted default)",
+        markers: [0, 0.15, 0.35, 0.6, 1.0],
+        default: 0,
+        stickToMarkers: false,
+        onChange: updatePlaybackState
     },
     scale: {
         type: OptionType.SLIDER,

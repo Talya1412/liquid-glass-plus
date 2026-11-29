@@ -172,6 +172,7 @@ const sceneFolderRegistry = new Map<string, string>();
 const animatedGifCache = new Map<string, boolean>();
 const decodedPngCache = new Map<string, Buffer>();
 const sceneAssetCache = new Map<string, { mtimeMs: number; asset: SceneFullAsset | null; }>();
+const projectJsonCache = new Map<string, { mtimeMs: number; proj: Record<string, any>; }>();
 let activeWeAssetsDir: string | null = null;
 let weAssetsNamesCache: { dir: string; at: number; names: string[]; } | null = null;
 
@@ -796,6 +797,26 @@ function isAllowedMediaFile(filePath: string): boolean {
     return isUnderAllowedRoots(resolved);
 }
 
+function pipeFileSlice(
+    res: http.ServerResponse,
+    filePath: string,
+    start: number,
+    end: number
+) {
+    const rs = fs.createReadStream(filePath, {
+        start,
+        end,
+        highWaterMark: 256 * 1024
+    });
+    rs.on("error", () => {
+        if (!res.writableEnded) res.destroy();
+    });
+    res.on("close", () => {
+        if (!rs.destroyed) rs.destroy();
+    });
+    rs.pipe(res);
+}
+
 function serveByteRangeFromFile(
     req: http.IncomingMessage,
     res: http.ServerResponse,
@@ -847,11 +868,7 @@ function serveByteRangeFromFile(
             res.end();
             return;
         }
-        fs.createReadStream(filePath, {
-            start: sliceStart + relStart,
-            end: sliceStart + relEnd,
-            highWaterMark: 256 * 1024
-        }).pipe(res);
+        pipeFileSlice(res, filePath, sliceStart + relStart, sliceStart + relEnd);
         return;
     }
 
@@ -867,11 +884,7 @@ function serveByteRangeFromFile(
         res.end();
         return;
     }
-    fs.createReadStream(filePath, {
-        start: sliceStart,
-        end: sliceEnd,
-        highWaterMark: 256 * 1024
-    }).pipe(res);
+    pipeFileSlice(res, filePath, sliceStart, sliceEnd);
 }
 
 function resolveActiveWeAssetsDir(): string | null {
@@ -1064,11 +1077,7 @@ function serveMp4VirtualLayout(
             res.end(only.seg.buf.subarray(only.from, only.to + 1));
             return;
         }
-        fs.createReadStream(filePath, {
-            start: only.seg.srcStart + only.from,
-            end: only.seg.srcStart + only.to,
-            highWaterMark: 256 * 1024
-        }).pipe(res);
+        pipeFileSlice(res, filePath, only.seg.srcStart + only.from, only.seg.srcStart + only.to);
         return;
     }
 
@@ -1376,6 +1385,7 @@ async function ensureStreamServer(): Promise<number> {
             }
         });
 
+        server.keepAliveTimeout = 15000;
         server.on("error", err => {
             serverStartPromise = null;
             reject(err);
@@ -1855,10 +1865,19 @@ function resolveWallpaperItem(
     }
 
     const projectJsonPath = path.join(itemDir, "project.json");
+    const normItemDir = path.resolve(itemDir).toLowerCase();
     let proj: Record<string, any> = {};
     if (fs.existsSync(projectJsonPath)) {
         try {
-            proj = JSON.parse(fs.readFileSync(projectJsonPath, "utf8")) as Record<string, any>;
+            const pStat = fs.statSync(projectJsonPath);
+            const cachedProj = projectJsonCache.get(normItemDir);
+            if (cachedProj && Math.abs(cachedProj.mtimeMs - pStat.mtimeMs) < 1) {
+                proj = cachedProj.proj;
+            } else {
+                proj = JSON.parse(fs.readFileSync(projectJsonPath, "utf8")) as Record<string, any>;
+                if (projectJsonCache.size > 512) projectJsonCache.clear();
+                projectJsonCache.set(normItemDir, { mtimeMs: pStat.mtimeMs, proj });
+            }
         } catch {
             // fallback to folder metadata
         }
@@ -1869,7 +1888,6 @@ function resolveWallpaperItem(
     const title = String(proj.title || id).trim();
     const previewPath = findPreviewFile(itemDir, typeof proj.preview === "string" ? proj.preview : undefined);
     const hasAnimatedPreview = checkAnimatedGif(previewPath);
-    const normItemDir = path.resolve(itemDir).toLowerCase();
     const importedSettings = extractImportedWeSettings(proj, wpropertiesMap[normItemDir], monitor);
 
     let videoPath = "";

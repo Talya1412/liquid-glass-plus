@@ -71,6 +71,7 @@
 
     let settled = false;
     let desiredPaused = params.get("paused") === "1";
+    let currentVolume = Math.max(0, Math.min(1, Number(params.get("volume")) || 0));
     let pendingErrorWatchdog = null;
     let statsTimer = null;
     let deadTicks = 0;
@@ -86,7 +87,7 @@
         fps: initialFps,
         renderDpr: currentDpr,
         quality: currentQuality,
-        volume: 0,
+        volume: currentVolume,
         autoplay: !desiredPaused,
         autoQuality: true,
         fadeIn: true,
@@ -109,6 +110,10 @@
 
     const fail = err => {
         stopWatchers();
+        if (err && err.name === "ContextLostError") {
+            postEvent("context-lost", { detail: err.message ? String(err.message) : "WebGL context lost" });
+            return;
+        }
         const msg = err && err.message ? String(err.message) : String(err || "WebGL scene load error");
         postEvent("error", { detail: msg });
     };
@@ -149,7 +154,7 @@
             clearTimeout(pendingErrorWatchdog);
             pendingErrorWatchdog = null;
         }
-        scene.setVolume(0);
+        scene.setVolume(desiredPaused ? 0 : currentVolume);
         if (initialProps) {
             try {
                 scene.setProperties(initialProps);
@@ -178,7 +183,12 @@
                 if (settled) {
                     if (desiredPaused) scene.pause();
                     else scene.resume();
+                    scene.setVolume(desiredPaused ? 0 : currentVolume);
                 }
+            }
+            if (typeof data.volume === "number" && Number.isFinite(data.volume)) {
+                currentVolume = Math.max(0, Math.min(1, data.volume));
+                if (settled) scene.setVolume(desiredPaused ? 0 : currentVolume);
             }
             if (typeof data.fit === "string") {
                 scene.setFit(normalizeFit(data.fit));
