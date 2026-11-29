@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.10.1 — Full Vietnamese Localization & Vietnamese Documentation
+- **Complete Vietnamese Coverage (`plugins/VideoWallpaper/index.tsx`)**:
+  - Localized all 47 plugin setting descriptions & dropdown option labels (`localizeSettingDefs()`), updating live inside Discord's plugin modal whenever `uiLanguage` (`Auto` / `English` / `Tiếng Việt`) or the Control Deck `EN | VI` toggle changes.
+  - Localized runtime `showToast` notifications, status/playback/error messages, Wallpaper Engine fallback alerts (`localizeRuntime()`), toolbox right-click menu items, plugin description, and `/wallpaper` slash commands + bot replies.
+- **Vietnamese Documentation Suite**:
+  - Added [`README.vi.md`](README.vi.md), [`docs/ARCHITECTURE.vi.md`](docs/ARCHITECTURE.vi.md), and [`CHANGELOG.vi.md`](CHANGELOG.vi.md) with cross-links from [`README.md`](README.md) and [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
 ## v2.10.0 — Standalone Glass Shell, Hover Guides & Vietnamese UI
 - **Standalone Glass Shell (`plugins/VideoWallpaper/index.tsx`)**: `VideoWallpaper` now looks right on vanilla Discord/Equicord without Dapple / LiquidGlass-Plus. New `syncStandaloneShellState()` sets `data-vw-standalone="true"` on `<html>` (only while a wallpaper is active) and scoped CSS makes the app frame transparent and adds single-pass frosted panels for sidebar, chat, members, composer, menus and modals (dark + `theme-light`). New setting `standaloneGlassShell`: `auto` (default; yields to external glass themes) / `on` / `off`. A header pill in the Control Deck shows the current state and cycles the mode on click.
 - **Hover Guides**: Tooltips on every Control Deck button, fit mode, tab, scene mode, filter, look preset, WebGL FPS / Render Scale control and library action, plus `?` hint badges on section headers.

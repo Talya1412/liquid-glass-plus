@@ -1,5 +1,7 @@
 # VideoWallpaper + Liquid Glass+ Architecture
 
+**English** • [Tiếng Việt](ARCHITECTURE.vi.md)
+
 ## End-to-End Runtime Pipeline
 
 ```mermaid

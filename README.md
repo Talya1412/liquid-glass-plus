@@ -4,6 +4,8 @@
 
 **Tactile macOS Liquid Glass+ theme paired with a Rust WASM/WASAPI & WebWallGL Wallpaper Engine bridge for Equicord.**
 
+**English** • [Tiếng Việt](README.vi.md)
+
 [![CI](https://img.shields.io/github/actions/workflow/status/Talya1412/liquid-glass-plus/ci.yml?branch=main&style=for-the-badge&label=CI)](https://github.com/Talya1412/liquid-glass-plus/actions)
 [![Release](https://img.shields.io/github/v/release/Talya1412/liquid-glass-plus?style=for-the-badge&color=0a84ff)](https://github.com/Talya1412/liquid-glass-plus/releases/latest)
 [![Engine](https://img.shields.io/badge/Engine-WebWallGL_v3.1.1-5e5ce6?style=for-the-badge)](plugins/VideoWallpaper/webwallgl.LICENSE.txt)
@@ -57,7 +59,7 @@
   - [`vw-audio-sidecar.exe`](plugins/VideoWallpaper/rust-audio/src/main.rs): Captures desktop `WASAPI` loopback + 1024-pt Hann FFT (`bass`/`mid`/`treble`/`beat`) and drives hardware `VK_MEDIA_*` keys.
 - **GPU-First Runtime & Controls**: Offscreen `48x27` `ctx.filter` ambient `contain` backdrop (`filter: none` in DOM), `1.0x`-capped Auto WebGL DPR, LongTask `liveUiGuard`, modal occlusion throttling, conditional WE properties (`weCond.ts`), and `/wallpaper` commands.
 - **Standalone Glass Shell**: `VideoWallpaper` works on vanilla Discord/Equicord with **no extra theme**. When no external glass theme (Dapple / LiquidGlass-Plus) is detected, it makes Discord's app frame transparent and adds single-pass frosted glass panels (dark + light). Setting `standaloneGlassShell`: `auto` (default) / `on` / `off`.
-- **Hover Guides & Vietnamese UI**: Every Control Deck button, mode, look preset and section shows a hover tooltip explaining what it does. Switch between **EN / VI** live from the Control Deck header (setting `uiLanguage`: `auto` / `en` / `vi`).
+- **Hover Guides & Full Vietnamese UI**: Every Control Deck button, mode, look preset and section shows a hover tooltip explaining what it does. Switch between **EN / VI** live from the Control Deck header (`uiLanguage`: `auto` / `en` / `vi`) — covers Control Deck controls, all 47 setting descriptions/labels, tooltips, status pills, toast alerts, toolbox menu actions, `/wallpaper` slash commands, and documentation ([README.vi.md](README.vi.md), [ARCHITECTURE.vi.md](docs/ARCHITECTURE.vi.md), [CHANGELOG.vi.md](CHANGELOG.vi.md)).
 
     </td>
   </tr>
@@ -122,7 +124,8 @@ liquid-glass-plus/
 │   ├── ISSUE_TEMPLATE/                # Bug report & feature request forms
 │   └── PULL_REQUEST_TEMPLATE.md
 ├── docs/
-│   ├── ARCHITECTURE.md                # Runtime data-flow & Mermaid component diagram
+│   ├── ARCHITECTURE.md                # Runtime data-flow & Mermaid component diagram (English)
+│   ├── ARCHITECTURE.vi.md             # Runtime data-flow & Mermaid diagram (Tiếng Việt)
 │   └── preview-*.jpg                  # Showcase screenshots
 ├── plugins/
 │   └── VideoWallpaper/
@@ -147,6 +150,8 @@ liquid-glass-plus/
 │   ├── LiquidGlass-Plus.theme.css     # Full Equicord / Vencord / BetterDiscord theme
 │   └── QuickCSS-Snippet.css           # Direct QuickCSS snippet mirror
 ├── CHANGELOG.md
+├── CHANGELOG.vi.md                    # Release changelog (Tiếng Việt)
+├── README.vi.md                       # Documentation (Tiếng Việt)
 └── LICENSE
 ```
 

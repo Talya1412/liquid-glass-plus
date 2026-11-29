@@ -1,0 +1,172 @@
+<div align="center">
+
+# Liquid Glass+ & VideoWallpaper
+
+**Theme macOS Liquid Glass+ đầy cảm giác chạm, kết hợp cầu nối Wallpaper Engine (Rust WASM/WASAPI & WebWallGL) cho Equicord.**
+
+[English](README.md) • **Tiếng Việt**
+
+[![CI](https://img.shields.io/github/actions/workflow/status/Talya1412/liquid-glass-plus/ci.yml?branch=main&style=for-the-badge&label=CI)](https://github.com/Talya1412/liquid-glass-plus/actions)
+[![Release](https://img.shields.io/github/v/release/Talya1412/liquid-glass-plus?style=for-the-badge&color=0a84ff)](https://github.com/Talya1412/liquid-glass-plus/releases/latest)
+[![Engine](https://img.shields.io/badge/Engine-WebWallGL_v3.1.1-5e5ce6?style=for-the-badge)](plugins/VideoWallpaper/webwallgl.LICENSE.txt)
+[![Rust](https://img.shields.io/badge/Hybrid-Rust_WASM_%2B_WASAPI-dea584?style=for-the-badge)](docs/ARCHITECTURE.vi.md)
+[![License](https://img.shields.io/badge/License-MIT_%2F_GPL--3.0-30d158?style=for-the-badge)](LICENSE)
+
+[Xem trước](#xem-trước) • [Tính năng](#tính-năng) • [Cài đặt nhanh](#cài-đặt-nhanh) • [Tinh chỉnh](#hiệu-năng--tinh-chỉnh-hình-ảnh) • [Lệnh Slash](#lệnh-slash) • [Kiến trúc](docs/ARCHITECTURE.vi.md) • [Nhật ký thay đổi](CHANGELOG.vi.md)
+
+</div>
+
+---
+
+## Xem trước
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/preview-home-glass.jpg" alt="Giao diện Liquid Glass+ và nền ambient" />
+      <br />
+      <sub><b>Giao diện Liquid Glass+</b> — Làm mờ một lớp trong suốt, viền bóng kép (dual-lobe) và màu nhấn tự thích ứng</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/preview-videowallpaper-deck.jpg" alt="Control Deck 3 tab của VideoWallpaper" />
+      <br />
+      <sub><b>Control Deck của VideoWallpaper</b> — Thư viện Wallpaper Engine, thuộc tính có điều kiện, đồng bộ âm thanh/media trực tiếp</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Tính năng
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+
+### Theme Liquid Glass+ (`themes/`)
+- **Viền Fresnel theo hướng sáng & quang học một lớp**: viền pha lê chéo cong `1px` (`padding-box`/`border-box`, `--lg-fresnel-edge`) bám theo `--lg-light-angle`, viền bóng kép, token `blur() saturate()` gọn nhẹ, nút nhảy tin nhắn / chưa đọc nổi dạng viên thuốc, hiệu ứng hover bằng `drop-shadow` thuần CSS.
+- **Chất liệu Thường & Trong (`glassMaterial`)**: thấu kính mờ cân bằng `Regular` hoặc kính media trong suốt cao `Clear`, dùng độ trễ (hysteresis) độ sáng khung hình do Rust WASM tính (`0.45` / `0.60`).
+- **Không giật hình & cắt viền sạch**: bỏ backdrop-filter lồng nhau ở thanh hover tin nhắn (`buttonsInner_`), không có vòng lặp keyframe/box-shadow lúc rảnh, làm mờ dần ở mép cuộn sau tiêu đề chat, bo gọn `.panels_` / nameplate, popout `lg-fade-in`.
+- **Đồng nhất Dark, Darker, Midnight & Light**: cân bằng độ tương phản trên mọi theme Discord, kèm tinh chỉnh Expression Picker và Profile Popout.
+
+    </td>
+    <td width="50%" valign="top">
+
+### Plugin VideoWallpaper (`plugins/VideoWallpaper/`)
+- **Scene Live WebGL, Video, GIF & Web**: chạy tương tác các hình nền Steam Wallpaper Engine `scene.pkg` / `scene.json` qua **WebWallGL v3.1.1**, giữ nguyên xung click (`>= 20ms`), cuộn chuột và cơ chế trả focus thông minh.
+- **Lõi Rust kết hợp**:
+  - [`texDecoder.wasm`](plugins/VideoWallpaper/rust-wasm/src/lib.rs) (`13.5 KB`, `#![no_std]`): tăng tốc `LZ4` + `DXT1`/`DXT3`/`DXT5`/`RGBA`/`RG88`/`R8`, thu nhỏ ảnh dạng box, trích màu chủ đạo 4096 bucket, độ sáng & góc sáng định hướng, tạo PNG thấu kính SDF 2D và CRC32 cho PNG.
+  - [`vw-audio-sidecar.exe`](plugins/VideoWallpaper/rust-audio/src/main.rs): bắt âm thanh loopback `WASAPI` của máy + FFT Hann 1024 điểm (`bass`/`mid`/`treble`/`beat`) và điều khiển phím media phần cứng `VK_MEDIA_*`.
+- **Runtime ưu tiên GPU & điều khiển**: nền ambient `contain` kích thước `48x27` dùng `ctx.filter` ngoài màn hình (`filter: none` trong DOM), DPR WebGL Auto giới hạn `1.0x`, `liveUiGuard` theo LongTask, giảm tải khi có modal che, thuộc tính WE có điều kiện (`weCond.ts`) và lệnh `/wallpaper`.
+- **Kính độc lập (Standalone Glass Shell)**: `VideoWallpaper` chạy được trên Discord/Equicord gốc, **không cần theme nào khác**. Khi không phát hiện theme kính bên ngoài (Dapple / LiquidGlass-Plus), plugin tự làm khung Discord trong suốt và thêm các panel kính mờ một lớp (dark + light). Setting `standaloneGlassShell`: `auto` (mặc định) / `on` / `off`.
+- **Hướng dẫn khi trỏ chuột & giao diện Tiếng Việt**: mọi nút, chế độ, look preset và mục trong Control Deck đều có tooltip giải thích. Đổi nhanh **EN / VI** ngay trên header Control Deck (setting `uiLanguage`: `auto` / `en` / `vi`). Mô tả các setting, menu toolbox, lệnh `/wallpaper`, thông báo toast và trạng thái đều có Tiếng Việt.
+
+    </td>
+  </tr>
+</table>
+
+---
+
+## Cài đặt nhanh
+
+### 1. Tải bản phát hành dựng sẵn *(Khuyên dùng)*
+Tải **`VideoWallpaper-Win64-vX.Y.Z.zip`** (hoặc bản đầy đủ **`LiquidGlass-Plus-vX.Y.Z.zip`**) tại [GitHub Releases](https://github.com/Talya1412/liquid-glass-plus/releases/latest) — đã kèm sẵn `texDecoder.wasm` và `vw-audio-sidecar.exe`.
+
+### 2. Cài theme (`Liquid Glass+`) *(không bắt buộc nếu dùng Kính độc lập)*
+1. Chép [`themes/LiquidGlass-Plus.theme.css`](themes/LiquidGlass-Plus.theme.css) vào thư mục **Themes** của Equicord (hoặc dán [`themes/QuickCSS-Snippet.css`](themes/QuickCSS-Snippet.css) vào QuickCSS).
+2. *(Tùy chọn)* Chạy [`scripts/install-sf-fonts.ps1`](scripts/install-sf-fonts.ps1) trên Windows để dùng font Apple SF Pro & SF Mono:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\scripts\install-sf-fonts.ps1
+   ```
+
+### 3. Cài plugin `VideoWallpaper` (từ mã nguồn)
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\install-plugin.ps1 -EquicordDir "C:\duong\dan\toi\Equicord"
+```
+Khởi động lại Discord / Equicord rồi bật **`VideoWallpaper`** tại **Settings -> Plugins -> VideoWallpaper**.
+
+> **Lưu ý:** [`scripts/install-plugin.ps1`](scripts/install-plugin.ps1) tự dựng `texDecoder.wasm` và `vw-audio-sidecar.exe` khi máy có `cargo` + toolchain `wasm32-unknown-unknown` / Windows GNU. Nếu không có Cargo, bạn vẫn dùng được bản dựng sẵn từ Releases, hoặc plugin chạy ở chế độ dự phòng bình thường.
+
+### 4. Đổi ngôn ngữ sang Tiếng Việt
+Mở **Settings -> Plugins -> VideoWallpaper**, bấm **VI** ở góc trên Control Deck (hoặc đặt `uiLanguage` = `Tiếng Việt`). Mặc định `Auto` sẽ tự theo ngôn ngữ Discord / hệ thống.
+
+---
+
+## Hiệu năng & tinh chỉnh hình ảnh
+
+| Setting | Mặc định | Ghi chú |
+| --- | --- | --- |
+| **Chất liệu kính** (`glassMaterial`) | `Regular` | `Regular` ưu tiên chữ dễ đọc; `Clear` tăng độ trong suốt của media sau lớp kính |
+| **Khúc xạ viền SDF** (`enableSdfRefraction`) | `Off` | Khúc xạ viền `<feDisplacementMap>` bằng Rust WASM cho viên kính/menu (để `Off` cho FPS cao nhất) |
+| **Độ sâu parallax** (`parallaxDepth`) | `0` | Tăng (`0.5`–`1.5`) để có hiệu ứng 3D nhẹ theo chuột; `0` tránh phải làm mờ lại toàn bộ nền khi di chuột |
+| **Tỷ lệ render WebGL** (`webglRenderScale`) | `Auto (<= 1.0x)` | Auto giới hạn DPR ở `1.0x` sau các panel Discord mờ; chọn `1.5x` hoặc `2.0x` thủ công trên GPU HiDPI |
+| **Live UI Guard** (`liveUiGuard`) | `On` | Tạm giảm FPS scene xuống `15 FPS` khi cuộn chat nặng hoặc luồng chính Discord bị đứng |
+| **Kính độc lập** (`standaloneGlassShell`) | `Auto` | Tự bật khi không có theme kính ngoài; `On` luôn bật, `Off` chỉ hiện hình nền |
+| **Ngôn ngữ giao diện** (`uiLanguage`) | `Auto` | `Auto` theo Discord/hệ thống; hoặc ép `English` / `Tiếng Việt` |
+
+---
+
+## Lệnh Slash
+
+Điều khiển hình nền từ bất kỳ ô chat Discord nào bằng **`/wallpaper`**:
+
+| Lệnh | Tác dụng |
+| --- | --- |
+| `/wallpaper action:Status` | Hiện hình nền đang dùng, độ phân giải, FPS thực và trạng thái âm thanh WASAPI |
+| `/wallpaper action:Pause` / `Resume` | Tạm dừng / phát tiếp hình nền ngay lập tức |
+| `/wallpaper action:Sync Wallpaper Engine` | Đồng bộ lại từ màn hình Steam Wallpaper Engine đang chạy |
+| `/wallpaper action:Next Wallpaper` | Chuyển (hoặc xáo trộn) sang scene/preset Wallpaper Engine kế tiếp |
+| `/wallpaper action:Mode: ...` | Chuyển giữa `Live WebGL`, `Living 4K`, `GIF Loop` và `Still 4K` |
+
+> Tên lệnh và lựa chọn hiển thị song ngữ English / Tiếng Việt.
+
+---
+
+## Cấu trúc thư mục
+
+```text
+liquid-glass-plus/
+├── .github/
+│   ├── workflows/ci.yml               # CI: kiểm tra pure-ASCII, cân bằng ngoặc CSS theme & crate Rust
+│   ├── ISSUE_TEMPLATE/                # Mẫu báo lỗi & đề xuất tính năng
+│   └── PULL_REQUEST_TEMPLATE.md
+├── docs/
+│   ├── ARCHITECTURE.md                # Luồng dữ liệu runtime & sơ đồ Mermaid (English)
+│   ├── ARCHITECTURE.vi.md             # Bản Tiếng Việt
+│   └── preview-*.jpg                  # Ảnh minh họa
+├── plugins/
+│   └── VideoWallpaper/
+│       ├── index.tsx                  # Bộ điều khiển plugin, Control Deck, media & lệnh slash
+│       ├── native.ts                  # Electron IPC, máy chủ HTTP Range, PKGV/WASM & WASAPI host
+│       ├── texDecoder.wasm            # Module Rust #![no_std] WASM dựng sẵn (13.5 KB)
+│       ├── rust-wasm/                 # Crate Rust wasm32-unknown-unknown
+│       ├── rust-audio/                # Sidecar Rust WASAPI loopback FFT + VK_MEDIA cho Windows
+│       ├── sceneLive.html             # Host scene WebWallGL trong sandbox
+│       ├── sceneRunner.js             # Bộ chuyển WebWallGL (audio, media, wheel, pointer, guard)
+│       ├── mp4Vfs.ts                  # Dựng range MP4 faststart không sao chép
+│       ├── weCond.ts                  # Bộ đánh giá điều kiện thuộc tính Wallpaper Engine an toàn
+│       ├── weWebShim.js               # Shim API cho hình nền web của Wallpaper Engine
+│       ├── weFocusGuard.js            # Chống chiếm focus cho scene web tương tác
+│       ├── webwallgl.global.min.js    # WebWallGL v3.1.1 đi kèm (MIT)
+│       ├── webwallgl.LICENSE.txt
+│       └── styles.css                 # Style Liquid Glass cho Control Deck
+├── scripts/
+│   ├── install-plugin.ps1             # Cài vào Equicord + dựng Rust WASM/WASAPI
+│   └── install-sf-fonts.ps1           # Cài SF Pro / SF Mono cho Windows
+├── themes/
+│   ├── LiquidGlass-Plus.theme.css     # Theme đầy đủ cho Equicord / Vencord / BetterDiscord
+│   └── QuickCSS-Snippet.css           # Bản QuickCSS dán trực tiếp
+├── CHANGELOG.md                       # Nhật ký thay đổi (English)
+├── CHANGELOG.vi.md                    # Nhật ký thay đổi (Tiếng Việt)
+└── LICENSE
+```
+
+> **Quyền riêng tư:** các file `settings.json` cá nhân và hình nền cục bộ riêng tư được loại trừ qua `.gitignore`.
+
+---
+
+## Ghi công & giấy phép
+
+- **Theme UI & cầu nối Equicord**: `Talya1412` ([MIT / GPL-3.0](LICENSE))
+- **Engine scene trực tiếp**: [`oneincase/webwallgl`](https://github.com/oneincase/webwallgl) ([MIT](plugins/VideoWallpaper/webwallgl.LICENSE.txt))
+- **Cảm hứng kiến trúc**: [`elysia395/dsh-wallpaper-engine`](https://github.com/elysia395/dsh-wallpaper-engine)
