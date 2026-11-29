@@ -36,3 +36,4 @@ Cargo.lock
 !docs/*.webp
 !docs/*.jpg
 !docs/*.jpeg
+!docs/*.gif

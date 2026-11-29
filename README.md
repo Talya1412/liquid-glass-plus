@@ -48,10 +48,10 @@
   <tr>
     <td align="center" colspan="2">
       <a href="https://github.com/Talya1412/liquid-glass-plus/releases/download/v2.10.1/VideoWallpaper-ControlDeck-Demo.mp4">
-        <img src="https://img.shields.io/badge/▶_Watch_Control_Deck_%26_Settings_Demo-46s_MP4-0a84ff?style=for-the-badge" alt="Watch VideoWallpaper Control Deck &amp; Settings Demo (46s MP4)" />
+        <img src="docs/preview-settings.gif" alt="VideoWallpaper Control Deck &amp; Settings Animated Demo" width="64%" />
       </a>
       <br />
-      <sub><b>VideoWallpaper Control Deck &amp; Settings Walkthrough</b> — Wallpaper Engine workshop grid, live properties, hover tooltips, <code>Regular</code> / <code>Clear</code> switching &amp; <code>EN / VI</code> toggle</sub>
+      <sub><b>VideoWallpaper Control Deck &amp; Settings Walkthrough</b> — Wallpaper Engine workshop grid, live properties, hover tooltips, <code>Regular</code> / <code>Clear</code> switching &amp; <code>EN / VI</code> toggle · <a href="https://github.com/Talya1412/liquid-glass-plus/releases/download/v2.10.1/VideoWallpaper-ControlDeck-Demo.mp4"><b>Watch Full 46s HD Video (MP4)</b></a></sub>
     </td>
   </tr>
 </table>

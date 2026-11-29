@@ -48,10 +48,10 @@
   <tr>
     <td align="center" colspan="2">
       <a href="https://github.com/Talya1412/liquid-glass-plus/releases/download/v2.10.1/VideoWallpaper-ControlDeck-Demo.mp4">
-        <img src="https://img.shields.io/badge/▶_Xem_Video_Demo_Control_Deck_%26_Cài_Đặt-46s_MP4-0a84ff?style=for-the-badge" alt="Xem Video Demo Control Deck &amp; Cài Đặt (46s MP4)" />
+        <img src="docs/preview-settings.gif" alt="GIF minh họa Control Deck &amp; Cài đặt VideoWallpaper" width="64%" />
       </a>
       <br />
-      <sub><b>Video demo Control Deck &amp; Cài đặt VideoWallpaper</b> — Thư viện Wallpaper Engine, thuộc tính live, tooltip hướng dẫn, chuyển chế độ <code>Regular</code> / <code>Clear</code> &amp; nút <code>EN / VI</code></sub>
+      <sub><b>Video demo Control Deck &amp; Cài đặt VideoWallpaper</b> — Thư viện Wallpaper Engine, thuộc tính live, tooltip hướng dẫn, chuyển chế độ <code>Regular</code> / <code>Clear</code> &amp; nút <code>EN / VI</code> · <a href="https://github.com/Talya1412/liquid-glass-plus/releases/download/v2.10.1/VideoWallpaper-ControlDeck-Demo.mp4"><b>Xem Video Full HD 46s (MP4)</b></a></sub>
     </td>
   </tr>
 </table>
