@@ -14,7 +14,7 @@ import webwallglBundleJs from "file://./webwallgl.global.min.js";
 import weFocusGuardJs from "file://./weFocusGuard.js?minify";
 import weWebShimJs from "file://./weWebShim.js";
 import { getCurrentAudioUrl } from "./audioSidecar";
-import { getMp4FaststartLayout, type Mp4VfsLayout } from "./mp4Vfs";
+import { getMp4FaststartLayoutAsync, type Mp4VfsLayout } from "./mp4Vfs";
 import {
     IMAGE_EXTS,
     MIME_TYPES,
@@ -90,11 +90,16 @@ export function registerAllowedRoots(roots: string[]) {
 }
 
 export function isUnderAllowedRoots(targetPath: string): boolean {
+    if (!isPathUnderAllowedRoots(targetPath)) return false;
+    return fs.existsSync(targetPath);
+}
+
+function isPathUnderAllowedRoots(targetPath: string): boolean {
     const lower = path.resolve(targetPath).toLowerCase();
     for (const root of allowedRootsRegistry) {
         const prefix = root.endsWith(path.sep) ? root : root + path.sep;
         if (lower.startsWith(prefix) || lower === root) {
-            return fs.existsSync(targetPath);
+            return true;
         }
     }
     return false;
@@ -111,21 +116,31 @@ export function adoptWeAssetsFromInstallDir(installDir?: string) {
     if (!installDir) return;
     const candidate = path.join(installDir, "assets");
     try {
-        if (fs.existsSync(path.join(candidate, "materials")) && fs.statSync(path.join(candidate, "materials")).isDirectory()) {
-            activeWeAssetsDir = path.resolve(candidate);
-            if (weAssetsNamesCache && weAssetsNamesCache.dir !== activeWeAssetsDir) {
-                weAssetsNamesCache = null;
-            }
-        }
+        if (fs.statSync(path.join(candidate, "materials")).isDirectory()) setActiveWeAssetsDir(candidate);
     } catch {
         // ignore missing assets directory
     }
 }
 
-function resolveActiveWeAssetsDir(): string | null {
+export async function adoptWeAssetsFromInstallDirAsync(installDir?: string): Promise<void> {
+    if (!installDir) return;
+    const candidate = path.join(installDir, "assets");
+    try {
+        if ((await fs.promises.stat(path.join(candidate, "materials"))).isDirectory()) setActiveWeAssetsDir(candidate);
+    } catch {
+        // ignore missing assets directory
+    }
+}
+
+function setActiveWeAssetsDir(assetsDir: string): void {
+    activeWeAssetsDir = path.resolve(assetsDir);
+    if (weAssetsNamesCache && weAssetsNamesCache.dir !== activeWeAssetsDir) weAssetsNamesCache = null;
+}
+
+async function resolveActiveWeAssetsDir(): Promise<string | null> {
     if (!activeWeAssetsDir) return null;
     try {
-        if (fs.existsSync(path.join(activeWeAssetsDir, "materials"))) {
+        if ((await fs.promises.stat(path.join(activeWeAssetsDir, "materials"))).isDirectory()) {
             return activeWeAssetsDir;
         }
     } catch {
@@ -169,10 +184,24 @@ function parseByteRangeHeader(
     if (!rangeHeader) {
         return { ok: true, start: 0, end: total - 1, partial: false };
     }
-    const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+    const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
     if (!match) return { ok: false };
-    const start = match[1] ? Number.parseInt(match[1], 10) : 0;
-    const end = match[2] ? Math.min(Number.parseInt(match[2], 10), total - 1) : total - 1;
+    if (!Number.isSafeInteger(total) || total <= 0 || (!match[1] && !match[2])) return { ok: false };
+    let start: number;
+    let end: number;
+    const totalBig = BigInt(total);
+    if (!match[1]) {
+        const suffixLength = BigInt(match[2]);
+        if (suffixLength <= 0n) return { ok: false };
+        start = suffixLength >= totalBig ? 0 : Number(totalBig - suffixLength);
+        end = total - 1;
+    } else {
+        const startBig = BigInt(match[1]);
+        const endBig = match[2] ? BigInt(match[2]) : totalBig - 1n;
+        if (startBig >= totalBig || startBig > endBig) return { ok: false };
+        start = Number(startBig);
+        end = endBig >= totalBig ? total - 1 : Number(endBig);
+    }
     if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= total) {
         return { ok: false };
     }
@@ -188,7 +217,7 @@ function pipeFileSlice(
     const rs = fs.createReadStream(filePath, {
         start,
         end,
-        highWaterMark: 256 * 1024
+        highWaterMark: 512 * 1024
     });
     rs.on("error", () => {
         if (!res.writableEnded) res.destroy();
@@ -220,6 +249,22 @@ function serveByteRangeFromFile(
     }
 
     const total = sliceEnd - sliceStart + 1;
+    if (total <= 0) {
+        if (req.headers.range) {
+            res.writeHead(416, { "Content-Range": "bytes */0" });
+        } else {
+            res.writeHead(200, {
+                "Accept-Ranges": "bytes",
+                "Content-Length": 0,
+                "Content-Type": contentType,
+                "ETag": etag,
+                "Cache-Control": cacheControl,
+                "Access-Control-Allow-Origin": "*"
+            });
+        }
+        res.end();
+        return;
+    }
     const parsed = parseByteRangeHeader(req.headers.range, total);
     if (!parsed.ok) {
         res.writeHead(416, { "Content-Range": `bytes */${total}` });
@@ -382,7 +427,7 @@ function serveMp4VirtualLayout(
             const rs = fs.createReadStream(filePath, {
                 start: part.seg.srcStart + part.from,
                 end: part.seg.srcStart + part.to,
-                highWaterMark: 256 * 1024
+                highWaterMark: 512 * 1024
             });
             try {
                 for await (const chunk of rs) {
@@ -401,7 +446,7 @@ function serveMp4VirtualLayout(
     stream.pipe(res);
 }
 
-function serveFolderAsset(
+async function serveFolderAsset(
     req: http.IncomingMessage,
     res: http.ServerResponse,
     baseDir: string,
@@ -409,17 +454,24 @@ function serveFolderAsset(
     etagPrefix: string,
     cacheControl: string,
     webEntry?: { slug: string; rawProperties?: Record<string, boolean | number | string>; }
-) {
+): Promise<void> {
     const baseResolved = path.resolve(baseDir);
     const cleanRel = relRaw.replace(/^\/+/, "");
     const fileResolved = path.resolve(baseResolved, cleanRel);
     const basePrefix = baseResolved.endsWith(path.sep) ? baseResolved : baseResolved + path.sep;
-    if (!fileResolved.toLowerCase().startsWith(basePrefix.toLowerCase()) || !fs.existsSync(fileResolved)) {
+    if (!fileResolved.toLowerCase().startsWith(basePrefix.toLowerCase())) {
         res.writeHead(404, { "Access-Control-Allow-Origin": "*" });
         res.end("Asset not found");
         return;
     }
-    const fStat = fs.statSync(fileResolved);
+    let fStat: fs.Stats;
+    try {
+        fStat = await fs.promises.stat(fileResolved);
+    } catch {
+        res.writeHead(404, { "Access-Control-Allow-Origin": "*" });
+        res.end("Asset not found");
+        return;
+    }
     if (!fStat.isFile()) {
         res.writeHead(404, { "Access-Control-Allow-Origin": "*" });
         res.end("Not a file");
@@ -432,11 +484,11 @@ function serveFolderAsset(
         const htmlKey = fileResolved.toLowerCase();
         const propsSig = `${webEntry.slug}:${JSON.stringify(webEntry.rawProperties || {})}`;
         const cachedHtml = webHtmlCache.get(htmlKey);
-        if (cachedHtml && Math.abs(cachedHtml.mtimeMs - fStat.mtimeMs) < 1 && cachedHtml.propsSig === propsSig) {
+        if (cachedHtml && cachedHtml.mtimeMs === fStat.mtimeMs && cachedHtml.propsSig === propsSig) {
             serveBufferAsset(req, res, cachedHtml.buf, contentType, null, "no-store");
             return;
         }
-        const htmlRaw = fs.readFileSync(fileResolved, "utf8");
+        const htmlRaw = await fs.promises.readFile(fileResolved, "utf8");
         const injected = injectWeWebHtml(htmlRaw, webEntry.slug, webEntry.rawProperties);
         const buf = Buffer.from(injected, "utf8");
         setBoundedCache(webHtmlCache, htmlKey, { mtimeMs: fStat.mtimeMs, propsSig, buf }, 24);
@@ -526,12 +578,12 @@ async function handleStreamRequest(req: http.IncomingMessage, res: http.ServerRe
                 res.end("Unknown scene wallpaper");
                 return;
             }
-            serveFolderAsset(req, res, baseDir, relRaw, "sc", "private, max-age=180");
+            await serveFolderAsset(req, res, baseDir, relRaw, "sc", "private, max-age=180");
             return;
         }
 
         if (reqUrl.pathname === "/api/local-assets" || reqUrl.pathname.startsWith("/api/local-assets/")) {
-            const assetsDir = resolveActiveWeAssetsDir();
+            const assetsDir = await resolveActiveWeAssetsDir();
             const rest = reqUrl.pathname.slice("/api/local-assets".length);
             if (rest === "" || rest === "/") {
                 const body = JSON.stringify({
@@ -580,7 +632,7 @@ async function handleStreamRequest(req: http.IncomingMessage, res: http.ServerRe
                 return;
             }
             const relRaw = decodeURIComponent(rest.slice(slashIdx + 1)) || webEntry.entryRel || "index.html";
-            serveFolderAsset(req, res, webEntry.baseDir, relRaw, "web", "private, max-age=120", {
+            await serveFolderAsset(req, res, webEntry.baseDir, relRaw, "web", "private, max-age=120", {
                 slug,
                 rawProperties: webEntry.rawProperties
             });
@@ -596,14 +648,15 @@ async function handleStreamRequest(req: http.IncomingMessage, res: http.ServerRe
         if (reqUrl.pathname === "/media") {
             const rawPath = reqUrl.searchParams.get("path") || "";
             const targetPath = path.resolve(rawPath);
-            if (!rawPath || !isAllowedMediaFile(targetPath)) {
+            const ext = path.extname(targetPath).toLowerCase();
+            if (!rawPath || (!VIDEO_EXTS.has(ext) && !IMAGE_EXTS.has(ext)) || !isPathUnderAllowedRoots(targetPath)) {
                 res.writeHead(404);
                 res.end("Not found");
                 return;
             }
             let stat: fs.Stats;
             try {
-                stat = fs.statSync(targetPath);
+                stat = await fs.promises.stat(targetPath);
             } catch {
                 res.writeHead(404);
                 res.end("Not found");
@@ -614,12 +667,11 @@ async function handleStreamRequest(req: http.IncomingMessage, res: http.ServerRe
                 res.end("Not a file");
                 return;
             }
-            const ext = path.extname(targetPath).toLowerCase();
             const contentType = MIME_TYPES[ext] || "application/octet-stream";
             const etag = `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
             const cacheControl = IMAGE_EXTS.has(ext) ? "public, max-age=600" : "private, max-age=60";
             if (ext === ".mp4" || ext === ".m4v" || ext === ".mov") {
-                const layout = getMp4FaststartLayout(targetPath, stat);
+                const layout = await getMp4FaststartLayoutAsync(targetPath, stat);
                 if (layout.kind === "virtual") {
                     serveMp4VirtualLayout(req, res, targetPath, layout, contentType, `W/"vfs-${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`, cacheControl);
                     return;
@@ -634,7 +686,7 @@ async function handleStreamRequest(req: http.IncomingMessage, res: http.ServerRe
             const entryName = reqUrl.searchParams.get("entry") || "";
             const kind = reqUrl.searchParams.get("kind") || "";
             const pkgPath = path.resolve(rawPkg);
-            if (!rawPkg || path.extname(pkgPath).toLowerCase() !== ".pkg" || !isUnderAllowedRoots(pkgPath)) {
+            if (!rawPkg || path.extname(pkgPath).toLowerCase() !== ".pkg" || !isPathUnderAllowedRoots(pkgPath)) {
                 res.writeHead(404);
                 res.end("Not found");
                 return;
@@ -642,7 +694,7 @@ async function handleStreamRequest(req: http.IncomingMessage, res: http.ServerRe
 
             let stat: fs.Stats;
             try {
-                stat = fs.statSync(pkgPath);
+                stat = await fs.promises.stat(pkgPath);
             } catch {
                 res.writeHead(404);
                 res.end("Not found");

@@ -60,6 +60,7 @@ export interface WallpaperEngineImportedSettings {
 export interface WallpaperEngineItem {
     id: string;
     title: string;
+    /** Original Wallpaper Engine project type, separate from the detected media kind. */
     weType: string;
     mediaKind: "video" | "image" | "web" | "unsupported";
     mediaPath: string;
@@ -214,6 +215,7 @@ export interface SteamWorkshopItem {
     views: number;
     timeUpdated: number;
     tags: string[];
+    /** Best-effort Wallpaper Engine project type inferred from workshop tags. */
     weType: string;
     hasDirectFileUrl: boolean;
     isInstalled: boolean;

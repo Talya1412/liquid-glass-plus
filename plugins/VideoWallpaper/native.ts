@@ -5,7 +5,6 @@
  */
 
 import { CspPolicies, ImageMediaAndCssSrc } from "@main/csp";
-import fs from "node:fs";
 import type { IpcMainInvokeEvent } from "electron";
 import { getAudioSyncStatus, setAudioSyncEnabled, triggerMediaControl } from "./audioSidecar";
 import { clearMediaServerCaches, ensureStreamServer } from "./mediaServer";
@@ -50,7 +49,7 @@ import {
     openWeItemFolder,
     queryActiveWallpaperEngine,
     queryWallpaperEngineLibrary,
-    readWeConfig,
+    readWeConfigAsync,
     resolveWeMediaByPath
 } from "./weDiscovery";
 
@@ -99,9 +98,7 @@ export async function warmVideoWallpaperRuntime(_?: IpcMainInvokeEvent, customPa
             ensureStreamServer(),
             discoverPaths(customPath)
         ]);
-        if (discovered?.configPath && fs.existsSync(discovered.configPath)) {
-            readWeConfig(discovered.configPath);
-        }
+        if (discovered?.configPath) await readWeConfigAsync(discovered.configPath);
         return true;
     } catch {
         return false;

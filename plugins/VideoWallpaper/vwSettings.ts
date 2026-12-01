@@ -32,6 +32,25 @@ export interface SettingsRuntimeHooks {
 
 const noop = () => {};
 const noopAsync = async () => false;
+let scheduledApplyFrame: number | null = null;
+
+function scheduleApply() {
+    if (scheduledApplyFrame !== null) return;
+    if (typeof window === "undefined" || typeof window.requestAnimationFrame !== "function") {
+        hooks.apply();
+        return;
+    }
+    scheduledApplyFrame = window.requestAnimationFrame(() => {
+        scheduledApplyFrame = null;
+        hooks.apply();
+    });
+}
+
+export function cancelPendingSettingsApply() {
+    if (scheduledApplyFrame === null) return;
+    window.cancelAnimationFrame(scheduledApplyFrame);
+    scheduledApplyFrame = null;
+}
 
 const hooks: SettingsRuntimeHooks = {
     apply: noop,
@@ -87,7 +106,7 @@ export const settings = definePluginSettings({
         markers: [0.25, 0.4, 0.55, 0.7, 0.85, 1.0, 1.15],
         default: 0.7,
         stickToMarkers: false,
-        onChange: () => hooks.apply()
+        onChange: scheduleApply
     },
     contrast: {
         type: OptionType.SLIDER,
@@ -95,7 +114,7 @@ export const settings = definePluginSettings({
         markers: [0.75, 0.9, 1.0, 1.1, 1.25, 1.4],
         default: 1.0,
         stickToMarkers: false,
-        onChange: () => hooks.apply()
+        onChange: scheduleApply
     },
     saturate: {
         type: OptionType.SLIDER,
@@ -103,7 +122,7 @@ export const settings = definePluginSettings({
         markers: [0, 0.5, 0.85, 1.05, 1.3, 1.6],
         default: 1.05,
         stickToMarkers: false,
-        onChange: () => hooks.apply()
+        onChange: scheduleApply
     },
     hueRotate: {
         type: OptionType.SLIDER,
@@ -111,7 +130,7 @@ export const settings = definePluginSettings({
         markers: [0, 60, 120, 180, 240, 300, 360],
         default: 0,
         stickToMarkers: false,
-        onChange: () => hooks.apply()
+        onChange: scheduleApply
     },
     blur: {
         type: OptionType.SLIDER,
@@ -119,7 +138,7 @@ export const settings = definePluginSettings({
         markers: [0, 2, 4, 8, 12, 16, 20],
         default: 0,
         stickToMarkers: false,
-        onChange: () => hooks.apply()
+        onChange: scheduleApply
     },
     videoOpacity: {
         type: OptionType.SLIDER,
@@ -127,7 +146,7 @@ export const settings = definePluginSettings({
         markers: [0.2, 0.4, 0.6, 0.8, 1.0],
         default: 1.0,
         stickToMarkers: false,
-        onChange: () => hooks.apply()
+        onChange: scheduleApply
     },
     tintOpacity: {
         type: OptionType.SLIDER,
@@ -135,7 +154,7 @@ export const settings = definePluginSettings({
         markers: [0, 0.1, 0.2, 0.35, 0.5, 0.6],
         default: 0,
         stickToMarkers: false,
-        onChange: () => hooks.apply()
+        onChange: scheduleApply
     },
     vignette: {
         type: OptionType.SLIDER,
@@ -143,7 +162,7 @@ export const settings = definePluginSettings({
         markers: [0, 0.12, 0.24, 0.36, 0.5, 0.65],
         default: 0.18,
         stickToMarkers: false,
-        onChange: () => hooks.apply()
+        onChange: scheduleApply
     },
     playbackRate: {
         type: OptionType.SLIDER,
@@ -151,7 +170,7 @@ export const settings = definePluginSettings({
         markers: [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0],
         default: 1.0,
         stickToMarkers: false,
-        onChange: () => hooks.apply()
+        onChange: scheduleApply
     },
     wallpaperVolume: {
         type: OptionType.SLIDER,
@@ -167,13 +186,13 @@ export const settings = definePluginSettings({
         markers: [1.0, 1.05, 1.1, 1.15, 1.25],
         default: 1.0,
         stickToMarkers: false,
-        onChange: () => hooks.apply()
+        onChange: scheduleApply
     },
     mirror: {
         type: OptionType.BOOLEAN,
         description: "Mirror video horizontally (useful to position focal subjects away from sidebars)",
         default: false,
-        onChange: () => hooks.apply()
+        onChange: scheduleApply
     },
     fitMode: {
         type: OptionType.SELECT,
@@ -247,7 +266,10 @@ export const settings = definePluginSettings({
     weAllowScenePreview: {
         type: OptionType.BOOLEAN,
         description: "Allow syncing Scene / Web Wallpaper Engine wallpapers (real-time WebGL engine or preview fallback)",
-        default: true
+        default: true,
+        onChange: () => {
+            void hooks.reapplyCurrentWeWallpaper(true);
+        }
     },
     weSceneMode: {
         type: OptionType.SELECT,
@@ -329,7 +351,7 @@ export const settings = definePluginSettings({
     },
     weSyncAccentColor: {
         type: OptionType.BOOLEAN,
-        description: "Sync Liquid Glass+ accent color (--dapple-accent) from each wallpaper's WE schemecolor",
+        description: "Sync Liquid Glass+ accent color (--lg-accent) from each wallpaper's WE schemecolor",
         default: true,
         onChange: () => hooks.syncDynamicAccent()
     },
@@ -377,7 +399,7 @@ export const settings = definePluginSettings({
         stickToMarkers: false,
         onChange: () => {
             if (Number(settings.store.parallaxDepth) <= 0) hooks.resetParallax();
-            hooks.apply();
+            scheduleApply();
         }
     },
     cursorFx: {
@@ -443,7 +465,7 @@ export const settings = definePluginSettings({
     },
     standaloneGlassShell: {
         type: OptionType.SELECT,
-        description: "Built-in Liquid Glass UI transparency when no external glass theme (Dapple / LiquidGlass-Plus) is enabled",
+        description: "Built-in Liquid Glass UI transparency when no external glass theme is enabled",
         options: [
             { label: "Auto - Enable automatically when no transparent theme is active (Recommended)", value: "auto", default: true },
             { label: "Force On - Always apply built-in frosted glass panels", value: "on" },
@@ -483,3 +505,5 @@ export const settings = definePluginSettings({
 
 setUiLangResolver(() => settings.store.uiLanguage || "auto");
 localizeSettingDefs(settings);
+
+export type VwSettingsSnapshot = typeof settings.store;

@@ -77,7 +77,11 @@ const E_RENDER: u32 = 0;
 const E_CONSOLE: u32 = 0;
 const AUDCLNT_SHAREMODE_SHARED: u32 = 0;
 const AUDCLNT_STREAMFLAGS_LOOPBACK: u32 = 0x0002_0000;
+const AUDCLNT_STREAMFLAGS_EVENTCALLBACK: u32 = 0x0004_0000;
 const AUDCLNT_BUFFERFLAGS_SILENT: u32 = 0x2;
+const E_INVALIDARG_HR: i32 = -2_147_024_809;
+const WAIT_OBJECT_0: u32 = 0;
+const WAIT_TIMEOUT: u32 = 258;
 const WAVE_FORMAT_PCM: u16 = 0x0001;
 const WAVE_FORMAT_IEEE_FLOAT: u16 = 0x0003;
 const WAVE_FORMAT_EXTENSIBLE: u16 = 0xFFFE;
@@ -85,6 +89,18 @@ const WAVE_FORMAT_EXTENSIBLE: u16 = 0xFFFE;
 #[link(name = "user32")]
 extern "system" {
     fn keybd_event(bVk: u8, bScan: u8, dwFlags: u32, dwExtraInfo: usize);
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn CreateEventW(
+        lpEventAttributes: *mut c_void,
+        bManualReset: i32,
+        bInitialState: i32,
+        lpName: *const u16,
+    ) -> *mut c_void;
+    fn WaitForSingleObject(hHandle: *mut c_void, dwMilliseconds: u32) -> u32;
+    fn CloseHandle(hObject: *mut c_void) -> i32;
 }
 
 const VK_MEDIA_NEXT_TRACK: u8 = 0xB0;
@@ -214,6 +230,31 @@ struct ComGuard {
     client: *mut c_void,
     capture: *mut c_void,
     mix_fmt: *mut WAVEFORMATEX,
+}
+
+struct EventGuard {
+    handle: *mut c_void,
+}
+
+impl EventGuard {
+    fn new() -> Option<Self> {
+        let handle = unsafe { CreateEventW(std::ptr::null_mut(), 0, 0, std::ptr::null()) };
+        if handle.is_null() {
+            None
+        } else {
+            Some(Self { handle })
+        }
+    }
+}
+
+impl Drop for EventGuard {
+    fn drop(&mut self) {
+        if !self.handle.is_null() {
+            unsafe {
+                CloseHandle(self.handle);
+            }
+        }
+    }
 }
 
 impl Drop for ComGuard {
@@ -391,9 +432,9 @@ fn compute_bands(
     ring_pos: usize,
     hann: &[f32; FFT_SIZE],
     out: &mut [f32; BANDS],
+    re: &mut [f32; FFT_SIZE],
+    im: &mut [f32; FFT_SIZE],
 ) {
-    let mut re = [0.0f32; FFT_SIZE];
-    let mut im = [0.0f32; FFT_SIZE];
     let first_len = FFT_SIZE - ring_pos;
     for i in 0..first_len {
         re[i] = ring[ring_pos + i] * hann[i];
@@ -401,7 +442,8 @@ fn compute_bands(
     for i in 0..ring_pos {
         re[first_len + i] = ring[i] * hann[first_len + i];
     }
-    fft_in_place(plan, &mut re, &mut im);
+    im.fill(0.0);
+    fft_in_place(plan, re, im);
 
     let inv_ln29 = 1.0f32 / 29.0f32.ln();
     for b in 0..BANDS {
@@ -419,7 +461,9 @@ fn wasapi_capture_loop(
     shared: Arc<Mutex<SpectrumShared>>,
     stop_flag: Arc<AtomicBool>,
     last_poll_ms: Arc<AtomicU64>,
+    fft_hop: usize,
 ) {
+    let fft_hop = fft_hop.max(1);
     let mut hann = [0.0f32; FFT_SIZE];
     for i in 0..FFT_SIZE {
         hann[i] = 0.5 * (1.0 - (2.0 * PI * (i as f32) / ((FFT_SIZE - 1) as f32)).cos());
@@ -436,6 +480,10 @@ fn wasapi_capture_loop(
     let mut ring_pos = 0usize;
     let mut smooth_l = [0.0f32; BANDS];
     let mut smooth_r = [0.0f32; BANDS];
+    let mut cur_l = [0.0f32; BANDS];
+    let mut cur_r = [0.0f32; BANDS];
+    let mut fft_re = [0.0f32; FFT_SIZE];
+    let mut fft_im = [0.0f32; FFT_SIZE];
 
     while !stop_flag.load(Ordering::Relaxed) {
         let now_ms = current_millis();
@@ -510,19 +558,67 @@ fn wasapi_capture_loop(
         let block_align = unsafe { (*guard.mix_fmt).nBlockAlign as usize };
         let bps = unsafe { ((*guard.mix_fmt).wBitsPerSample / 8) as usize };
 
+        let mut default_period = 0i64;
+        let mut minimum_period = 0i64;
+        let vtbl = unsafe { *(guard.client as *const *const IAudioClientVtbl) };
+        let hr_period = unsafe {
+            ((*vtbl).GetDevicePeriod)(guard.client, &mut default_period, &mut minimum_period)
+        };
+        let fallback_buffer_duration = if hr_period >= 0 && default_period > 0 {
+            default_period
+        } else {
+            400_000
+        };
+        let Some(event) = EventGuard::new() else {
+            thread::sleep(Duration::from_millis(600));
+            continue;
+        };
+
         let hr_init = unsafe {
-            let vtbl = *(guard.client as *const *const IAudioClientVtbl);
             ((*vtbl).Initialize)(
                 guard.client,
                 AUDCLNT_SHAREMODE_SHARED,
-                AUDCLNT_STREAMFLAGS_LOOPBACK,
-                400_000, // 40ms buffer
+                AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
+                0,
                 0,
                 guard.mix_fmt,
                 std::ptr::null(),
             )
         };
-        if hr_init < 0 {
+        let event_driven = if hr_init >= 0 {
+            let hr_event = unsafe { ((*vtbl).SetEventHandle)(guard.client, event.handle) };
+            if hr_event < 0 {
+                thread::sleep(Duration::from_millis(600));
+                continue;
+            }
+            true
+        } else if hr_init == E_INVALIDARG_HR {
+            // Some drivers reject event callback initialization for loopback.
+            // Retry with a period-sized shared buffer and poll only in this case.
+            let hr_fallback = unsafe {
+                ((*vtbl).Initialize)(
+                    guard.client,
+                    AUDCLNT_SHAREMODE_SHARED,
+                    AUDCLNT_STREAMFLAGS_LOOPBACK,
+                    fallback_buffer_duration,
+                    0,
+                    guard.mix_fmt,
+                    std::ptr::null(),
+                )
+            };
+            if hr_fallback < 0 {
+                thread::sleep(Duration::from_millis(600));
+                continue;
+            }
+            false
+        } else {
+            thread::sleep(Duration::from_millis(600));
+            continue;
+        };
+
+        let mut actual_buffer_frames = 0u32;
+        let hr_buffer = unsafe { ((*vtbl).GetBufferSize)(guard.client, &mut actual_buffer_frames) };
+        if hr_buffer < 0 || actual_buffer_frames == 0 {
             thread::sleep(Duration::from_millis(600));
             continue;
         }
@@ -548,13 +644,14 @@ fn wasapi_capture_loop(
         if band_plan.as_ref().map(|p| p.sample_rate) != Some(sample_rate) {
             band_plan = Some(BandPlan::new(sample_rate));
         }
-        if let Ok(mut st) = shared.lock() {
+        if let Ok(mut st) = shared.try_lock() {
             st.device_gen = st.device_gen.saturating_add(1);
         }
 
         let mut prev_energy = 0.0f32;
         let mut avg_flux = 0.0f32;
         let mut beat_env = 0.0f32;
+        let mut samples_since_fft = 0usize;
         let mut need_reinit = false;
         while !stop_flag.load(Ordering::Relaxed) && !need_reinit {
             let now_ms_inner = current_millis();
@@ -566,6 +663,15 @@ fn wasapi_capture_loop(
                     ((*vtbl).Stop)(guard.client);
                 }
                 break;
+            }
+
+            if event_driven {
+                let wait_result = unsafe { WaitForSingleObject(event.handle, 100) };
+                if wait_result != WAIT_OBJECT_0 && wait_result != WAIT_TIMEOUT {
+                    break;
+                }
+            } else {
+                thread::sleep(Duration::from_millis(9));
             }
 
             let mut pkt_frames: u32 = 0;
@@ -630,15 +736,34 @@ fn wasapi_capture_loop(
                     let vtbl = *(guard.capture as *const *const IAudioCaptureClientVtbl);
                     ((*vtbl).ReleaseBuffer)(guard.capture, num_frames);
                 }
+                samples_since_fft = samples_since_fft.saturating_add(num_frames as usize);
                 got_new = true;
             }
 
-            let mut cur_l = [0.0f32; BANDS];
-            let mut cur_r = [0.0f32; BANDS];
-            if got_new {
+            let run_fft = got_new && samples_since_fft >= fft_hop;
+            if run_fft {
+                samples_since_fft %= fft_hop;
                 if let Some(bp) = band_plan.as_ref() {
-                    compute_bands(&fft_plan, bp, &ring_l, ring_pos, &hann, &mut cur_l);
-                    compute_bands(&fft_plan, bp, &ring_r, ring_pos, &hann, &mut cur_r);
+                    compute_bands(
+                        &fft_plan,
+                        bp,
+                        &ring_l,
+                        ring_pos,
+                        &hann,
+                        &mut cur_l,
+                        &mut fft_re,
+                        &mut fft_im,
+                    );
+                    compute_bands(
+                        &fft_plan,
+                        bp,
+                        &ring_r,
+                        ring_pos,
+                        &hann,
+                        &mut cur_r,
+                        &mut fft_re,
+                        &mut fft_im,
+                    );
                 }
             }
 
@@ -648,18 +773,20 @@ fn wasapi_capture_loop(
             let mut mid_sum = 0.0f32;
             let mut treble_sum = 0.0f32;
             for b in 0..BANDS {
-                let tl = cur_l[b];
-                let tr = cur_r[b];
-                smooth_l[b] = if tl > smooth_l[b] {
-                    smooth_l[b] * 0.35 + tl * 0.65
-                } else {
-                    smooth_l[b] * 0.84 + tl * 0.16
-                };
-                smooth_r[b] = if tr > smooth_r[b] {
-                    smooth_r[b] * 0.35 + tr * 0.65
-                } else {
-                    smooth_r[b] * 0.84 + tr * 0.16
-                };
+                if run_fft {
+                    let tl = cur_l[b];
+                    let tr = cur_r[b];
+                    smooth_l[b] = if tl > smooth_l[b] {
+                        smooth_l[b] * 0.35 + tl * 0.65
+                    } else {
+                        smooth_l[b] * 0.84 + tl * 0.16
+                    };
+                    smooth_r[b] = if tr > smooth_r[b] {
+                        smooth_r[b] * 0.35 + tr * 0.65
+                    } else {
+                        smooth_r[b] * 0.84 + tr * 0.16
+                    };
+                }
                 let avg_b = 0.5 * (smooth_l[b] + smooth_r[b]);
                 sum_sq += avg_b * avg_b;
                 if b < 10 {
@@ -681,18 +808,20 @@ fn wasapi_capture_loop(
             let mid = (mid_sum / 24.0).min(1.0);
             let treble = (treble_sum / 30.0).min(1.0);
             let rms = (sum_sq / (BANDS as f32)).sqrt().min(1.0);
-            let low_energy = bass * 0.72 + mid * 0.28;
-            let flux = (low_energy - prev_energy).max(0.0);
-            prev_energy = low_energy;
-            avg_flux = avg_flux * 0.90 + flux * 0.10;
-            let onset = if flux > (avg_flux * 1.45 + 0.012) {
-                ((flux - avg_flux) * 6.0).min(1.0)
-            } else {
-                0.0
-            };
-            beat_env = if onset > beat_env { onset } else { beat_env * 0.82 };
+            if run_fft {
+                let low_energy = bass * 0.72 + mid * 0.28;
+                let flux = (low_energy - prev_energy).max(0.0);
+                prev_energy = low_energy;
+                avg_flux = avg_flux * 0.90 + flux * 0.10;
+                let onset = if flux > (avg_flux * 1.45 + 0.012) {
+                    ((flux - avg_flux) * 6.0).min(1.0)
+                } else {
+                    0.0
+                };
+                beat_env = if onset > beat_env { onset } else { beat_env * 0.82 };
+            }
 
-            if let Ok(mut st) = shared.lock() {
+            if let Ok(mut st) = shared.try_lock() {
                 st.bands[..BANDS].copy_from_slice(&smooth_l);
                 st.bands[BANDS..].copy_from_slice(&smooth_r);
                 st.peak = peak;
@@ -704,7 +833,6 @@ fn wasapi_capture_loop(
                 st.active_audio = peak > 0.002;
             }
 
-            thread::sleep(Duration::from_millis(15));
         }
 
         unsafe {
@@ -807,7 +935,7 @@ fn handle_client(
 
         if path == "/health" {
             let (active, peak, bass, mid, treble, beat, rms, dev_gen) = shared
-                .lock()
+                .try_lock()
                 .map(|s| (s.active_audio, s.peak, s.bass, s.mid, s.treble, s.beat, s.rms, s.device_gen))
                 .unwrap_or((false, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0));
             let body = format!(
@@ -849,7 +977,7 @@ fn handle_client(
         } else if path == "/spectrum" {
             last_poll_ms.store(current_millis(), Ordering::Relaxed);
             let mut raw_bytes = [0u8; BANDS * SAMPLE_CHANNELS * 4];
-            if let Ok(st) = shared.lock() {
+            if let Ok(st) = shared.try_lock() {
                 for (i, val) in st.bands.iter().enumerate() {
                     raw_bytes[i * 4..(i + 1) * 4].copy_from_slice(&val.to_le_bytes());
                 }
@@ -858,7 +986,7 @@ fn handle_client(
         } else if path == "/spectrum-v2" {
             last_poll_ms.store(current_millis(), Ordering::Relaxed);
             let mut raw_bytes = [0u8; (BANDS * SAMPLE_CHANNELS + 5) * 4];
-            if let Ok(st) = shared.lock() {
+            if let Ok(st) = shared.try_lock() {
                 for (i, val) in st.bands.iter().enumerate() {
                     raw_bytes[i * 4..(i + 1) * 4].copy_from_slice(&val.to_le_bytes());
                 }
@@ -882,11 +1010,15 @@ fn handle_client(
 
 fn main() {
     let mut token = String::new();
+    let mut fft_hop = FFT_SIZE / 2;
     let args: Vec<String> = env::args().collect();
     let mut i = 1;
     while i < args.len() {
         if args[i] == "--token" && i + 1 < args.len() {
             token = args[i + 1].clone();
+            i += 2;
+        } else if args[i] == "--fft-hop" && i + 1 < args.len() {
+            fft_hop = args[i + 1].parse::<usize>().unwrap_or(FFT_SIZE / 2).max(1);
             i += 2;
         } else {
             i += 1;
@@ -935,7 +1067,7 @@ fn main() {
     let stop_cap = stop_flag.clone();
     let poll_cap = last_poll_ms.clone();
     thread::spawn(move || {
-        wasapi_capture_loop(shared_cap, stop_cap, poll_cap);
+        wasapi_capture_loop(shared_cap, stop_cap, poll_cap, fft_hop);
     });
 
     println!("{{\"ok\":true,\"port\":{},\"pid\":{}}}", port, process::id());

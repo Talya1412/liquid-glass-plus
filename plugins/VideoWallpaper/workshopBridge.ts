@@ -6,6 +6,8 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 import type {
     SteamWorkshopBrowseResult,
@@ -197,59 +199,94 @@ async function downloadDirectWorkshopAsset(
     const fileUrl = String(detail?.file_url || "").trim();
     if (!fileUrl) throw new Error("Missing direct file URL");
 
-    fs.mkdirSync(targetDir, { recursive: true });
+    await fs.promises.mkdir(targetDir, { recursive: true });
     const res = await fetch(fileUrl, { signal: AbortSignal.timeout(120_000) });
     if (!res.ok) throw new Error(`Download failed: HTTP ${res.status}`);
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.length < 32) throw new Error("Downloaded payload is empty.");
+    if (!res.body) throw new Error("Downloaded payload has no body.");
 
     const rawName = path.basename(String(detail?.filename || "").trim()) || "wallpaper.bin";
-    const isZip = buf[0] === 0x50 && buf[1] === 0x4b;
-
-    if (isZip || rawName.toLowerCase().endsWith(".zip")) {
-        const zipPath = path.join(targetDir, "_download.zip");
-        fs.writeFileSync(zipPath, buf);
+    const tempPath = path.join(targetDir, "_download.part");
+    try {
+        await pipeline(Readable.fromWeb(res.body as any), fs.createWriteStream(tempPath));
+        const stat = await fs.promises.stat(tempPath);
+        if (stat.size < 32) throw new Error("Downloaded payload is empty.");
+        const head = Buffer.allocUnsafe(12);
+        const handle = await fs.promises.open(tempPath, "r");
+        let bytesRead = 0;
         try {
-            await execFileAsync(
-                "powershell.exe",
-                [
-                    "-NoProfile",
-                    "-Command",
-                    `Expand-Archive -LiteralPath '${zipPath.replace(/'/g, "''")}' -DestinationPath '${targetDir.replace(/'/g, "''")}' -Force`
-                ],
-                { windowsHide: true, timeout: 60_000 }
-            );
+            bytesRead = (await handle.read(head, 0, head.length, 0)).bytesRead;
         } finally {
-            try { fs.unlinkSync(zipPath); } catch {}
+            await handle.close();
         }
-    } else {
-        const ext = path.extname(rawName).toLowerCase()
-            || (buf.subarray(4, 12).toString("ascii").includes("ftyp") ? ".mp4" : ".pkg");
-        const safeName = `media${ext}`;
-        fs.writeFileSync(path.join(targetDir, safeName), buf);
-        if (!fs.existsSync(path.join(targetDir, "project.json"))) {
-            const weType = ext === ".mp4" || ext === ".webm" || ext === ".mov"
-                ? "video"
-                : ext === ".pkg"
-                    ? "scene"
-                    : "image";
-            fs.writeFileSync(
-                path.join(targetDir, "project.json"),
-                JSON.stringify({
-                    title: String(detail?.title || path.basename(targetDir)),
-                    file: safeName,
-                    type: weType
-                }, null, 2),
-                "utf8"
-            );
+        const isZip = bytesRead >= 2 && head[0] === 0x50 && head[1] === 0x4b;
+
+        if (isZip || rawName.toLowerCase().endsWith(".zip")) {
+            const zipPath = path.join(targetDir, "_download.zip");
+            await fs.promises.rm(zipPath, { force: true });
+            await fs.promises.rename(tempPath, zipPath);
+            try {
+                await execFileAsync(
+                    "powershell.exe",
+                    [
+                        "-NoProfile",
+                        "-Command",
+                        `Expand-Archive -LiteralPath '${zipPath.replace(/'/g, "''")}' -DestinationPath '${targetDir.replace(/'/g, "''")}' -Force`
+                    ],
+                    { windowsHide: true, timeout: 60_000 }
+                );
+            } finally {
+                await fs.promises.rm(zipPath, { force: true });
+            }
+        } else {
+            const ext = path.extname(rawName).toLowerCase()
+                || (bytesRead >= 12 && head.subarray(4, 12).toString("ascii").includes("ftyp") ? ".mp4" : ".pkg");
+            const safeName = `media${ext}`;
+            const mediaPath = path.join(targetDir, safeName);
+            await fs.promises.rm(mediaPath, { force: true });
+            await fs.promises.rename(tempPath, mediaPath);
+            const projectJsonPath = path.join(targetDir, "project.json");
+            let hasProjectJson = false;
+            try {
+                await fs.promises.stat(projectJsonPath);
+                hasProjectJson = true;
+            } catch {
+                // Create metadata when this is a new managed item.
+            }
+            if (!hasProjectJson) {
+                const weType = ext === ".mp4" || ext === ".webm" || ext === ".mov"
+                    ? "video"
+                    : ext === ".pkg"
+                        ? "scene"
+                        : "image";
+                await fs.promises.writeFile(
+                    projectJsonPath,
+                    JSON.stringify({
+                        title: String(detail?.title || path.basename(targetDir)),
+                        file: safeName,
+                        type: weType
+                    }, null, 2),
+                    "utf8"
+                );
+            }
         }
+    } catch (err) {
+        await fs.promises.rm(tempPath, { force: true });
+        throw err;
     }
 
-    if (detail?.preview_url && !fs.existsSync(path.join(targetDir, "preview.jpg"))) {
+    const previewPath = path.join(targetDir, "preview.jpg");
+    let hasPreview = false;
+    try {
+        await fs.promises.stat(previewPath);
+        hasPreview = true;
+    } catch {
+        // Download a preview when one is not already present.
+    }
+    if (detail?.preview_url && !hasPreview) {
         try {
             const pRes = await fetch(String(detail.preview_url), { signal: AbortSignal.timeout(10_000) });
             if (pRes.ok) {
-                fs.writeFileSync(path.join(targetDir, "preview.jpg"), Buffer.from(await pRes.arrayBuffer()));
+                await fs.promises.writeFile(previewPath, Buffer.from(await pRes.arrayBuffer()));
             }
         } catch {}
     }

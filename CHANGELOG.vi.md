@@ -2,6 +2,20 @@
 
 [English](CHANGELOG.md) • **Tiếng Việt**
 
+## v3.0.0 — Đại Tu Tối Ưu Toàn Hệ Thống (100% Phần Cứng), Theme Liquid Glass+ Độc Lập & Chuẩn Hoá Biến `--lg-*`
+- **Theme Liquid Glass+ Độc Lập 100% — Xoá Sạch Tên `Dapple` (`themes/LiquidGlass-Plus.theme.css`, `themes/QuickCSS-Snippet.css`, `plugins/VideoWallpaper/styles.css`, `vwGlass.ts`)**:
+  - Xoá bỏ toàn bộ chuỗi `Dapple` và biến `--dapple-*` / `--dp-*` trên theme, plugin, UI cài đặt và tài liệu; chuyển đồng bộ sang hệ token thuần `--lg-*` (`--lg-accent`, `--lg-gap`, `--lg-corners`, `--lg-brand`, `--lg-panel-bg`, `--lg-panel-filter`, v.v.).
+  - Tích hợp sẵn toàn bộ bộ token nền tảng, bố cục khung Discord nổi trong suốt, nút cửa sổ tối giản, dock squircle, bảng màu Light/Dark và scroll-edge blur trực tiếp vào [`themes/LiquidGlass-Plus.theme.css`](themes/LiquidGlass-Plus.theme.css) (`@version 3.0.0`) — **không cần cài thêm bất kỳ theme ngoài nào**, đồng thời loại bỏ animation blur nặng khi mở menu và giảm tải layer GPU cho lưới card.
+- **Lõi Rust Tận Dụng 100% Phần Cứng (`rust-wasm/src/lib.rs`, `rust-audio/src/main.rs`)**:
+  - **WASM SIMD128 & Tối ưu vòng lặp (`texDecoder.wasm`, `17,780 B`)**: Bổ sung SIMD128 `average_rgba_2x_pair_simd` cho thu nhỏ 2×, `copy_within` theo khối cho LZ4, giải mã DXT1/DXT5 vùng lõi không kiểm tra biên lặp lại, quét `dominant_color` theo tọa độ nguyên và đạo hàm giải tích trực tiếp cho thấu kính SDF $p=4$ (giảm 5 lần phép tính mỗi pixel).
+  - **WASAPI Event-Driven & Không Nghẽn HTTP (`vw-audio-sidecar.exe`)**: Thay vòng lặp `sleep(15ms)` bằng sự kiện Windows WASAPI (`CreateEventW` + `SetEventHandle`), tái sử dụng buffer FFT và dùng `try_lock` khi trả `/health` & `/spectrum` để luồng âm thanh không bao giờ bị chặn.
+- **Backend Node Bất Đồng Bộ & Streaming Tiết Kiệm RAM (`mediaServer.ts`, `mp4Vfs.ts`, `pkgReader.ts`, `texCodec.ts`, `weDiscovery.ts`, `updaterBridge.ts`, `workshopBridge.ts`, `smtcBridge.ts`)**:
+  - Chuyển kiểm tra `/media` và quét Wallpaper Engine sang `fs.promises` bất đồng bộ, cache luôn cả MP4 không hợp lệ (`kind: "none"`), sửa chuẩn `Range: bytes=-N`, tăng buffer stream lên `512 KiB`, đọc tăng dần header `scene.pkg`, nâng cache thư viện lên `1,024` mục, stream thẳng file `.zip` khi auto-update / tải Steam Workshop xuống đĩa (kèm gộp request trùng & `cooldown 20s` khi lỗi) và tái sử dụng PowerShell worker khi giải nén / bấm phím media.
+- **Tối Ưu Pipeline GPU, WebGL & Tương Tác Chuột (`vwStage.ts`, `vwMediaBridge.ts`, `vwInteraction.ts`, `vwWeManager.ts`, `sceneRunner.js`, `weWebShim.js`, `vwGlass.ts`)**:
+  - Loại bỏ reset bộ giải mã `<video>` hai lần khi đổi hình nền, chặn ghi trùng thuộc tính CSS/playback/timer, render ngay từ cache khi vừa bật Discord trước khi IPC xong, siết ngân sách điểm ảnh `DPR × TexScale` của WebGL theo phần cứng, cache DOM parallax & khung `DOMRect` viền Prism kèm gom frame rAF, dùng vòng đệm tuần hoàn cho hạt con trỏ FX, tái sử dụng canvas & buffer âm thanh trong `sceneRunner.js` / `weWebShim.js`.
+- **Giao Diện React Gọn Nhẹ & Cache LRU (`vwControlDeck.tsx`, `vwStudioControls.tsx`, `index.tsx`, `vwSettings.ts`, `vwState.ts`, `vwI18n.ts`, `weCond.ts`)**:
+  - Tách nhỏ `settings.use(...)` theo từng tab/preview để kéo slider không render lại cả danh sách hình nền, bọc `React.memo` cho card thư viện & Workshop kèm phân trang cuộn mượt 60 mục, gom trượt slider qua `requestAnimationFrame`, chống đua kết quả tìm kiếm Workshop (`searchReqSeq`), bỏ thẻ `<img>` thừa trong khung xem trước và nâng bộ nhớ đệm `weCond.ts` / `vwI18n.ts` lên chuẩn LRU O(1).
+
 ## v2.16.1 — Tích Hợp Motion Trực Tiếp Vào Plugin, Sửa Lỗi `.full-motion` & Tự Đồng Bộ QuickCSS
 - **Khắc phục triệt để (`vwGlass.ts`, `LiquidGlass-Plus.theme.css`, `styles.css`, `install-plugin.ps1`, `updaterBridge.ts`)**:
   - Nhúng trực tiếp bộ chuyển động GPU (Modal Focus Depth `scale(0.982)`, `lg-layer-pop`, `lg-sheet-spring`, trượt tin nhắn `lg-msg-glide` + `.isSending_`, `lg-badge-pop`, reaction/channel/member spring) vào `vwGlass.ts` để Discord tự nhận toàn bộ hiệu ứng kể cả khi chỉ dùng theme ngoài (`Dapple`).

@@ -22,8 +22,10 @@ let smtcProc: ChildProcess | null = null;
 let smtcReady = false;
 let smtcShutdownHooked = false;
 let smtcPendingResolve: ((line: string) => void) | null = null;
+let smtcPendingCancel: (() => void) | null = null;
 let smtcQueue: Promise<SmtcMediaResult> = Promise.resolve(SMTC_EMPTY);
 let smtcCachedThumb: string | undefined;
+let smtcRetryAfter = 0;
 
 const SMTC_PS_SCRIPT = [
     "[Console]::InputEncoding = [System.Text.Encoding]::UTF8",
@@ -84,11 +86,10 @@ export function stopSmtcWorker() {
     smtcCachedThumb = undefined;
     const proc = smtcProc;
     smtcProc = null;
-    if (smtcPendingResolve) {
-        const res = smtcPendingResolve;
-        smtcPendingResolve = null;
-        res("");
-    }
+    const cancel = smtcPendingCancel;
+    smtcPendingCancel = null;
+    smtcPendingResolve = null;
+    cancel?.();
     if (!proc) return;
     try {
         proc.stdin?.write("quit\n");
@@ -105,14 +106,33 @@ export function stopSmtcWorker() {
 
 function querySmtcWorkerOnce(): Promise<SmtcMediaResult> {
     if (process.platform !== "win32") return Promise.resolve(SMTC_EMPTY);
+    if (Date.now() < smtcRetryAfter) return Promise.resolve(SMTC_EMPTY);
     if (!smtcShutdownHooked) {
         smtcShutdownHooked = true;
         process.once("exit", stopSmtcWorker);
     }
 
     return new Promise<SmtcMediaResult>(resolve => {
+        let settled = false;
+        let bootTimer: ReturnType<typeof setTimeout> | null = null;
+        let pollTimer: ReturnType<typeof setTimeout> | null = null;
+        let cancel = () => {};
+        let onLine: ((line: string) => void) | null = null;
+
+        const done = (result: SmtcMediaResult) => {
+            if (settled) return;
+            settled = true;
+            if (bootTimer) clearTimeout(bootTimer);
+            if (pollTimer) clearTimeout(pollTimer);
+            if (smtcPendingCancel === cancel) smtcPendingCancel = null;
+            if (onLine && smtcPendingResolve === onLine) smtcPendingResolve = null;
+            resolve(result);
+        };
+        cancel = () => done(SMTC_EMPTY);
+        smtcPendingCancel = cancel;
+
         const finish = (rawLine: string) => {
-            if (!rawLine) return resolve(SMTC_EMPTY);
+            if (!rawLine) return done(SMTC_EMPTY);
             try {
                 const p = JSON.parse(rawLine) as Partial<SmtcMediaResult> & { thumbChanged?: boolean; };
                 const st = p.state === 1 ? 1 : p.state === 2 ? 2 : 0;
@@ -122,7 +142,7 @@ function querySmtcWorkerOnce(): Promise<SmtcMediaResult> {
                 } else if (p.thumbChanged) {
                     smtcCachedThumb = p.thumbnail ? String(p.thumbnail) : undefined;
                 }
-                resolve({
+                done({
                     ok: Boolean(p.ok),
                     hasMedia,
                     playing: Boolean(p.playing),
@@ -135,28 +155,26 @@ function querySmtcWorkerOnce(): Promise<SmtcMediaResult> {
                     thumbnail: hasMedia ? smtcCachedThumb : undefined
                 });
             } catch {
-                resolve(SMTC_EMPTY);
+                done(SMTC_EMPTY);
             }
         };
 
         const sendPoll = () => {
-            if (!smtcProc || !smtcProc.stdin || !smtcReady) return resolve(SMTC_EMPTY);
-            const timer = setTimeout(() => {
-                if (smtcPendingResolve) {
-                    smtcPendingResolve = null;
-                    resolve(SMTC_EMPTY);
-                }
+            const proc = smtcProc;
+            if (!proc || !proc.stdin || !smtcReady) return done(SMTC_EMPTY);
+            pollTimer = setTimeout(() => {
+                if (onLine && smtcPendingResolve === onLine) smtcPendingResolve = null;
+                done(SMTC_EMPTY);
             }, 1800);
-            smtcPendingResolve = line => {
-                clearTimeout(timer);
+            onLine = line => {
+                if (pollTimer) clearTimeout(pollTimer);
                 finish(line);
             };
+            smtcPendingResolve = onLine;
             try {
-                smtcProc.stdin.write("poll\n");
+                proc.stdin.write("poll\n");
             } catch {
-                clearTimeout(timer);
-                smtcPendingResolve = null;
-                resolve(SMTC_EMPTY);
+                done(SMTC_EMPTY);
             }
         };
 
@@ -166,7 +184,7 @@ function querySmtcWorkerOnce(): Promise<SmtcMediaResult> {
         }
 
         if (smtcProc && !smtcReady) {
-            resolve(SMTC_EMPTY);
+            done(SMTC_EMPTY);
             return;
         }
 
@@ -178,15 +196,17 @@ function querySmtcWorkerOnce(): Promise<SmtcMediaResult> {
             });
             smtcProc = proc;
             let lineBuf = "";
-            const bootTimer = setTimeout(() => {
+            bootTimer = setTimeout(() => {
                 if (!smtcReady) {
+                    smtcRetryAfter = Date.now() + 2000;
                     stopSmtcWorker();
-                    resolve(SMTC_EMPTY);
                 }
+                done(SMTC_EMPTY);
             }, 4000);
 
             proc.stdout?.setEncoding("utf8");
             proc.stdout?.on("data", chunk => {
+                if (smtcProc !== proc) return;
                 lineBuf += chunk;
                 let nl: number;
                 while ((nl = lineBuf.indexOf("\n")) !== -1) {
@@ -194,7 +214,7 @@ function querySmtcWorkerOnce(): Promise<SmtcMediaResult> {
                     lineBuf = lineBuf.slice(nl + 1);
                     if (!line) continue;
                     if (!smtcReady && line.includes('"ready":true')) {
-                        clearTimeout(bootTimer);
+                        if (bootTimer) clearTimeout(bootTimer);
                         smtcReady = true;
                         sendPoll();
                         continue;
@@ -207,20 +227,24 @@ function querySmtcWorkerOnce(): Promise<SmtcMediaResult> {
                 }
             });
 
-            proc.on("exit", () => {
-                clearTimeout(bootTimer);
+            proc.on("error", () => {
                 if (smtcProc === proc) {
                     smtcProc = null;
                     smtcReady = false;
+                    smtcRetryAfter = Date.now() + 2000;
                 }
-                if (smtcPendingResolve) {
-                    const cb = smtcPendingResolve;
-                    smtcPendingResolve = null;
-                    cb("");
+                done(SMTC_EMPTY);
+            });
+            proc.on("exit", () => {
+                if (smtcProc === proc) {
+                    smtcProc = null;
+                    smtcReady = false;
+                    smtcRetryAfter = Date.now() + 2000;
                 }
+                done(SMTC_EMPTY);
             });
         } catch {
-            resolve(SMTC_EMPTY);
+            done(SMTC_EMPTY);
         }
     });
 }

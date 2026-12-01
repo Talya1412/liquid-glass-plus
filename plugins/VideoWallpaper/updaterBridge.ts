@@ -3,20 +3,22 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-import { execFile, spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { setAudioSyncEnabled } from "./audioSidecar";
 import type { UpdateCheckResult, UpdateInstallResult } from "./nativeTypes";
-
-const execFileAsync = promisify(execFile);
 
 const REPO_LATEST_RELEASE_API = "https://api.github.com/repos/Talya1412/liquid-glass-plus/releases/latest";
 const ALLOWED_RELEASE_HOSTS = new Set(["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"]);
 
-let lastUpdateCheck: { at: number; result: UpdateCheckResult; } | null = null;
+let lastUpdateCheck: { at: number; key: string; result: UpdateCheckResult; } | null = null;
+const updateCheckInFlight = new Map<string, Promise<UpdateCheckResult>>();
+const updateCheckFailures = new Map<string, { at: number; result: UpdateCheckResult; }>();
+const UPDATE_CHECK_FAILURE_COOLDOWN_MS = 20_000;
 
 function parseSemver(v: string): [number, number, number] {
     const clean = v.trim().replace(/^v/i, "").split("-")[0];
@@ -90,13 +92,44 @@ export async function checkLatestRelease(
     explicitEquicordDir?: string,
     force = false
 ): Promise<UpdateCheckResult> {
-    if (!force && lastUpdateCheck && Date.now() - lastUpdateCheck.at < 300_000) {
-        return {
-            ...lastUpdateCheck.result,
-            equicordDir: detectEquicordSourceDir(explicitEquicordDir)
-        };
+    const key = `${currentVersion.trim().toLowerCase()}|${explicitEquicordDir ? path.resolve(explicitEquicordDir).toLowerCase() : ""}`;
+    const now = Date.now();
+    const withCurrentDir = (result: UpdateCheckResult) => ({
+        ...result,
+        equicordDir: detectEquicordSourceDir(explicitEquicordDir)
+    });
+    if (!force && lastUpdateCheck?.key === key && now - lastUpdateCheck.at < 300_000) {
+        return withCurrentDir(lastUpdateCheck.result);
     }
 
+    const pending = updateCheckInFlight.get(key);
+    if (pending) return pending;
+
+    const failed = updateCheckFailures.get(key);
+    if (!force && failed && now - failed.at < UPDATE_CHECK_FAILURE_COOLDOWN_MS) {
+        return withCurrentDir(failed.result);
+    }
+    if (failed) updateCheckFailures.delete(key);
+
+    const job = fetchLatestRelease(currentVersion, explicitEquicordDir)
+        .then(result => {
+            if (result.ok) {
+                lastUpdateCheck = { at: Date.now(), key, result };
+                updateCheckFailures.delete(key);
+            } else {
+                updateCheckFailures.set(key, { at: Date.now(), result });
+            }
+            return result;
+        })
+        .finally(() => updateCheckInFlight.delete(key));
+    updateCheckInFlight.set(key, job);
+    return job;
+}
+
+async function fetchLatestRelease(
+    currentVersion: string,
+    explicitEquicordDir?: string
+): Promise<UpdateCheckResult> {
     const equicordDir = detectEquicordSourceDir(explicitEquicordDir);
     const themePath = path.join(process.env.APPDATA || os.homedir(), "Equicord", "themes", "LiquidGlass-Plus.theme.css");
     const themeInstalled = fs.existsSync(themePath);
@@ -121,7 +154,7 @@ export async function checkLatestRelease(
         const fullAsset = assets.find(a => /^LiquidGlass-Plus-v.*\.zip$/i.test(String(a?.name || "")));
         const winAsset = assets.find(a => /^VideoWallpaper-Win64-v.*\.zip$/i.test(String(a?.name || "")));
 
-        const result: UpdateCheckResult = {
+        return {
             ok: true,
             currentVersion: currentVersion.replace(/^v/i, ""),
             latestVersion,
@@ -134,8 +167,6 @@ export async function checkLatestRelease(
             equicordDir,
             themeInstalled
         };
-        lastUpdateCheck = { at: Date.now(), result };
-        return result;
     } catch (err) {
         return {
             ok: false,
@@ -156,11 +187,181 @@ async function downloadZipToPath(url: string, outPath: string): Promise<void> {
         signal: AbortSignal.timeout(90_000)
     });
     if (!res.ok) throw new Error(`Download failed: HTTP ${res.status}`);
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.length < 1024 || buf[0] !== 0x50 || buf[1] !== 0x4b) {
-        throw new Error("Downloaded release archive is invalid.");
+    if (!res.body) throw new Error("Release archive response has no body.");
+
+    try {
+        await pipeline(Readable.fromWeb(res.body as any), fs.createWriteStream(outPath));
+        const stat = await fs.promises.stat(outPath);
+        const handle = await fs.promises.open(outPath, "r");
+        try {
+            const head = Buffer.allocUnsafe(2);
+            const { bytesRead } = await handle.read(head, 0, head.length, 0);
+            if (stat.size < 1024 || bytesRead !== 2 || head[0] !== 0x50 || head[1] !== 0x4b) {
+                throw new Error("Downloaded release archive is invalid.");
+            }
+        } finally {
+            await handle.close();
+        }
+    } catch (err) {
+        await fs.promises.unlink(outPath).catch(() => undefined);
+        throw err;
     }
-    fs.writeFileSync(outPath, buf);
+}
+
+function createArchiveExtractor(): {
+    extract(zipPath: string, destination: string): Promise<void>;
+    close(): Promise<void>;
+} {
+    const script = [
+        "$ErrorActionPreference = 'Stop'",
+        "[Console]::Out.WriteLine('ready'); [Console]::Out.Flush()",
+        "while (($line = [Console]::In.ReadLine()) -ne $null) {",
+        "  if ($line -eq 'quit') { break }",
+        "  try {",
+        "    $req = ConvertFrom-Json -InputObject $line",
+        "    Expand-Archive -LiteralPath $req.zip -DestinationPath $req.destination -Force",
+        "    [Console]::Out.WriteLine(\"$($req.id)|ok\")",
+        "  } catch { [Console]::Out.WriteLine(\"$($req.id)|error\") }",
+        "  [Console]::Out.Flush()",
+        "}"
+    ].join("\n");
+
+    let proc: ChildProcess | null = null;
+    let lineBuffer = "";
+    let requestId = 0;
+    let startup: Promise<void> | null = null;
+    let startupResolve: (() => void) | null = null;
+    let startupReject: ((error: Error) => void) | null = null;
+    let startupTimer: ReturnType<typeof setTimeout> | null = null;
+    let pending: { id: number; resolve: () => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout>; } | null = null;
+
+    const fail = (error: Error, child?: ChildProcess) => {
+        if (child && proc !== child) return;
+        proc = null;
+        lineBuffer = "";
+        if (startupTimer) clearTimeout(startupTimer);
+        startupTimer = null;
+        const rejectStartup = startupReject;
+        startup = null;
+        startupResolve = null;
+        startupReject = null;
+        rejectStartup?.(error);
+        if (pending) {
+            clearTimeout(pending.timer);
+            const request = pending;
+            pending = null;
+            request.reject(error);
+        }
+    };
+
+    const ensureStarted = (): Promise<void> => {
+        if (proc) return startup || Promise.resolve();
+        const startPromise = new Promise<void>((resolve, reject) => {
+            startupResolve = resolve;
+            startupReject = reject;
+        });
+        startup = startPromise;
+        try {
+            const encoded = Buffer.from(script, "utf16le").toString("base64");
+            const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], {
+                windowsHide: true,
+                stdio: ["pipe", "pipe", "ignore"]
+            });
+            proc = child;
+            child.stdout?.setEncoding("utf8");
+            child.stdout?.on("data", chunk => {
+                if (proc !== child) return;
+                lineBuffer += chunk;
+                let nl: number;
+                while ((nl = lineBuffer.indexOf("\n")) !== -1) {
+                    const line = lineBuffer.slice(0, nl).trim();
+                    lineBuffer = lineBuffer.slice(nl + 1);
+                    if (line === "ready") {
+                        if (startupTimer) clearTimeout(startupTimer);
+                        startupTimer = null;
+                        const resolve = startupResolve;
+                        startup = null;
+                        startupResolve = null;
+                        startupReject = null;
+                        resolve?.();
+                        continue;
+                    }
+                    const split = line.indexOf("|");
+                    const id = Number(line.slice(0, split));
+                    if (!pending || id !== pending.id || split < 0) continue;
+                    const request = pending;
+                    pending = null;
+                    clearTimeout(request.timer);
+                    if (line.slice(split + 1) === "ok") request.resolve();
+                    else request.reject(new Error("Archive extraction failed."));
+                }
+            });
+            child.on("error", err => fail(err, child));
+            child.on("exit", (code, signal) => {
+                fail(new Error(`Archive extractor exited (${code ?? signal ?? "unknown"}).`), child);
+            });
+            startupTimer = setTimeout(() => {
+                child.kill();
+                fail(new Error("Archive extractor startup timed out."), child);
+            }, 5000);
+        } catch (err) {
+            fail(err instanceof Error ? err : new Error(String(err)));
+        }
+        return startPromise;
+    };
+
+    return {
+        async extract(zipPath, destination) {
+            await ensureStarted();
+            const child = proc;
+            if (!child?.stdin) throw new Error("Archive extractor is unavailable.");
+            const id = ++requestId;
+            await new Promise<void>((resolve, reject) => {
+                const timer = setTimeout(() => {
+                    const error = new Error("Archive extraction timed out.");
+                    child.kill();
+                    fail(error, child);
+                }, 60_000);
+                pending = { id, resolve, reject, timer };
+                try {
+                    child.stdin!.write(`${JSON.stringify({ id, zip: zipPath, destination })}\n`);
+                } catch (err) {
+                    fail(err instanceof Error ? err : new Error(String(err)), child);
+                }
+            });
+        },
+        async close() {
+            const child = proc;
+            proc = null;
+            if (!child) return;
+            if (startupTimer) clearTimeout(startupTimer);
+            startupTimer = null;
+            if (pending) {
+                clearTimeout(pending.timer);
+                const request = pending;
+                pending = null;
+                request.reject(new Error("Archive extractor closed."));
+            }
+            await new Promise<void>(resolve => {
+                const timer = setTimeout(() => {
+                    child.kill();
+                    resolve();
+                }, 1000);
+                child.once("exit", () => {
+                    clearTimeout(timer);
+                    resolve();
+                });
+                try {
+                    child.stdin?.write("quit\n");
+                    child.stdin?.end();
+                } catch {
+                    clearTimeout(timer);
+                    child.kill();
+                    resolve();
+                }
+            });
+        }
+    };
 }
 
 function copyDirRecursive(srcDir: string, dstDir: string) {
@@ -181,6 +382,7 @@ export async function installReleaseUpdate(
     currentVersion: string,
     explicitEquicordDir?: string
 ): Promise<UpdateInstallResult> {
+    let archiveExtractor: ReturnType<typeof createArchiveExtractor> | null = null;
     try {
         const check = await checkLatestRelease(currentVersion, explicitEquicordDir, true);
         if (!check.ok) {
@@ -197,15 +399,8 @@ export async function installReleaseUpdate(
         fs.mkdirSync(extractDir, { recursive: true });
 
         await downloadZipToPath(zipUrl, zipPath);
-        await execFileAsync(
-            "powershell.exe",
-            [
-                "-NoProfile",
-                "-Command",
-                `Expand-Archive -LiteralPath '${zipPath.replace(/'/g, "''")}' -DestinationPath '${extractDir.replace(/'/g, "''")}' -Force`
-            ],
-            { windowsHide: true, timeout: 60_000 }
-        );
+        archiveExtractor = createArchiveExtractor();
+        await archiveExtractor.extract(zipPath, extractDir);
 
         let updatedTheme = false;
         let updatedSidecar = false;
@@ -238,15 +433,7 @@ export async function installReleaseUpdate(
             const winExtract = path.join(stageDir, "win64");
             fs.mkdirSync(winExtract, { recursive: true });
             await downloadZipToPath(check.win64ZipUrl, winZipPath);
-            await execFileAsync(
-                "powershell.exe",
-                [
-                    "-NoProfile",
-                    "-Command",
-                    `Expand-Archive -LiteralPath '${winZipPath.replace(/'/g, "''")}' -DestinationPath '${winExtract.replace(/'/g, "''")}' -Force`
-                ],
-                { windowsHide: true, timeout: 60_000 }
-            );
+            await archiveExtractor.extract(winZipPath, winExtract);
             sidecarSrc = path.join(winExtract, "VideoWallpaper", "vw-audio-sidecar.exe");
         }
         if (fs.existsSync(sidecarSrc)) {
@@ -346,5 +533,7 @@ export async function installReleaseUpdate(
             ok: false,
             error: err instanceof Error ? err.message : String(err)
         };
+    } finally {
+        await archiveExtractor?.close();
     }
 }

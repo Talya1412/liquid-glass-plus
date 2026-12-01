@@ -19,10 +19,29 @@ import type {
     WeStatusInfo
 } from "./vwTypes";
 
+let localBlobUrlValue: string | null = null;
+type WarmSlotState = { url: string; el: HTMLVideoElement; timer: number; } | null;
+let warmSlotValue: WarmSlotState = null;
+
+function releaseWarmSlot(slot: Exclude<WarmSlotState, null>) {
+    window.clearTimeout(slot.timer);
+    slot.el.pause();
+    slot.el.removeAttribute("src");
+    slot.el.load();
+}
+
 export const vwState = {
     isPluginRunning: false,
     loadGeneration: 0,
-    localBlobUrl: null as string | null,
+    get localBlobUrl() {
+        return localBlobUrlValue;
+    },
+    set localBlobUrl(next: string | null) {
+        if (localBlobUrlValue && localBlobUrlValue !== next && localBlobUrlValue.startsWith("blob:")) {
+            URL.revokeObjectURL(localBlobUrlValue);
+        }
+        localBlobUrlValue = next;
+    },
     localMeta: null as { name: string; size: number; } | null,
     currentStatus: "loading" as PlaybackStatus,
     currentDetail: "Initializing",
@@ -63,7 +82,16 @@ export const vwState = {
     videoFpsTimer: null as number | null,
     prevVideoFrames: 0,
     prevVideoFpsAt: 0,
-    warmSlot: null as { url: string; el: HTMLVideoElement; timer: number; } | null,
+    get warmSlot() {
+        return warmSlotValue;
+    },
+    set warmSlot(next: WarmSlotState) {
+        if (warmSlotValue && warmSlotValue !== next) {
+            if (warmSlotValue.timer !== next?.timer) window.clearTimeout(warmSlotValue.timer);
+            if (!next || warmSlotValue.el !== next.el || warmSlotValue.url !== next.url) releaseWarmSlot(warmSlotValue);
+        }
+        warmSlotValue = next;
+    },
     warmHoverTimer: null as number | null,
     contextLostRetries: 0,
     mediaSyncTimer: null as number | null,
@@ -122,6 +150,63 @@ export const vwState = {
 };
 
 export const statusListeners = new Set<() => void>();
+const EMPTY_PROP_OVERRIDES: Record<string, boolean | number | string> = {};
+let snapshotCache: StatusSnapshot | null = null;
+let snapshotWeStatusSignature = "";
+let snapshotPropOverridesSignature = "";
+let snapshotUiSignature = "";
+let snapshotWeOverrideSignature = "";
+let snapshotLocalMetaSignature = "";
+
+function getWeStatusSignature() {
+    const info = vwState.weStatusInfo;
+    return `${info.found}|${info.monitor}|${info.monitors.join("\u0000")}|${info.activeTitle}|${info.activeType}|${info.error || ""}`;
+}
+
+function getPropOverridesSignature(values: Record<string, boolean | number | string>) {
+    return Object.keys(values).sort().map(key => `${key}:${typeof values[key]}:${String(values[key])}`).join("\u0000");
+}
+
+function getWeOverrideSignature() {
+    const override = vwState.activeWeOverride;
+    if (!override) return "";
+    const raw: Record<string, boolean | number | string> = override.importedSettings?.rawProperties || {};
+    const rawSignature = Object.keys(raw).sort().map(key => `${key}:${typeof raw[key]}:${String(raw[key])}`).join("\u0000");
+    return [
+        override.itemId,
+        override.title,
+        override.weType,
+        override.mediaKind,
+        override.mediaPath,
+        override.folderPath,
+        override.fileSize,
+        override.previewUrl || "",
+        override.importedSettings?.propertiesSchema?.length || 0,
+        rawSignature
+    ].join("\u0001");
+}
+
+function getLocalMetaSignature() {
+    const meta = vwState.localMeta;
+    return meta ? `${meta.name}\u0000${meta.size}` : "";
+}
+
+function getUiSignature() {
+    const update = vwState.updateInfo;
+    return [
+        Array.from(vwState.weFavorites).sort().join("\u0000"),
+        update?.hasUpdate,
+        update?.latestVersion,
+        update?.currentVersion,
+        update?.releaseUrl,
+        update?.publishedAt,
+        update?.equicordDir,
+        vwState.updateInProgress,
+        vwState.gpuAdapterSummary,
+        vwState.isSoftwareWebGl,
+        vwState.isSoftwareWebgl
+    ].join("\u0001");
+}
 
 export function notifyUi() {
     for (const cb of statusListeners) cb();
@@ -129,14 +214,52 @@ export function notifyUi() {
 
 export function getSnapshot(): StatusSnapshot {
     const folderKey = vwState.activeWeOverride?.folderPath?.toLowerCase() || "";
-    return {
+    const activePropOverrides = folderKey && vwState.wePropOverrides[folderKey]
+        ? vwState.wePropOverrides[folderKey]
+        : EMPTY_PROP_OVERRIDES;
+    const weStatusSignature = getWeStatusSignature();
+    const propOverridesSignature = getPropOverridesSignature(activePropOverrides);
+    const uiSignature = getUiSignature();
+    const weOverrideSignature = getWeOverrideSignature();
+    const localMetaSignature = getLocalMetaSignature();
+    if (
+        snapshotCache
+        && snapshotCache.status === vwState.currentStatus
+        && snapshotCache.detail === vwState.currentDetail
+        && snapshotCache.localMeta === vwState.localMeta
+        && snapshotLocalMetaSignature === localMetaSignature
+        && snapshotCache.weOverride === vwState.activeWeOverride
+        && snapshotWeOverrideSignature === weOverrideSignature
+        && snapshotCache.weStatus === vwState.weStatusInfo
+        && snapshotWeStatusSignature === weStatusSignature
+        && snapshotCache.activeAccentColor === vwState.activeAccentColor
+        && snapshotCache.activePropOverrides === activePropOverrides
+        && snapshotPropOverridesSignature === propOverridesSignature
+        && snapshotCache.activeSource === vwState.currentActiveSource
+        && snapshotCache.activeMediaKind === vwState.currentActiveKind
+        && snapshotCache.errorMessage === vwState.currentError
+        && snapshotCache.resolution === vwState.currentResolution
+        && snapshotCache.liveFps === vwState.currentLiveFps
+        && snapshotCache.activePresetId === vwState.activePresetId
+        && snapshotCache.library === vwState.libraryPresets
+        && snapshotCache.audioSyncAvailable === vwState.audioSyncAvailable
+        && snapshotCache.audioSyncRunning === Boolean(vwState.currentAudioUrl)
+        && snapshotUiSignature === uiSignature
+    ) return snapshotCache;
+
+    snapshotWeStatusSignature = weStatusSignature;
+    snapshotPropOverridesSignature = propOverridesSignature;
+    snapshotUiSignature = uiSignature;
+    snapshotWeOverrideSignature = weOverrideSignature;
+    snapshotLocalMetaSignature = localMetaSignature;
+    snapshotCache = {
         status: vwState.currentStatus,
         detail: vwState.currentDetail,
         localMeta: vwState.localMeta,
         weOverride: vwState.activeWeOverride,
         weStatus: vwState.weStatusInfo,
         activeAccentColor: vwState.activeAccentColor,
-        activePropOverrides: folderKey && vwState.wePropOverrides[folderKey] ? vwState.wePropOverrides[folderKey] : {},
+        activePropOverrides,
         activeSource: vwState.currentActiveSource,
         activeMediaKind: vwState.currentActiveKind,
         errorMessage: vwState.currentError,
@@ -147,6 +270,23 @@ export function getSnapshot(): StatusSnapshot {
         audioSyncAvailable: vwState.audioSyncAvailable,
         audioSyncRunning: Boolean(vwState.currentAudioUrl)
     };
+    return snapshotCache;
+}
+
+export function releaseRuntimeMediaReferences() {
+    if (vwState.warmHoverTimer !== null) {
+        window.clearTimeout(vwState.warmHoverTimer);
+        vwState.warmHoverTimer = null;
+    }
+    if (vwState.warmSlot) {
+        vwState.warmSlot = null;
+    }
+    vwState.localBlobUrl = null;
+    vwState.activeSceneItemCache = null;
+    vwState.activeSceneLoadId = "";
+    vwState.cachedSmtcMedia = null;
+    vwState.lastMediaSignature = "";
+    vwState.currentAudioUrl = null;
 }
 
 export function formatBytes(bytes: number): string {

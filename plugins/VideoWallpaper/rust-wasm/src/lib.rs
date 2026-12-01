@@ -117,12 +117,35 @@ fn lz4_decompress_block(src: &[u8], expected_size: usize) -> Option<&'static mut
                 }
             }
         }
-        let mut mp = dp as isize - match_offset as isize;
-        let end_dp = (dp + match_len).min(expected_size);
-        while dp < end_dp {
-            out[dp] = if mp >= 0 { out[mp as usize] } else { 0 };
-            dp += 1;
-            mp += 1;
+        let end_dp = dp.saturating_add(match_len).min(expected_size);
+        let copy_len = end_dp - dp;
+
+        // Invalid back-references retain the old zero-fill behavior until the
+        // source reaches the beginning of the output buffer.
+        if match_offset > dp {
+            let zero_len = (match_offset - dp).min(copy_len);
+            out[dp..dp + zero_len].fill(0);
+            dp += zero_len;
+        }
+
+        if dp < end_dp {
+            let remaining = end_dp - dp;
+            let dist = match_offset;
+            if dist >= remaining {
+                out.copy_within(dp - dist..dp - dist + remaining, dp);
+                dp = end_dp;
+            } else {
+                let dst_start = dp;
+                let seed_len = dist.min(remaining);
+                out.copy_within(dst_start - dist..dst_start, dst_start);
+                let mut copied = seed_len;
+                while copied < remaining {
+                    let chunk = copied.min(remaining - copied);
+                    out.copy_within(dst_start..dst_start + chunk, dst_start + copied);
+                    copied += chunk;
+                }
+                dp = end_dp;
+            }
         }
     }
     Some(out)
@@ -176,23 +199,60 @@ fn decode_dxt_color_block(
 
     let base_x = bx * 4;
     let base_y = by * 4;
-    for py in 0..4usize {
-        let y = base_y + py;
-        if y >= height {
-            continue;
+    if base_x + 4 <= width && base_y + 4 <= height {
+        let dst = unsafe { out_rgba.as_mut_ptr().add((base_y * width + base_x) * 4) };
+        macro_rules! write_pixel {
+            ($byte_offset:expr, $code:expr) => {{
+                let code = $code as usize;
+                let pixel = unsafe { dst.add($byte_offset) };
+                unsafe {
+                    pixel.write(pr[code]);
+                    pixel.add(1).write(pg[code]);
+                    pixel.add(2).write(pb[code]);
+                    pixel.add(3).write(255);
+                }
+            }};
         }
-        let row_base = y * width * 4;
-        for px in 0..4usize {
-            let x = base_x + px;
-            if x >= width {
+        let row0 = indices as usize;
+        let row1 = (indices >> 8) as usize;
+        let row2 = (indices >> 16) as usize;
+        let row3 = (indices >> 24) as usize;
+        let stride = width * 4;
+        write_pixel!(0, row0 & 3);
+        write_pixel!(4, (row0 >> 2) & 3);
+        write_pixel!(8, (row0 >> 4) & 3);
+        write_pixel!(12, (row0 >> 6) & 3);
+        write_pixel!(stride, row1 & 3);
+        write_pixel!(stride + 4, (row1 >> 2) & 3);
+        write_pixel!(stride + 8, (row1 >> 4) & 3);
+        write_pixel!(stride + 12, (row1 >> 6) & 3);
+        write_pixel!(stride * 2, row2 & 3);
+        write_pixel!(stride * 2 + 4, (row2 >> 2) & 3);
+        write_pixel!(stride * 2 + 8, (row2 >> 4) & 3);
+        write_pixel!(stride * 2 + 12, (row2 >> 6) & 3);
+        write_pixel!(stride * 3, row3 & 3);
+        write_pixel!(stride * 3 + 4, (row3 >> 2) & 3);
+        write_pixel!(stride * 3 + 8, (row3 >> 4) & 3);
+        write_pixel!(stride * 3 + 12, (row3 >> 6) & 3);
+    } else {
+        for py in 0..4usize {
+            let y = base_y + py;
+            if y >= height {
                 continue;
             }
-            let code = ((indices >> (2 * (py * 4 + px))) & 3) as usize;
-            let dst = row_base + x * 4;
-            out_rgba[dst] = pr[code];
-            out_rgba[dst + 1] = pg[code];
-            out_rgba[dst + 2] = pb[code];
-            out_rgba[dst + 3] = 255;
+            let row_base = y * width * 4;
+            for px in 0..4usize {
+                let x = base_x + px;
+                if x >= width {
+                    continue;
+                }
+                let code = ((indices >> (2 * (py * 4 + px))) & 3) as usize;
+                let dst = row_base + x * 4;
+                out_rgba[dst] = pr[code];
+                out_rgba[dst + 1] = pg[code];
+                out_rgba[dst + 2] = pb[code];
+                out_rgba[dst + 3] = 255;
+            }
         }
     }
 }
@@ -327,22 +387,73 @@ fn downsample_rgba_2x(
     let out = unsafe { slice::from_raw_parts_mut(out_ptr, out_len) };
     for y in 0..nh {
         let r0 = y * 2 * width * 4;
-        let r1 = (y * 2 + 1) * width * 4;
+        let r1 = (y * 2 + 1).min(height - 1) * width * 4;
         let dst_row = y * nw * 4;
-        for x in 0..nw {
-            let x0 = x * 8;
-            let p00 = r0 + x0;
-            let p10 = p00 + 4;
-            let p01 = r1 + x0;
-            let p11 = p01 + 4;
+
+        let mut x = 0usize;
+        #[cfg(target_arch = "wasm32")]
+        while x + 1 < nw {
+            unsafe {
+                average_rgba_2x_pair_simd(
+                    rgba.as_ptr().add(r0 + x * 8),
+                    rgba.as_ptr().add(r1 + x * 8),
+                    out.as_mut_ptr().add(dst_row + x * 4),
+                );
+            }
+            x += 2;
+        }
+
+        while x < nw {
+            let x0 = x * 2;
+            let x1 = (x0 + 1).min(width - 1);
+            let p00 = r0 + x0 * 4;
+            let p10 = r0 + x1 * 4;
+            let p01 = r1 + x0 * 4;
+            let p11 = r1 + x1 * 4;
             let d = dst_row + x * 4;
             out[d] = ((rgba[p00] as u16 + rgba[p10] as u16 + rgba[p01] as u16 + rgba[p11] as u16) >> 2) as u8;
             out[d + 1] = ((rgba[p00 + 1] as u16 + rgba[p10 + 1] as u16 + rgba[p01 + 1] as u16 + rgba[p11 + 1] as u16) >> 2) as u8;
             out[d + 2] = ((rgba[p00 + 2] as u16 + rgba[p10 + 2] as u16 + rgba[p01 + 2] as u16 + rgba[p11 + 2] as u16) >> 2) as u8;
             out[d + 3] = 255;
+            x += 1;
         }
     }
     Some((out, nw, nh))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[target_feature(enable = "simd128")]
+unsafe fn average_rgba_2x_pair_simd(row0: *const u8, row1: *const u8, dst: *mut u8) {
+    use core::arch::wasm32::{
+        i8x16_shuffle, u16x8_add, u16x8_extend_high_u8x16, u16x8_extend_low_u8x16,
+        u16x8_shr, u8x16_narrow_i16x8, v128_load, v128_store,
+    };
+
+    let top = v128_load(row0 as *const _);
+    let bottom = v128_load(row1 as *const _);
+    let top_rights = i8x16_shuffle::<4, 5, 6, 7, 4, 5, 6, 7, 12, 13, 14, 15, 12, 13, 14, 15>(top, top);
+    let bottom_rights = i8x16_shuffle::<4, 5, 6, 7, 4, 5, 6, 7, 12, 13, 14, 15, 12, 13, 14, 15>(bottom, bottom);
+
+    let top_left_sum = u16x8_add(u16x8_extend_low_u8x16(top), u16x8_extend_low_u8x16(top_rights));
+    let top_right_sum = u16x8_add(u16x8_extend_high_u8x16(top), u16x8_extend_high_u8x16(top_rights));
+    let bottom_left_sum = u16x8_add(u16x8_extend_low_u8x16(bottom), u16x8_extend_low_u8x16(bottom_rights));
+    let bottom_right_sum = u16x8_add(u16x8_extend_high_u8x16(bottom), u16x8_extend_high_u8x16(bottom_rights));
+
+    let top_pair = i8x16_shuffle::<0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19, 20, 21, 22, 23>(
+        top_left_sum,
+        top_right_sum,
+    );
+    let bottom_pair = i8x16_shuffle::<0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19, 20, 21, 22, 23>(
+        bottom_left_sum,
+        bottom_right_sum,
+    );
+    let average = u16x8_shr(u16x8_add(top_pair, bottom_pair), 2);
+    let packed = u8x16_narrow_i16x8(average, average);
+    let mut lanes = [0u8; 16];
+    v128_store(lanes.as_mut_ptr() as *mut _, packed);
+    core::ptr::copy_nonoverlapping(lanes.as_ptr(), dst, 8);
+    *dst.add(3) = 255;
+    *dst.add(7) = 255;
 }
 
 #[no_mangle]
@@ -494,6 +605,38 @@ pub extern "C" fn wasm_downsample_rgba(
     let src = unsafe { slice::from_raw_parts(src_ptr, src_len) };
     let dst = unsafe { slice::from_raw_parts_mut(dst_ptr, dst_len) };
 
+    if src_w == dst_w * 2 && src_h == dst_h * 2 {
+        for dy in 0..dst_h {
+            let row0 = dy * 2 * src_w * 4;
+            let row1 = row0 + src_w * 4;
+            for dx in 0..dst_w {
+                let p00 = row0 + dx * 8;
+                let p10 = p00 + 4;
+                let p01 = row1 + dx * 8;
+                let p11 = p01 + 4;
+                let out_i = (dy * dst_w + dx) * 4;
+                for channel in 0..4 {
+                    let sum = src[p00 + channel] as u16
+                        + src[p10 + channel] as u16
+                        + src[p01 + channel] as u16
+                        + src[p11 + channel] as u16;
+                    dst[out_i + channel] = (sum >> 2) as u8;
+                }
+            }
+        }
+        return dst_ptr;
+    }
+
+    let mut x_spans = [(0usize, 0usize, 0usize); MAX_DIM];
+    for dx in 0..dst_w {
+        let sx0 = (dx * src_w) / dst_w;
+        let mut sx1 = ((dx + 1) * src_w) / dst_w;
+        if sx1 <= sx0 {
+            sx1 = (sx0 + 1).min(src_w);
+        }
+        x_spans[dx] = (sx0, sx1, sx1 - sx0);
+    }
+
     for dy in 0..dst_h {
         let sy0 = (dy * src_h) / dst_h;
         let mut sy1 = ((dy + 1) * src_h) / dst_h;
@@ -501,29 +644,23 @@ pub extern "C" fn wasm_downsample_rgba(
             sy1 = (sy0 + 1).min(src_h);
         }
         for dx in 0..dst_w {
-            let sx0 = (dx * src_w) / dst_w;
-            let mut sx1 = ((dx + 1) * src_w) / dst_w;
-            if sx1 <= sx0 {
-                sx1 = (sx0 + 1).min(src_w);
-            }
-            let mut sr = 0u32;
-            let mut sg = 0u32;
-            let mut sb = 0u32;
-            let mut sa = 0u32;
-            let mut cnt = 0u32;
+            let (sx0, sx1, x_count) = x_spans[dx];
+            let mut sr = 0u64;
+            let mut sg = 0u64;
+            let mut sb = 0u64;
+            let mut sa = 0u64;
             for sy in sy0..sy1 {
                 let row = sy * src_w;
                 for sx in sx0..sx1 {
                     let i = (row + sx) * 4;
-                    sr += src[i] as u32;
-                    sg += src[i + 1] as u32;
-                    sb += src[i + 2] as u32;
-                    sa += src[i + 3] as u32;
-                    cnt += 1;
+                    sr += src[i] as u64;
+                    sg += src[i + 1] as u64;
+                    sb += src[i + 2] as u64;
+                    sa += src[i + 3] as u64;
                 }
             }
             let out_i = (dy * dst_w + dx) * 4;
-            let div = cnt.max(1);
+            let div = (x_count * (sy1 - sy0)).max(1) as u64;
             dst[out_i] = (sr / div) as u8;
             dst[out_i + 1] = (sg / div) as u8;
             dst[out_i + 2] = (sb / div) as u8;
@@ -656,13 +793,13 @@ pub extern "C" fn wasm_analyze_dominant_color(
     let step = (pixel_count / 4096).max(1);
     let mut luma_sum = 0u64;
     let mut luma_count = 0u64;
-    let mut light_x_sum = 0.0f32;
-    let mut light_y_sum = 0.0f32;
-    let mut light_w_sum = 0.0f32;
-    let inv_w = 1.0f32 / (width as f32);
-    let inv_h = 1.0f32 / (height as f32);
+    let mut light_x_sum = 0i64;
+    let mut light_y_sum = 0i64;
+    let mut light_w_sum = 0u64;
 
     let mut idx = 0usize;
+    let mut sample_x = 0usize;
+    let mut sample_y = 0usize;
     while idx < pixel_count {
         let i = idx * 4;
         let r = rgba[i] as u32;
@@ -674,12 +811,12 @@ pub extern "C" fn wasm_analyze_dominant_color(
             luma_sum += luma as u64;
             luma_count += 1;
 
-            let lw = (luma * luma) as f32;
-            if lw > 64.0 {
-                let px = (((idx % width) as f32) + 0.5) * inv_w * 2.0 - 1.0;
-                let py = (((idx / width) as f32) + 0.5) * inv_h * 2.0 - 1.0;
-                light_x_sum += px * lw;
-                light_y_sum += py * lw;
+            let lw = (luma * luma) as u64;
+            if lw > 64 {
+                let px2 = (sample_x * 2 + 1) as i64 - width as i64;
+                let py2 = (sample_y * 2 + 1) as i64 - height as i64;
+                light_x_sum += px2 * lw as i64;
+                light_y_sum += py2 * lw as i64;
                 light_w_sum += lw;
             }
 
@@ -691,18 +828,26 @@ pub extern "C" fn wasm_analyze_dominant_color(
                 let weight = 8 + ((sat_w * sat_w) >> 7);
                 let bucket = (((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4)) as usize;
                 let base = bucket * 4;
-                hist[base] = hist[base].saturating_add(weight);
-                hist[base + 1] = hist[base + 1].saturating_add(r * weight);
-                hist[base + 2] = hist[base + 2].saturating_add(g * weight);
-                hist[base + 3] = hist[base + 3].saturating_add(b * weight);
+                hist[base] += weight;
+                hist[base + 1] += r * weight;
+                hist[base + 2] += g * weight;
+                hist[base + 3] += b * weight;
             }
         }
         idx += step;
+        if idx < pixel_count {
+            sample_x += step;
+            while sample_x >= width {
+                sample_x -= width;
+                sample_y += 1;
+            }
+        }
     }
 
-    let light_angle_deg: u32 = if light_w_sum > 0.0 {
-        let cx = light_x_sum / light_w_sum;
-        let cy = light_y_sum / light_w_sum;
+    let light_angle_deg: u32 = if light_w_sum > 0 {
+        let weight = light_w_sum as f32;
+        let cx = (light_x_sum as f32) / (weight * width as f32);
+        let cy = (light_y_sum as f32) / (weight * height as f32);
         let mag2 = cx * cx + cy * cy;
         if mag2 > 0.0064 {
             // Gradient shines away from bright centroid: vector = (-cx, -cy), CSS 0deg = up (0, -1)
@@ -804,7 +949,13 @@ fn sqrt_f32(x: f32) -> f32 {
 }
 
 #[inline]
-fn sdf_squircle_box(px: f32, py: f32, half_w: f32, half_h: f32, radius: f32) -> f32 {
+fn sdf_squircle_box(
+    px: f32,
+    py: f32,
+    half_w: f32,
+    half_h: f32,
+    radius: f32,
+) -> (f32, f32, f32, f32) {
     let r = radius.max(1.0);
     let qx = px.abs() - (half_w - r);
     let qy = py.abs() - (half_h - r);
@@ -815,13 +966,42 @@ fn sdf_squircle_box(px: f32, py: f32, half_w: f32, half_h: f32, radius: f32) -> 
         let nx2 = nx * nx;
         let ny2 = ny * ny;
         let l4 = sqrt_f32(sqrt_f32(nx2 * nx2 + ny2 * ny2));
-        return r * (l4 - 1.0);
+        return (r * (l4 - 1.0), qx, qy, l4);
     }
     let ox = if qx > 0.0 { qx } else { 0.0 };
     let oy = if qy > 0.0 { qy } else { 0.0 };
     let inside = if qx > qy { qx } else { qy };
     let clamp_in = if inside < 0.0 { inside } else { 0.0 };
-    ox + oy + clamp_in - r
+    (ox + oy + clamp_in - r, qx, qy, 0.0)
+}
+
+#[inline]
+fn sdf_squircle_gradient(px: f32, py: f32, qx: f32, qy: f32, radius: f32, l4: f32) -> (f32, f32) {
+    if qx > 0.0 && qy > 0.0 {
+        let r = radius.max(1.0);
+        let nx = qx / r;
+        let ny = qy / r;
+        let denom = (l4 * l4 * l4).max(0.000001);
+        let mut gx = (nx * nx * nx) / denom;
+        let mut gy = (ny * ny * ny) / denom;
+        if px < 0.0 {
+            gx = -gx;
+        }
+        if py < 0.0 {
+            gy = -gy;
+        }
+        return (gx, gy);
+    }
+    let (gx, gy) = if qx > 0.0 {
+        (if px < 0.0 { -1.0 } else { 1.0 }, 0.0)
+    } else if qy > 0.0 {
+        (0.0, if py < 0.0 { -1.0 } else { 1.0 })
+    } else if qx > qy {
+        (if px < 0.0 { -1.0 } else { 1.0 }, 0.0)
+    } else {
+        (0.0, if py < 0.0 { -1.0 } else { 1.0 })
+    };
+    (gx, gy)
 }
 
 /// Generates an RGBA 2D Squircle SDF lens displacement map for SVG <feDisplacementMap>
@@ -860,20 +1040,18 @@ pub extern "C" fn wasm_generate_sdf_lens_rgba(
         let py = (y as f32) + 0.5 - cy;
         for x in 0..width {
             let px = (x as f32) + 0.5 - cx;
-            let d = sdf_squircle_box(px, py, half_w, half_h, r);
+            let (d, qx, qy, l4) = sdf_squircle_box(px, py, half_w, half_h, r);
             let inset = -d;
 
             let mut dx = 0.0f32;
             let mut dy = 0.0f32;
             if inset >= 0.0 && inset < bev {
-                let gx = sdf_squircle_box(px + 1.0, py, half_w, half_h, r)
-                    - sdf_squircle_box(px - 1.0, py, half_w, half_h, r);
-                let gy = sdf_squircle_box(px, py + 1.0, half_w, half_h, r)
-                    - sdf_squircle_box(px, py - 1.0, half_w, half_h, r);
+                let (gx, gy) = sdf_squircle_gradient(px, py, qx, qy, r, l4);
                 let glen = sqrt_f32(gx * gx + gy * gy);
                 if glen > 0.0001 {
-                    let nx = gx / glen;
-                    let ny = gy / glen;
+                    let inv_glen = 1.0 / glen;
+                    let nx = (gx * inv_glen).clamp(-1.0, 1.0);
+                    let ny = (gy * inv_glen).clamp(-1.0, 1.0);
                     let t = (inset / bev).clamp(0.0, 1.0);
                     let edge = 1.0 - t;
                     let quad_slope = edge * edge;

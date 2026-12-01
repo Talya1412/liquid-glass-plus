@@ -16,6 +16,7 @@ import { decodeTexPayloadToPng } from "./texCodec";
 
 const animatedGifCache = new Map<string, boolean>();
 const decodedPngCache = new Map<string, Buffer>();
+let decodedPngCacheBytes = 0;
 const sceneAssetCache = new Map<string, { mtimeMs: number; asset: SceneFullAsset | null; }>();
 const sceneAudioCache = new Map<string, { mtimeMs: number; asset: SceneAudioAsset | null; }>();
 const pkgHeaderCache = new Map<string, {
@@ -24,6 +25,31 @@ const pkgHeaderCache = new Map<string, {
     entries: PkgEntry[];
     entryMap: Map<string, PkgEntry>;
 }>();
+
+function readSyncAt(fd: number, buffer: Buffer, offset: number, length: number, position: number): number {
+    let bytesRead = 0;
+    while (bytesRead < length) {
+        const n = fs.readSync(fd, buffer, offset + bytesRead, length - bytesRead, position + bytesRead);
+        if (n <= 0) break;
+        bytesRead += n;
+    }
+    return bytesRead;
+}
+
+function cacheDecodedPng(key: string, png: Buffer): void {
+    const previous = decodedPngCache.get(key);
+    if (previous) decodedPngCacheBytes -= previous.length;
+    decodedPngCache.delete(key);
+    decodedPngCache.set(key, png);
+    decodedPngCacheBytes += png.length;
+    while (decodedPngCache.size > 12 || decodedPngCacheBytes > 64 * 1024 * 1024) {
+        const oldest = decodedPngCache.keys().next();
+        if (oldest.done) break;
+        const value = decodedPngCache.get(oldest.value);
+        decodedPngCacheBytes -= value?.length || 0;
+        decodedPngCache.delete(oldest.value);
+    }
+}
 
 /** Parse and cache PKGV table-of-contents with O(1) lowercase lookup. */
 export function parsePkgHeader(pkgPath: string): {
@@ -45,15 +71,25 @@ export function parsePkgHeader(pkgPath: string): {
 
     const fd = fs.openSync(pkgPath, "r");
     try {
-        const ladder = [131072, 1024 * 1024, 8 * 1024 * 1024];
-        for (const bufSize of ladder) {
-            const hdr = Buffer.allocUnsafe(bufSize);
-            const bytesRead = fs.readSync(fd, hdr, 0, hdr.length, 0);
+        const maxHeaderBytes = 8 * 1024 * 1024;
+        let hdr = Buffer.allocUnsafe(128 * 1024);
+        let bytesRead = readSyncAt(fd, hdr, 0, hdr.length, 0);
+        for (;;) {
             if (bytesRead < 16) return null;
             let pos = 0;
             const vLen = hdr.readUInt32LE(pos);
             pos += 4;
-            if (vLen > 32 || pos + vLen + 4 > bytesRead) return null;
+            if (vLen > 32) return null;
+            if (pos + vLen + 4 > bytesRead) {
+                if (bytesRead < hdr.length || hdr.length >= maxHeaderBytes) return null;
+                const next = Buffer.allocUnsafe(Math.min(hdr.length * 8, maxHeaderBytes));
+                hdr.copy(next, 0, 0, bytesRead);
+                const previousLength = hdr.length;
+                hdr = next;
+                bytesRead += readSyncAt(fd, hdr, bytesRead, hdr.length - bytesRead, bytesRead);
+                if (hdr.length <= previousLength) return null;
+                continue;
+            }
             const ver = hdr.toString("ascii", pos, pos + vLen);
             if (!ver.startsWith("PKGV")) return null;
             pos += vLen;
@@ -85,23 +121,27 @@ export function parsePkgHeader(pkgPath: string): {
                 entries.push(item);
                 entryMap.set(name.toLowerCase(), item);
             }
-            if (!truncated || bytesRead < bufSize) {
+            if (!truncated) {
                 setBoundedCache(pkgHeaderCache, cacheKey, { mtimeMs, dataStart: pos, entries, entryMap }, 24);
                 return { dataStart: pos, entries, entryMap };
             }
+            if (bytesRead < hdr.length || hdr.length >= maxHeaderBytes) return null;
+            const next = Buffer.allocUnsafe(Math.min(hdr.length * 8, maxHeaderBytes));
+            hdr.copy(next, 0, 0, bytesRead);
+            const previousLength = hdr.length;
+            hdr = next;
+            bytesRead += readSyncAt(fd, hdr, bytesRead, hdr.length - bytesRead, bytesRead);
+            if (hdr.length <= previousLength) return null;
         }
-        return null;
     } finally {
         fs.closeSync(fd);
     }
 }
 
-/** Inspect a TEXV/TEXI/TEXB header inside an open PKGV descriptor. */
-export function inspectTexHeader(fd: number, absStart: number, entrySize: number): TexHeaderInfo | null {
+function inspectTexHeaderInto(fd: number, absStart: number, entrySize: number, buf: Buffer): TexHeaderInfo | null {
     const readLen = Math.min(entrySize, 256);
     if (readLen < 48) return null;
-    const buf = Buffer.alloc(readLen);
-    fs.readSync(fd, buf, 0, readLen, absStart);
+    if (buf.length < readLen || readSyncAt(fd, buf, 0, readLen, absStart) !== readLen) return null;
     let p = 0;
     const readZStr = () => {
         let e = p;
@@ -175,6 +215,13 @@ export function inspectTexHeader(fd: number, absStart: number, entrySize: number
     };
 }
 
+/** Inspect a TEXV/TEXI/TEXB header inside an open PKGV descriptor. */
+export function inspectTexHeader(fd: number, absStart: number, entrySize: number): TexHeaderInfo | null {
+    const readLen = Math.min(entrySize, 256);
+    if (readLen < 48) return null;
+    return inspectTexHeaderInto(fd, absStart, entrySize, Buffer.allocUnsafe(readLen));
+}
+
 /** Resolve the highest-scoring primary visual asset (embedded MP4 or main TEX) from scene.pkg. */
 export function resolvePrimarySceneAsset(pkgPath: string): SceneFullAsset | null {
     try {
@@ -195,13 +242,31 @@ export function resolvePrimarySceneAsset(pkgPath: string): SceneFullAsset | null
             let canvasW = 1920;
             let canvasH = 1080;
             const preferredTexOrder: string[] = [];
+            const jsonCache = new Map<string, Record<string, any> | null>();
+            const readJsonEntry = (entry: PkgEntry): Record<string, any> | null => {
+                const key = entry.name.toLowerCase();
+                if (jsonCache.has(key)) return jsonCache.get(key) || null;
+                let parsed: Record<string, any> | null = null;
+                try {
+                    const buf = Buffer.allocUnsafe(entry.size);
+                    if (readSyncAt(fd, buf, 0, entry.size, pkg.dataStart + entry.offset) === entry.size) {
+                        const value = JSON.parse(buf.toString("utf8")) as unknown;
+                        if (value && typeof value === "object" && !Array.isArray(value)) {
+                            parsed = value as Record<string, any>;
+                        }
+                    }
+                } catch {
+                    // Keep malformed entries cached as null to avoid rereading them.
+                }
+                jsonCache.set(key, parsed);
+                return parsed;
+            };
 
             const sjEntry = entryMap.get("scene.json");
             if (sjEntry && sjEntry.size < 512 * 1024) {
-                const sjBuf = Buffer.alloc(sjEntry.size);
-                fs.readSync(fd, sjBuf, 0, sjEntry.size, pkg.dataStart + sjEntry.offset);
                 try {
-                    const sj = JSON.parse(sjBuf.toString("utf8")) as Record<string, any>;
+                    const sj = readJsonEntry(sjEntry);
+                    if (!sj) throw new Error("Invalid scene JSON");
                     canvasW = Number(sj.general?.orthogonalprojection?.width) || 1920;
                     canvasH = Number(sj.general?.orthogonalprojection?.height) || 1080;
                     const objs = Array.isArray(sj.objects) ? sj.objects : [];
@@ -210,17 +275,15 @@ export function resolvePrimarySceneAsset(pkgPath: string): SceneFullAsset | null
                         if (/solidlayer|particle|effect/i.test(obj.image)) continue;
                         const modelEntry = entryMap.get(obj.image.toLowerCase());
                         if (!modelEntry || modelEntry.size > 64 * 1024) continue;
-                        const mBuf = Buffer.alloc(modelEntry.size);
-                        fs.readSync(fd, mBuf, 0, modelEntry.size, pkg.dataStart + modelEntry.offset);
                         try {
-                            const modelJson = JSON.parse(mBuf.toString("utf8")) as Record<string, any>;
+                            const modelJson = readJsonEntry(modelEntry);
+                            if (!modelJson) continue;
                             const matPath = modelJson.material;
                             if (typeof matPath !== "string") continue;
                             const matEntry = entryMap.get(matPath.toLowerCase());
                             if (!matEntry || matEntry.size > 64 * 1024) continue;
-                            const matBuf = Buffer.alloc(matEntry.size);
-                            fs.readSync(fd, matBuf, 0, matEntry.size, pkg.dataStart + matEntry.offset);
-                            const matJson = JSON.parse(matBuf.toString("utf8")) as Record<string, any>;
+                            const matJson = readJsonEntry(matEntry);
+                            if (!matJson) continue;
                             const texName = matJson.passes?.[0]?.textures?.[0];
                             if (typeof texName === "string") {
                                 preferredTexOrder.push(`materials/${texName}.tex`.toLowerCase());
@@ -234,6 +297,11 @@ export function resolvePrimarySceneAsset(pkgPath: string): SceneFullAsset | null
                 }
             }
 
+            const preferredTexIndex = new Map<string, number>();
+            for (let i = 0; i < preferredTexOrder.length; i++) {
+                const key = preferredTexOrder[i];
+                if (!preferredTexIndex.has(key)) preferredTexIndex.set(key, i);
+            }
             const texCandidates = pkg.entries
                 .filter(e =>
                     e.name.toLowerCase().endsWith(".tex")
@@ -241,8 +309,8 @@ export function resolvePrimarySceneAsset(pkgPath: string): SceneFullAsset | null
                     && e.size > 50_000
                 )
                 .sort((a, b) => {
-                    const idxA = preferredTexOrder.indexOf(a.name.toLowerCase());
-                    const idxB = preferredTexOrder.indexOf(b.name.toLowerCase());
+                    const idxA = preferredTexIndex.get(a.name.toLowerCase()) ?? -1;
+                    const idxB = preferredTexIndex.get(b.name.toLowerCase()) ?? -1;
                     if (idxA !== -1 || idxB !== -1) {
                         if (idxA === -1) return 1;
                         if (idxB === -1) return -1;
@@ -253,10 +321,11 @@ export function resolvePrimarySceneAsset(pkgPath: string): SceneFullAsset | null
 
             let best: SceneFullAsset | null = null;
             let bestScore = -1;
+            const texHeaderBuffer = Buffer.allocUnsafe(256);
 
             for (const cand of texCandidates.slice(0, 6)) {
                 const absStart = pkg.dataStart + cand.offset;
-                const info = inspectTexHeader(fd, absStart, cand.size);
+                const info = inspectTexHeaderInto(fd, absStart, cand.size, texHeaderBuffer);
                 if (!info) continue;
                 const w = info.imgW || info.mipW;
                 const h = info.imgH || info.mipH;
@@ -268,7 +337,7 @@ export function resolvePrimarySceneAsset(pkgPath: string): SceneFullAsset | null
                 else if (info.kind === "png" || info.kind === "jpg" || info.kind === "webp") score += 600;
                 else score += 300;
 
-                const prefIdx = preferredTexOrder.indexOf(cand.name.toLowerCase());
+                const prefIdx = preferredTexIndex.get(cand.name.toLowerCase()) ?? -1;
                 if (prefIdx === 0) score += 250;
                 else if (prefIdx > 0) score += 120;
 
@@ -367,7 +436,7 @@ export function getDecodedPngFromPkg(pkgPath: string, entryName: string): Buffer
 
         const png = decodeTexPayloadToPng(payload, info);
         if (!png) return null;
-        setBoundedCache(decodedPngCache, key, png, 3);
+        cacheDecodedPng(key, png);
         return png;
     } finally {
         fs.closeSync(fd);
@@ -432,6 +501,7 @@ export function checkAnimatedGif(filePath: string): boolean {
 export function clearPkgReaderCaches(): void {
     animatedGifCache.clear();
     decodedPngCache.clear();
+    decodedPngCacheBytes = 0;
     sceneAssetCache.clear();
     sceneAudioCache.clear();
     pkgHeaderCache.clear();

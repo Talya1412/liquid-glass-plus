@@ -32,7 +32,11 @@ export function tr(lang: UiLang, en: string, vi: string): string {
     return lang === "vi" ? vi : en;
 }
 
-export const VI_SETTINGS: Record<string, { d: string; o?: Record<string, string>; }> = {
+type ViSettingDefs = Record<string, { d: string; o?: Record<string, string>; }>;
+let viSettingsCache: ViSettingDefs | undefined;
+
+function getViSettings(): ViSettingDefs {
+    return viSettingsCache || (viSettingsCache = {
     videoUrl: { d: "Link video l\u1EB7p (mp4/webm) d\u00F9ng cho ch\u1EBF \u0111\u1ED9 T\u1ED1i v\u00E0 l\u00E0m d\u1EF1 ph\u00F2ng" },
     lightVideoUrl: { d: "Link video ri\u00EAng khi Discord \u1EDF giao di\u1EC7n S\u00E1ng (\u0111\u1EC3 tr\u1ED1ng s\u1EBD d\u00F9ng chung video ch\u00EDnh)" },
     brightness: { d: "\u0110\u1ED9 s\u00E1ng video (gi\u1EA3m xu\u1ED1ng gi\u00FAp ch\u1EEF tr\u00EAn k\u00EDnh d\u1EC5 \u0111\u1ECDc h\u01A1n)" },
@@ -108,7 +112,7 @@ export const VI_SETTINGS: Record<string, { d: string; o?: Record<string, string>
         "fxaa": "FXAA (Vi\u1EC1n m\u01B0\u1EE3t)",
         "msaa2": "MSAA 2x (H\u00ECnh kh\u1ED1i s\u1EAFc n\u00E9t)"
     } },
-    weSyncAccentColor: { d: "\u0110\u1ED3ng b\u1ED9 m\u00E0u nh\u1EA5n Liquid Glass+ (--dapple-accent) theo schemecolor c\u1EE7a t\u1EEBng h\u00ECnh n\u1EC1n WE" },
+    weSyncAccentColor: { d: "\u0110\u1ED3ng b\u1ED9 m\u00E0u nh\u1EA5n Liquid Glass+ (--lg-accent) theo schemecolor c\u1EE7a t\u1EEBng h\u00ECnh n\u1EC1n WE" },
     weAudioSync: { d: "B\u1EAFt \u00E2m thanh th\u1EADt c\u1EE7a m\u00E1y t\u00EDnh Windows qua Rust WASAPI loopback cho scene nh\u1EA1y theo \u00E2m thanh" },
     weMediaSync: { d: "Chuy\u1EC3n b\u00E0i h\u00E1t, \u1EA3nh b\u00ECa v\u00E0 tr\u1EA1ng th\u00E1i ph\u00E1t t\u1EEB Spotify / Discord Now Playing sang h\u00ECnh n\u1EC1n WE" },
     weRotationMinutes: { d: "T\u1EF1 \u0111\u1ED9ng xoay v\u00F2ng c\u00E1c h\u00ECnh n\u1EC1n trong th\u01B0 vi\u1EC7n Wallpaper Engine theo th\u1EDDi gian", o: {
@@ -137,7 +141,7 @@ export const VI_SETTINGS: Record<string, { d: string; o?: Record<string, string>
     enableClickRipple: { d: "Hi\u1EC7n g\u1EE3n s\u00F3ng s\u1ED1c m\u00E0u khi click tr\u00EAn giao di\u1EC7n Discord & Control Deck" },
     weMonitor: { d: "ID m\u00E0n h\u00ECnh Wallpaper Engine c\u1EA7n d\u00F9ng (\u0111\u1EC3 'auto' ho\u1EB7c nh\u1EADp v\u00ED d\u1EE5 Monitor0, Monitor1)" },
     weCustomPath: { d: "\u0110\u01B0\u1EDDng d\u1EABn t\u00F9y ch\u1ECDn t\u1EDBi th\u01B0 m\u1EE5c Wallpaper Engine ho\u1EB7c config.json (\u0111\u1EC3 tr\u1ED1ng \u0111\u1EC3 t\u1EF1 d\u00F2 theo Steam)" },
-    standaloneGlassShell: { d: "\u0110\u1ED9 trong su\u1ED1t k\u00EDnh Liquid Glass t\u00EDch h\u1EE3p khi kh\u00F4ng d\u00F9ng theme k\u00EDnh b\u00EAn ngo\u00E0i (Dapple / LiquidGlass-Plus)", o: {
+    standaloneGlassShell: { d: "\u0110\u1ED9 trong su\u1ED1t k\u00EDnh Liquid Glass t\u00EDch h\u1EE3p khi kh\u00F4ng d\u00F9ng theme k\u00EDnh b\u00EAn ngo\u00E0i", o: {
         "auto": "T\u1EF1 \u0111\u1ED9ng - T\u1EF1 b\u1EADt khi kh\u00F4ng c\u00F3 theme trong su\u1ED1t n\u00E0o (Khuy\u00EAn d\u00F9ng)",
         "on": "Lu\u00F4n b\u1EADt - Lu\u00F4n d\u00F9ng c\u00E1c khung k\u00EDnh m\u1EDD t\u00EDch h\u1EE3p",
         "off": "T\u1EAFt - Ch\u1EC9 hi\u1EC7n h\u00ECnh n\u1EC1n (d\u00F9ng theme ri\u00EAng c\u1EE7a b\u1EA1n)"
@@ -150,9 +154,22 @@ export const VI_SETTINGS: Record<string, { d: string; o?: Record<string, string>
     autoCheckUpdates: { d: "T\u1EF1 \u0111\u1ED9ng ki\u1EC3m tra b\u1EA3n c\u1EADp nh\u1EADt VideoWallpaper & Liquid Glass+ t\u1EEB GitHub khi kh\u1EDFi \u0111\u1ED9ng Discord" },
     autoInstallUpdates: { d: "T\u1EF1 \u0111\u1ED9ng t\u1EA3i v\u1EC1, build l\u1EA1i Equicord v\u00E0 kh\u1EDFi \u0111\u1ED9ng l\u1EA1i Discord ngay khi ph\u00E1t hi\u1EC7n c\u1EADp nh\u1EADt m\u1EDBi" },
     equicordDir: { d: "\u0110\u01B0\u1EDDng d\u1EABn th\u01B0 m\u1EE5c Equicord tr\u00EAn m\u00E1y \u0111\u1EC3 auto-update build l\u1EA1i (\u0111\u1EC3 tr\u1ED1ng \u0111\u1EC3 t\u1EF1 d\u00F2)" }
-};
+    });
+}
 
-const VI_EXACT: Record<string, string> = {
+export const VI_SETTINGS: ViSettingDefs = new Proxy({} as ViSettingDefs, {
+    get: (_target, key) => getViSettings()[String(key)],
+    has: (_target, key) => String(key) in getViSettings(),
+    ownKeys: () => Reflect.ownKeys(getViSettings()),
+    getOwnPropertyDescriptor: (_target, key) => {
+        const value = getViSettings()[String(key)];
+        return value ? { configurable: true, enumerable: true, value } : undefined;
+    }
+});
+
+let viExactCache: Record<string, string> | undefined;
+function getViExact(): Record<string, string> {
+    return viExactCache || (viExactCache = {
     "Initializing": "\u0110ang kh\u1EDFi t\u1EA1o",
     "Buffering...": "\u0110ang \u0111\u1EC7m...",
     "WE Live WebGL": "WE Live WebGL",
@@ -196,9 +213,12 @@ const VI_EXACT: Record<string, string> = {
     "Sync from Wallpaper Engine": "\u0110\u1ED3ng b\u1ED9 t\u1EEB Wallpaper Engine",
     "Next Wallpaper Engine Scene": "Scene Wallpaper Engine k\u1EBF ti\u1EBFp",
     "Saved Video Wallpapers": "H\u00ECnh n\u1EC1n video \u0111\u00E3 l\u01B0u"
-};
+    });
+}
 
-const VI_PATTERNS: Array<[RegExp, string]> = [
+let viPatternsCache: Array<[RegExp, string]> | undefined;
+function getViPatterns(): Array<[RegExp, string]> {
+    return viPatternsCache || (viPatternsCache = [
     [/^Restored WE properties for (.+)$/, "\u0110\u00E3 kh\u00F4i ph\u1EE5c thu\u1ED9c t\u00EDnh WE cho $1"],
     [/^WebGL fallback for "(.+)": switched to (.+)$/, "WebGL kh\u00F4ng kh\u1EA3 d\u1EE5ng cho \"$1\": \u0111\u00E3 chuy\u1EC3n sang $2"],
     [/^Wallpaper "(.+)" has no supported video or preview asset$/, "H\u00ECnh n\u1EC1n \"$1\" kh\u00F4ng c\u00F3 video ho\u1EB7c \u1EA3nh preview \u0111\u01B0\u1EE3c h\u1ED7 tr\u1EE3"],
@@ -215,9 +235,12 @@ const VI_PATTERNS: Array<[RegExp, string]> = [
     [/^Added to WE favorites: (.+)$/, "\u0110\u00E3 th\u00EAm v\u00E0o y\u00EAu th\u00EDch WE: $1"],
     [/^Removed from WE favorites: (.+)$/, "\u0110\u00E3 b\u1ECF kh\u1ECFi y\u00EAu th\u00EDch WE: $1"],
     [/^Switched Wallpaper Engine scene mode to `(.+)`\.$/, "\u0110\u00E3 chuy\u1EC3n ch\u1EBF \u0111\u1ED9 scene Wallpaper Engine sang `$1`."]
-];
+    ]);
+}
 
-const STATUS_DETAIL_VI: Record<string, string> = {
+let statusDetailViCache: Record<string, string> | undefined;
+function getStatusDetailVi(): Record<string, string> {
+    return statusDetailViCache || (statusDetailViCache = {
     "Playing": "\u0110ang ph\u00E1t",
     "Paused": "\u0110\u00E3 t\u1EA1m d\u1EEBng",
     "Paused (Reduce Motion)": "T\u1EA1m d\u1EEBng (Gi\u1EA3m chuy\u1EC3n \u0111\u1ED9ng)",
@@ -232,44 +255,92 @@ const STATUS_DETAIL_VI: Record<string, string> = {
     "Error": "L\u1ED7i",
     "Idle": "\u0110ang ch\u1EDD",
     "Stopped": "\u0110\u00E3 d\u1EEBng"
-};
+    });
+}
+
+const LOCALIZATION_CACHE_LIMIT = 256;
+const runtimeLocalizationCache = new Map<string, string>();
+const statusLocalizationCache = new Map<string, string>();
+
+function readLruCache(cache: Map<string, string>, key: string): string | undefined {
+    if (!cache.has(key)) return undefined;
+    const value = cache.get(key)!;
+    cache.delete(key);
+    cache.set(key, value);
+    return value;
+}
+
+function writeLruCache(cache: Map<string, string>, key: string, value: string): string {
+    if (cache.has(key)) cache.delete(key);
+    else if (cache.size >= LOCALIZATION_CACHE_LIMIT) {
+        const oldestKey = cache.keys().next().value;
+        if (oldestKey !== undefined) cache.delete(oldestKey);
+    }
+    cache.set(key, value);
+    return value;
+}
 
 export function localizeStatusDetail(detail: string, lang: UiLang): string {
-    if (lang !== "vi") return detail;
-    return STATUS_DETAIL_VI[detail] || localizeRuntime(detail);
+    const key = `${lang}\u0000${detail}`;
+    const cached = readLruCache(statusLocalizationCache, key);
+    if (cached !== undefined) return cached;
+    const localized = lang === "vi"
+        ? getStatusDetailVi()[detail] || localizeRuntimeForLang(detail, lang)
+        : detail;
+    return writeLruCache(statusLocalizationCache, key, localized);
+}
+
+function localizeRuntimeForLang(text: string, lang: UiLang): string {
+    if (typeof text !== "string") return text;
+    const key = `${lang}\u0000${text}`;
+    const cached = readLruCache(runtimeLocalizationCache, key);
+    if (cached !== undefined) return cached;
+    let localized = text;
+    if (text && lang === "vi") {
+        const exact = getViExact()[text];
+        if (exact) localized = exact;
+        else {
+            for (const [re, tpl] of getViPatterns()) {
+                if (re.test(text)) {
+                    localized = text.replace(re, tpl);
+                    break;
+                }
+            }
+        }
+    }
+    return writeLruCache(runtimeLocalizationCache, key, localized);
 }
 
 export function localizeRuntime(text: string): string {
-    if (typeof text !== "string" || !text || getUiLang() !== "vi") return text;
-    const exact = VI_EXACT[text];
-    if (exact) return exact;
-    for (const [re, tpl] of VI_PATTERNS) {
-        if (re.test(text)) return text.replace(re, tpl);
-    }
-    return text;
+    return localizeRuntimeForLang(text, getUiLang());
 }
 
 export function localizeSettingDefs(settingsObj: unknown) {
     const defs = (settingsObj as any)?.def as Record<string, any> | undefined;
     if (!defs) return;
-    for (const [key, vi] of Object.entries(VI_SETTINGS)) {
-        const def = defs[key];
+    for (const [key, def] of Object.entries(defs)) {
         if (!def || def.__vwLocalized) continue;
         const enDesc = def.description;
         Object.defineProperty(def, "description", {
             configurable: true,
             enumerable: true,
-            get: () => (getUiLang() === "vi" ? vi.d : enDesc)
+            get: () => {
+                if (getUiLang() !== "vi") return enDesc;
+                const vi = getViSettings()[key];
+                return vi?.d || enDesc;
+            }
         });
-        if (Array.isArray(def.options) && vi.o) {
+        if (Array.isArray(def.options)) {
             for (const opt of def.options) {
-                const viLabel = vi.o[String(opt.value)];
-                if (!viLabel) continue;
                 const enLabel = opt.label;
                 Object.defineProperty(opt, "label", {
                     configurable: true,
                     enumerable: true,
-                    get: () => (getUiLang() === "vi" ? viLabel : enLabel)
+                    get: () => {
+                        if (getUiLang() !== "vi") return enLabel;
+                        const viLabel = getViSettings()[key]?.o?.[String(opt.value)];
+                        return viLabel || enLabel;
+                    }
                 });
             }
         }

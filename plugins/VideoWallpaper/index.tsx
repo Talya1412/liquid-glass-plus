@@ -25,7 +25,6 @@ import {
     ThemeStore,
     WindowStore
 } from "@webpack/common";
-import { VideoWallpaperControlDeck, WallpaperEngineSettingsPage } from "./vwControlDeck";
 import {
     ensureSdfSvgLenses,
     removeSdfSvgLenses,
@@ -61,7 +60,7 @@ import {
     syncAudioSidecarState,
     syncSceneFrameState
 } from "./vwMediaBridge";
-import { bindSettingsRuntimeHooks, settings } from "./vwSettings";
+import { bindSettingsRuntimeHooks, cancelPendingSettingsApply, settings } from "./vwSettings";
 import {
     apply,
     handleWebFrameMessage,
@@ -70,21 +69,144 @@ import {
     setWebglFallbackHandler,
     updatePlaybackState
 } from "./vwStage";
-import { getSnapshot, notifyUi, vwState } from "./vwState";
-import { Native } from "./vwTypes";
-import {
-    activateLibraryPreset,
-    checkPluginUpdate,
-    clearWeOverride,
-    handleVisibilityOrFocusSync,
-    handleWebglRuntimeFallback,
-    loadStoredData,
-    reapplyCurrentWeWallpaper,
-    rotateNextWeWallpaper,
-    syncFromWallpaperEngine,
-    syncWeAutoWatcher,
-    syncWeRotationTimer
-} from "./vwWeManager";
+import { getSnapshot, notifyUi, releaseRuntimeMediaReferences, vwState } from "./vwState";
+import { ACCENT_STYLE_ID, Native, type StandaloneMode } from "./vwTypes";
+
+type WeManagerModule = typeof import("./vwWeManager");
+let weManagerPromise: Promise<WeManagerModule> | undefined;
+let nativeVideoWarmup: Promise<void> | undefined;
+
+const DeferredVideoWallpaperControlDeck = React.lazy(() =>
+    import("./vwControlDeck").then(module => ({ default: module.VideoWallpaperControlDeck }))
+);
+const DeferredWallpaperEngineSettingsPage = React.lazy(() =>
+    import("./vwControlDeck").then(module => ({ default: module.WallpaperEngineSettingsPage }))
+);
+
+function warmNativeVideoRuntime(): Promise<void> {
+    if (!nativeVideoWarmup) {
+        nativeVideoWarmup = Promise.resolve()
+            .then(() => Native?.warmVideoWallpaperRuntime?.(settings.store.weCustomPath))
+            .then(() => {})
+            .catch(() => { nativeVideoWarmup = undefined; });
+    }
+    return nativeVideoWarmup;
+}
+
+function LazyControlDeck(props: { studio?: boolean; } = {}) {
+    React.useEffect(() => {
+        void warmNativeVideoRuntime();
+    }, []);
+    return <React.Suspense fallback={null}><DeferredVideoWallpaperControlDeck {...props} /></React.Suspense>;
+}
+
+function LazyWallpaperEngineSettingsPage() {
+    React.useEffect(() => {
+        void warmNativeVideoRuntime();
+    }, []);
+    return <React.Suspense fallback={null}><DeferredWallpaperEngineSettingsPage /></React.Suspense>;
+}
+
+function getWeManager() {
+    return weManagerPromise || (weManagerPromise = import("./vwWeManager"));
+}
+
+const activateLibraryPreset = (...args: Parameters<WeManagerModule["activateLibraryPreset"]>) =>
+    getWeManager().then(module => module.activateLibraryPreset(...args));
+const checkPluginUpdate = (...args: Parameters<WeManagerModule["checkPluginUpdate"]>) =>
+    getWeManager().then(module => module.checkPluginUpdate(...args));
+const clearWeOverride = (...args: Parameters<WeManagerModule["clearWeOverride"]>) =>
+    getWeManager().then(module => module.clearWeOverride(...args));
+const handleVisibilityOrFocusSync = (_event: Event) => {
+    if (!vwState.isPluginRunning) return;
+    void getWeManager().then(module => module.handleVisibilityOrFocusSync());
+};
+const handleWebglRuntimeFallback = (...args: Parameters<WeManagerModule["handleWebglRuntimeFallback"]>) => {
+    void getWeManager().then(module => module.handleWebglRuntimeFallback(...args));
+};
+const loadStoredData = () => getWeManager().then(module => module.loadStoredData());
+const reapplyCurrentWeWallpaper = async (...args: Parameters<WeManagerModule["reapplyCurrentWeWallpaper"]>) => {
+    await warmNativeVideoRuntime();
+    return (await getWeManager()).reapplyCurrentWeWallpaper(...args);
+};
+const rotateNextWeWallpaper = async (...args: Parameters<WeManagerModule["rotateNextWeWallpaper"]>) => {
+    await warmNativeVideoRuntime();
+    return (await getWeManager()).rotateNextWeWallpaper(...args);
+};
+const syncFromWallpaperEngine = async (...args: Parameters<WeManagerModule["syncFromWallpaperEngine"]>) => {
+    await warmNativeVideoRuntime();
+    return (await getWeManager()).syncFromWallpaperEngine(...args);
+};
+const syncWeAutoWatcher = () => {
+    if (settings.store.weAutoSync) void warmNativeVideoRuntime();
+    void getWeManager().then(module => module.syncWeAutoWatcher());
+};
+const syncWeRotationTimer = () => {
+    void getWeManager().then(module => module.syncWeRotationTimer());
+};
+let accentStateCaptured = false;
+let previousAccentToken = "";
+let previousAccentPriority = "";
+let lastPluginAccentToken: string | null = null;
+let previousAccentStyle: { element: HTMLStyleElement; parent: Node; nextSibling: Node | null; text: string; } | null = null;
+let accentSyncSignature: string | null = null;
+
+function captureAccentState() {
+    const rootStyle = document.documentElement.style;
+    previousAccentToken = rootStyle.getPropertyValue("--lg-accent");
+    previousAccentPriority = rootStyle.getPropertyPriority("--lg-accent");
+    const style = document.getElementById(ACCENT_STYLE_ID) as HTMLStyleElement | null;
+    previousAccentStyle = style?.parentNode
+        ? { element: style, parent: style.parentNode, nextSibling: style.nextSibling, text: style.textContent || "" }
+        : null;
+    lastPluginAccentToken = null;
+    accentStateCaptured = true;
+}
+
+function syncDynamicAccentIfChanged() {
+    const signature = [
+        settings.store.weSyncAccentColor,
+        settings.store.dominantAccentFallback,
+        settings.store.standaloneGlassShell,
+        vwState.activeAccentColor,
+        vwState.extractedDominantColor,
+        vwState.analyzedColorKey,
+        ThemeStore.theme
+    ].join("|");
+    if (signature === accentSyncSignature) return;
+    accentSyncSignature = signature;
+    syncDynamicAccent();
+    const currentToken = document.documentElement.style.getPropertyValue("--lg-accent");
+    if (currentToken !== previousAccentToken) lastPluginAccentToken = currentToken;
+}
+
+function restoreAccentState() {
+    if (accentStateCaptured) {
+        const rootStyle = document.documentElement.style;
+        const currentToken = rootStyle.getPropertyValue("--lg-accent");
+        if (lastPluginAccentToken !== null && currentToken === lastPluginAccentToken) {
+            if (previousAccentToken) rootStyle.setProperty("--lg-accent", previousAccentToken, previousAccentPriority);
+            else rootStyle.removeProperty("--lg-accent");
+        }
+        const currentStyle = document.getElementById(ACCENT_STYLE_ID);
+        if (previousAccentStyle) {
+            if (currentStyle && currentStyle !== previousAccentStyle.element) currentStyle.remove();
+            previousAccentStyle.element.textContent = previousAccentStyle.text;
+            if (!previousAccentStyle.element.isConnected) {
+                const next = previousAccentStyle.nextSibling?.parentNode === previousAccentStyle.parent
+                    ? previousAccentStyle.nextSibling
+                    : null;
+                previousAccentStyle.parent.insertBefore(previousAccentStyle.element, next);
+            }
+        } else {
+            currentStyle?.remove();
+        }
+    }
+    accentStateCaptured = false;
+    previousAccentStyle = null;
+    lastPluginAccentToken = null;
+    accentSyncSignature = null;
+}
 
 bindSettingsRuntimeHooks({
     apply,
@@ -94,7 +216,7 @@ bindSettingsRuntimeHooks({
     syncWeAutoWatcher,
     syncFromWallpaperEngine,
     syncSceneFrameState: () => syncSceneFrameState(),
-    syncDynamicAccent,
+    syncDynamicAccent: syncDynamicAccentIfChanged,
     syncAudioSidecarState,
     pushCurrentMediaSnapshot,
     syncWeRotationTimer,
@@ -115,6 +237,8 @@ function handleMediaStoreChange() {
 }
 
 function cleanup() {
+    vwState.isPluginRunning = false;
+    cancelPendingSettingsApply();
     WindowStore.removeChangeListener(updatePlaybackState);
     ThemeStore.removeChangeListener(apply);
     AccessibilityStore.removeChangeListener(updatePlaybackState);
@@ -136,6 +260,14 @@ function cleanup() {
     window.removeEventListener("blur", handlePointerLeaveForScene);
     vwState.reducedMotionQuery?.removeEventListener("change", updatePlaybackState);
     vwState.reducedMotionQuery = null;
+    if (vwState.mediaSyncTimer !== null) {
+        window.clearInterval(vwState.mediaSyncTimer);
+        vwState.mediaSyncTimer = null;
+    }
+    if (vwState.occlusionTimer !== null) {
+        window.clearInterval(vwState.occlusionTimer);
+        vwState.occlusionTimer = null;
+    }
     if (vwState.autoUpdateTimer !== null) {
         clearTimeout(vwState.autoUpdateTimer);
         vwState.autoUpdateTimer = null;
@@ -143,6 +275,8 @@ function cleanup() {
 
     removeFromArray(SettingsPlugin.customEntries, e => e.key === "equicord_video_wallpaper");
     resetStageStateAndDom();
+    releaseRuntimeMediaReferences();
+    restoreAccentState();
 }
 
 export default definePlugin({
@@ -154,7 +288,7 @@ export default definePlugin({
     },
     authors: [{ name: "talya1412", id: 935942283214344302n }],
     settings,
-    settingsAboutComponent: VideoWallpaperControlDeck,
+    settingsAboutComponent: LazyControlDeck,
     commands: [
         {
             name: "wallpaper",
@@ -286,12 +420,13 @@ export default definePlugin({
 
     start() {
         vwState.isPluginRunning = true;
+        captureAccentState();
         removeFromArray(SettingsPlugin.customEntries, e => e.key === "equicord_video_wallpaper");
         SettingsPlugin.customEntries.push({
             key: "equicord_video_wallpaper",
             title: "VideoWallpaper",
             panelTitle: "VideoWallpaper Studio",
-            Component: WallpaperEngineSettingsPage,
+            Component: LazyWallpaperEngineSettingsPage,
             Icon: ImageIcon
         });
         vwState.reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -330,8 +465,12 @@ export default definePlugin({
 
         vwState.occlusionTimer = window.setInterval(pollOverlayOcclusion, 1000);
 
-        void Native?.warmVideoWallpaperRuntime?.(settings.store.weCustomPath);
-        void loadStoredData();
+        void loadStoredData().then(async () => {
+            if (settings.store.weAudioSync && vwState.activeSceneItemCache?.supportsAudio) {
+                await warmNativeVideoRuntime();
+                if (vwState.isPluginRunning) void syncAudioSidecarState(true);
+            }
+        });
 
         const init = () => {
             if (!vwState.isPluginRunning) return;
@@ -344,7 +483,6 @@ export default definePlugin({
             if (settings.store.enableSdfRefraction) void ensureSdfSvgLenses();
             syncWeAutoWatcher();
             syncWeRotationTimer();
-            void syncAudioSidecarState(true);
             if (settings.store.autoCheckUpdates !== false) {
                 vwState.autoUpdateTimer = window.setTimeout(() => {
                     vwState.autoUpdateTimer = null;

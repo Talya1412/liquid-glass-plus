@@ -6,14 +6,14 @@
     gap: 12px;
     padding: 14px;
     margin-bottom: 16px;
-    border-radius: var(--dp-r-card, 20px);
+    border-radius: var(--lg-r-card, 20px);
     border: 1px solid transparent;
     background:
         linear-gradient(var(--lg-light-angle, 135deg), rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.03) 48%, rgba(255, 255, 255, 0.07) 100%) padding-box,
         linear-gradient(0deg, color-mix(in srgb, var(--background-floating, rgba(16, 20, 32, 0.72)) 58%, transparent), color-mix(in srgb, var(--background-floating, rgba(16, 20, 32, 0.72)) 58%, transparent)) padding-box,
         var(--lg-fresnel-edge, linear-gradient(135deg, rgba(255, 255, 255, 0.44), rgba(255, 255, 255, 0.06) 50%, rgba(255, 255, 255, 0.22))) border-box;
     box-shadow: var(
-        --dp-panel-shadow,
+        --lg-panel-shadow,
         inset 0 1.25px 0 rgba(255, 255, 255, 0.44),
         inset 1px 0 0 rgba(255, 255, 255, 0.22),
         inset 0 -1px 0 rgba(255, 255, 255, 0.12)
@@ -51,7 +51,7 @@
     font-weight: 600;
     letter-spacing: 0.01em;
     background: rgba(18, 22, 34, 0.45);
-    border: 1px solid var(--dp-hairline, rgba(255, 255, 255, 0.14));
+    border: 1px solid var(--lg-hairline, rgba(255, 255, 255, 0.14));
     color: var(--text-default);
 }
 
@@ -87,8 +87,8 @@
     border-radius: 16px;
     overflow: hidden;
     background: radial-gradient(circle at center, rgba(28, 38, 64, 0.52), rgba(8, 11, 20, 0.8));
-    border: 1px solid var(--dp-hairline, var(--border-subtle, rgba(255, 255, 255, 0.14)));
-    transition: border-color 150ms ease, box-shadow 150ms ease;
+    border: 1px solid var(--lg-hairline, var(--border-subtle, rgba(255, 255, 255, 0.14)));
+    transition: border-color 150ms ease;
     contain: layout paint;
 }
 
@@ -110,7 +110,7 @@
     width: calc(100% + 24px);
     height: calc(100% + 24px);
     object-fit: cover;
-    filter: blur(22px) saturate(1.25) brightness(0.75);
+    filter: blur(14px) saturate(1.25) brightness(0.75);
     opacity: 0.9;
     pointer-events: none;
 }
@@ -200,7 +200,7 @@
     padding: 4px;
     border-radius: 14px;
     background: rgba(12, 16, 28, 0.36);
-    border: 1px solid var(--dp-hairline, rgba(255, 255, 255, 0.1));
+    border: 1px solid var(--lg-hairline, rgba(255, 255, 255, 0.1));
 }
 
 .vc-vw-tab {
@@ -218,7 +218,7 @@
     font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
-    transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
+    transition: background-color 140ms ease, color 140ms ease, transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .vc-vw-tab:active {
@@ -232,7 +232,7 @@
 
 .vc-vw-tab[data-active="true"] {
     color: #fff;
-    background: color-mix(in srgb, var(--dapple-accent, var(--text-link, #0a84ff)) 32%, rgba(255, 255, 255, 0.12));
+    background: color-mix(in srgb, var(--lg-accent, var(--text-link, #0a84ff)) 32%, rgba(255, 255, 255, 0.12));
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 1px 4px rgba(0, 0, 0, 0.2);
 }
 
@@ -252,7 +252,7 @@
     padding: 12px;
     border-radius: 16px;
     background: rgba(14, 18, 30, 0.28);
-    border: 1px solid var(--dp-hairline, rgba(255, 255, 255, 0.1));
+    border: 1px solid var(--lg-hairline, rgba(255, 255, 255, 0.1));
     contain: layout style;
 }
 
@@ -299,7 +299,7 @@
     padding: 3px;
     border-radius: 12px;
     background: rgba(10, 14, 24, 0.42);
-    border: 1px solid var(--dp-hairline, rgba(255, 255, 255, 0.1));
+    border: 1px solid var(--lg-hairline, rgba(255, 255, 255, 0.1));
 }
 
 .vc-vw-seg-btn {
@@ -320,7 +320,7 @@
 
 .vc-vw-seg-btn[data-active="true"] {
     color: #fff;
-    background: color-mix(in srgb, var(--dapple-accent, var(--text-link, #0a84ff)) 55%, rgba(255, 255, 255, 0.12));
+    background: color-mix(in srgb, var(--lg-accent, var(--text-link, #0a84ff)) 55%, rgba(255, 255, 255, 0.12));
 }
 
 .vc-vw-we-toolbar {
@@ -336,12 +336,12 @@
     height: 30px;
     padding: 0 11px;
     border-radius: 11px;
-    border: 1px solid var(--dp-hairline, rgba(255, 255, 255, 0.14));
+    border: 1px solid var(--lg-hairline, rgba(255, 255, 255, 0.14));
     background: rgba(12, 16, 28, 0.44);
     color: var(--text-default);
     font-size: 12px;
     outline: none;
-    transition: border-color 140ms ease, box-shadow 140ms ease;
+    transition: border-color 140ms ease;
 }
 
 .vc-vw-name-input:focus {
@@ -379,7 +379,6 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     contain: layout paint;
-    transform: translateZ(0);
     padding-right: 4px;
 }
 
@@ -395,8 +394,7 @@
     text-align: left;
     padding: 0;
     contain: layout style paint;
-    transform: translateZ(0);
-    transition: transform 180ms cubic-bezier(0.22, 1.25, 0.36, 1), border-color 150ms ease, box-shadow 150ms ease;
+    transition: transform 180ms cubic-bezier(0.22, 1.25, 0.36, 1), border-color 150ms ease;
 }
 
 .vc-vw-we-card:hover {
@@ -410,8 +408,8 @@
 }
 
 .vc-vw-we-card[data-selected="true"] {
-    border-color: var(--dapple-accent, var(--text-link, #0a84ff));
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--dapple-accent, var(--text-link, #0a84ff)) 65%, transparent);
+    border-color: var(--lg-accent, var(--text-link, #0a84ff));
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--lg-accent, var(--text-link, #0a84ff)) 65%, transparent);
 }
 
 .vc-vw-we-thumb-wrap {
@@ -516,8 +514,8 @@
     gap: 8px;
     padding: 9px 12px;
     border-radius: 13px;
-    background: color-mix(in srgb, var(--dapple-accent, #0a84ff) 20%, rgba(16, 22, 38, 0.68));
-    border: 1px solid color-mix(in srgb, var(--dapple-accent, #0a84ff) 55%, rgba(255, 255, 255, 0.2));
+    background: color-mix(in srgb, var(--lg-accent, #0a84ff) 20%, rgba(16, 22, 38, 0.68));
+    border: 1px solid color-mix(in srgb, var(--lg-accent, #0a84ff) 55%, rgba(255, 255, 255, 0.2));
 }
 
 .vc-vw-update-copy {
@@ -670,7 +668,7 @@
     height: 28px;
     padding: 0 8px;
     border-radius: 8px;
-    border: 1px solid var(--dp-hairline, rgba(255, 255, 255, 0.14));
+    border: 1px solid var(--lg-hairline, rgba(255, 255, 255, 0.14));
     background: rgba(10, 14, 24, 0.56);
     color: var(--text-default);
     font-size: 11px;
@@ -681,7 +679,7 @@
     grid-column: 1 / -1;
     padding: 4px 2px 3px;
     margin-top: 2px;
-    border-bottom: 1px solid var(--dp-hairline, rgba(255, 255, 255, 0.12));
+    border-bottom: 1px solid var(--lg-hairline, rgba(255, 255, 255, 0.12));
     font-size: 10px;
     font-weight: 700;
     letter-spacing: 0.05em;
@@ -728,7 +726,7 @@
 
 .vc-vw-look-btn:hover {
     background: linear-gradient(var(--lg-light-angle, 145deg), rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.05));
-    border-color: color-mix(in srgb, var(--dapple-accent, #0a84ff) 55%, rgba(255, 255, 255, 0.35));
+    border-color: color-mix(in srgb, var(--lg-accent, #0a84ff) 55%, rgba(255, 255, 255, 0.35));
     transform: translateY(-1.5px);
 }
 
@@ -816,7 +814,7 @@
 }
 
 .vc-vw-lib-item[data-active="true"] {
-    border-color: var(--dapple-accent, var(--text-link, #0a84ff));
+    border-color: var(--lg-accent, var(--text-link, #0a84ff));
     background: color-mix(in srgb, var(--background-brand, #0071e3) 18%, transparent);
 }
 
@@ -881,7 +879,7 @@
     justify-content: space-between;
     gap: 8px;
     padding-top: 8px;
-    border-top: 1px solid var(--dp-hairline, rgba(255, 255, 255, 0.1));
+    border-top: 1px solid var(--lg-hairline, rgba(255, 255, 255, 0.1));
     font-size: 11px;
     color: var(--text-muted);
 }
@@ -919,7 +917,6 @@
 .vc-vw-we-card {
     transition:
         transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
-        box-shadow 200ms ease,
         border-color 200ms ease;
 }
 
@@ -930,7 +927,7 @@
     box-shadow:
         inset -0.8px -0.8px 0 rgba(78, 226, 255, 0.25),
         inset 0.8px 0.8px 0 rgba(255, 92, 178, 0.22),
-        0 6px 18px color-mix(in srgb, var(--dapple-accent, #0a84ff) 20%, transparent);
+        0 6px 18px color-mix(in srgb, var(--lg-accent, #0a84ff) 20%, transparent);
 }
 
 .vc-vw-tab:active,
@@ -967,12 +964,12 @@
 
 .vc-vw-shell-pill[data-active="true"] {
     color: var(--text-default);
-    background: color-mix(in srgb, var(--dapple-accent, #0a84ff) 20%, rgba(255, 255, 255, 0.06));
-    border-color: color-mix(in srgb, var(--dapple-accent, #0a84ff) 48%, rgba(255, 255, 255, 0.2));
+    background: color-mix(in srgb, var(--lg-accent, #0a84ff) 20%, rgba(255, 255, 255, 0.06));
+    border-color: color-mix(in srgb, var(--lg-accent, #0a84ff) 48%, rgba(255, 255, 255, 0.2));
 }
 
 .vc-vw-shell-pill:hover {
-    border-color: color-mix(in srgb, var(--dapple-accent, #0a84ff) 60%, rgba(255, 255, 255, 0.35));
+    border-color: color-mix(in srgb, var(--lg-accent, #0a84ff) 60%, rgba(255, 255, 255, 0.35));
     color: var(--text-default);
 }
 
@@ -986,7 +983,7 @@
     padding: 2px;
     border-radius: 999px;
     background: rgba(18, 22, 34, 0.45);
-    border: 1px solid var(--dp-hairline, rgba(255, 255, 255, 0.14));
+    border: 1px solid var(--lg-hairline, rgba(255, 255, 255, 0.14));
 }
 
 .vc-vw-lang-btn {
@@ -1003,7 +1000,7 @@
 }
 
 .vc-vw-lang-btn[data-active="true"] {
-    background: color-mix(in srgb, var(--dapple-accent, #0a84ff) 80%, #fff 10%);
+    background: color-mix(in srgb, var(--lg-accent, #0a84ff) 80%, #fff 10%);
     color: #fff;
 }
 
@@ -1034,8 +1031,8 @@
 .vc-vw-hint-badge:hover,
 .vc-vw-hint-badge:focus-visible {
     color: #fff;
-    background: color-mix(in srgb, var(--dapple-accent, #0a84ff) 75%, transparent);
-    border-color: color-mix(in srgb, var(--dapple-accent, #0a84ff) 85%, #fff 20%);
+    background: color-mix(in srgb, var(--lg-accent, #0a84ff) 75%, transparent);
+    border-color: color-mix(in srgb, var(--lg-accent, #0a84ff) 85%, #fff 20%);
     transform: scale(1.08);
     outline: none;
 }
@@ -1131,7 +1128,7 @@ html.theme-light .vc-vw-hint-inline {
     background: radial-gradient(
         220px circle at var(--vw-px, 50%) var(--vw-py, 50%),
         rgba(255, 255, 255, 0.90) 0%,
-        color-mix(in srgb, var(--dapple-accent, #4c8df6) 80%, #4c8df6) 26%,
+        color-mix(in srgb, var(--lg-accent, #4c8df6) 80%, #4c8df6) 26%,
         #9b72cb 54%,
         #d96570 78%,
         rgba(242, 184, 75, 0.70) 94%,
@@ -1186,13 +1183,13 @@ html.theme-light .vc-vw-hint-inline {
     padding: 11px 13px;
     border-radius: 13px;
     background: var(--lg-card-bg, rgba(255, 255, 255, 0.04));
-    border: 1px solid var(--dp-hairline, rgba(255, 255, 255, 0.11));
+    border: 1px solid var(--lg-hairline, rgba(255, 255, 255, 0.11));
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 -1px 0 rgba(0, 0, 0, 0.24);
     transition: border-color 180ms cubic-bezier(0.22, 1.25, 0.36, 1);
 }
 
 .vc-vw-setting-card:hover {
-    border-color: color-mix(in srgb, var(--dapple-accent, #0a84ff) 48%, rgba(255, 255, 255, 0.2));
+    border-color: color-mix(in srgb, var(--lg-accent, #0a84ff) 48%, rgba(255, 255, 255, 0.2));
 }
 
 .vc-vw-setting-head {
@@ -1231,7 +1228,7 @@ html.theme-light .vc-vw-hint-inline {
     border-radius: 999px;
     font-size: 11px;
     font-weight: 600;
-    border: 1px solid var(--dp-hairline, rgba(255, 255, 255, 0.14));
+    border: 1px solid var(--lg-hairline, rgba(255, 255, 255, 0.14));
     background: rgba(255, 255, 255, 0.05);
     color: var(--text-normal);
     cursor: pointer;
@@ -1239,8 +1236,8 @@ html.theme-light .vc-vw-hint-inline {
 }
 
 .vc-vw-tag-chip[data-active="true"] {
-    background: color-mix(in srgb, var(--dapple-accent, #0a84ff) 24%, transparent);
-    border-color: color-mix(in srgb, var(--dapple-accent, #0a84ff) 75%, #fff 20%);
+    background: color-mix(in srgb, var(--lg-accent, #0a84ff) 24%, transparent);
+    border-color: color-mix(in srgb, var(--lg-accent, #0a84ff) 75%, #fff 20%);
     color: #fff;
 }
 
@@ -1254,13 +1251,12 @@ html.theme-light .vc-vw-hint-inline {
     background: rgba(255, 255, 255, 0.04);
     border: 1px solid rgba(255, 255, 255, 0.1);
     contain: layout style paint;
-    transform: translateZ(0);
     transition: border-color 150ms ease, transform 180ms cubic-bezier(0.22, 1.25, 0.36, 1);
 }
 
 .vc-vw-ws-card:hover {
     transform: translateY(-2px);
-    border-color: color-mix(in srgb, var(--dapple-accent, #0a84ff) 55%, rgba(255, 255, 255, 0.3));
+    border-color: color-mix(in srgb, var(--lg-accent, #0a84ff) 55%, rgba(255, 255, 255, 0.3));
 }
 
 .vc-vw-ws-card[data-installed="true"] {
@@ -1326,16 +1322,18 @@ html.theme-light .vc-vw-hint-inline {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .vc-vw-panel * {
+    .vc-vw-panel :is(.vc-vw-surface, .vc-vw-tab, .vc-vw-seg-btn, .vc-vw-preset-card, .vc-vw-we-card, .vc-vw-shell-pill, .vc-vw-hint-badge, .vc-vw-setting-card, .vc-vw-tag-chip, .vc-vw-ws-card, .vc-vw-prism-rim),
+    .vc-vw-panel :is(.vc-vw-surface, .vc-vw-tab, .vc-vw-seg-btn, .vc-vw-preset-card, .vc-vw-we-card, .vc-vw-shell-pill, .vc-vw-hint-badge, .vc-vw-setting-card, .vc-vw-tag-chip, .vc-vw-ws-card, .vc-vw-prism-rim)::before,
+    .vc-vw-panel :is(.vc-vw-surface, .vc-vw-tab, .vc-vw-seg-btn, .vc-vw-preset-card, .vc-vw-we-card, .vc-vw-shell-pill, .vc-vw-hint-badge, .vc-vw-setting-card, .vc-vw-tag-chip, .vc-vw-ws-card, .vc-vw-prism-rim)::after {
         animation-duration: 0.01ms !important;
         animation-iteration-count: 1 !important;
         transition-duration: 0.01ms !important;
     }
 }
 
-html.reduce-motion .vc-vw-panel *,
-html.reduce-motion .vc-vw-panel *::before,
-html.reduce-motion .vc-vw-panel *::after {
+html.reduce-motion .vc-vw-panel :is(.vc-vw-surface, .vc-vw-tab, .vc-vw-seg-btn, .vc-vw-preset-card, .vc-vw-we-card, .vc-vw-shell-pill, .vc-vw-hint-badge, .vc-vw-setting-card, .vc-vw-tag-chip, .vc-vw-ws-card, .vc-vw-prism-rim),
+html.reduce-motion .vc-vw-panel :is(.vc-vw-surface, .vc-vw-tab, .vc-vw-seg-btn, .vc-vw-preset-card, .vc-vw-we-card, .vc-vw-shell-pill, .vc-vw-hint-badge, .vc-vw-setting-card, .vc-vw-tag-chip, .vc-vw-ws-card, .vc-vw-prism-rim)::before,
+html.reduce-motion .vc-vw-panel :is(.vc-vw-surface, .vc-vw-tab, .vc-vw-seg-btn, .vc-vw-preset-card, .vc-vw-we-card, .vc-vw-shell-pill, .vc-vw-hint-badge, .vc-vw-setting-card, .vc-vw-tag-chip, .vc-vw-ws-card, .vc-vw-prism-rim)::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;

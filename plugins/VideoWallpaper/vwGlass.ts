@@ -22,6 +22,17 @@ import {
     type StandaloneMode
 } from "./vwTypes";
 
+let analysisCanvas: HTMLCanvasElement | null = null;
+let analysisContext: CanvasRenderingContext2D | null = null;
+let snapshotCanvas: HTMLCanvasElement | null = null;
+let snapshotContext: CanvasRenderingContext2D | null = null;
+let externalThemeProbeAt = 0;
+let externalThemeProbeResult = false;
+let externalThemeProbeRoot: HTMLElement | null = null;
+let externalThemeProbeObserver: MutationObserver | null = null;
+let transparentShellProbeAt = 0;
+let transparentShellProbeResult = false;
+
 /** Build the scoped CSS for vanilla Discord/Equicord when Standalone Glass Shell is active. */
 export function buildStandaloneStageCss(): string {
     return [
@@ -131,7 +142,7 @@ export function buildStandaloneStageCss(): string {
         "  pointer-events: none;",
         "  z-index: 6;",
         "  opacity: 0;",
-        "  background: radial-gradient(220px circle at var(--vw-px, 50%) var(--vw-py, 50%), rgba(255, 255, 255, 0.90) 0%, color-mix(in srgb, var(--dapple-accent, #4c8df6) 82%, #4c8df6) 28%, #9b72cb 56%, #d96570 80%, transparent 100%);",
+        "  background: radial-gradient(220px circle at var(--vw-px, 50%) var(--vw-py, 50%), rgba(255, 255, 255, 0.90) 0%, color-mix(in srgb, var(--lg-accent, #0071e3) 82%, #0071e3) 28%, #9b72cb 56%, #d96570 80%, transparent 100%);",
         "  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);",
         "  -webkit-mask-composite: xor;",
         "  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);",
@@ -289,10 +300,10 @@ export function syncGlassMaterialVars() {
     const light = isLightTheme();
     const lensOverride = sdfEnabled
         ? [
-            `  --dp-control-filter: url("#vw-sdf-tool") blur(calc(8px * var(--lg-blur-scale, 1))) saturate(calc(${light ? "2.0" : "2.15"} * var(--dp-sat))) !important;`,
-            `  --dp-control-filter-tall: url("#vw-sdf-composer") blur(calc(10px * var(--lg-blur-scale, 1))) saturate(calc(${light ? "1.95" : "2.1"} * var(--dp-sat))) !important;`,
-            `  --dp-chip-filter: url("#vw-sdf-tool") blur(calc(${light ? "12px" : "11px"} * var(--lg-blur-scale, 1))) saturate(calc(${light ? "1.95" : "2.05"} * var(--dp-sat))) !important;`,
-            `  --dp-menu-filter: url("#vw-sdf-glass") blur(calc(16px * var(--lg-blur-scale, 1))) saturate(calc(${light ? "1.9" : "2.05"} * var(--dp-sat))) !important;`
+            `  --lg-control-filter: url("#vw-sdf-tool") blur(calc(8px * var(--lg-blur-scale, 1))) saturate(calc(${light ? "2.0" : "2.15"} * var(--lg-sat, 1))) !important;`,
+            `  --lg-control-filter-tall: url("#vw-sdf-composer") blur(calc(10px * var(--lg-blur-scale, 1))) saturate(calc(${light ? "1.95" : "2.1"} * var(--lg-sat, 1))) !important;`,
+            `  --lg-chip-filter: url("#vw-sdf-tool") blur(calc(${light ? "12px" : "11px"} * var(--lg-blur-scale, 1))) saturate(calc(${light ? "1.95" : "2.05"} * var(--lg-sat, 1))) !important;`,
+            `  --lg-menu-filter: url("#vw-sdf-glass") blur(calc(16px * var(--lg-blur-scale, 1))) saturate(calc(${light ? "1.9" : "2.05"} * var(--lg-sat, 1))) !important;`
         ].join("\n")
         : "";
     const css = [
@@ -433,7 +444,11 @@ export function syncDynamicAccent() {
         document.head.appendChild(el);
         return el;
     })();
-    const css = `html:root:root { --dapple-accent: ${vwState.activeAccentColor} !important; }`;
+    applyDynamicAccentCss(styleEl, vwState.activeAccentColor);
+}
+
+function applyDynamicAccentCss(styleEl: HTMLStyleElement, accent: string) {
+    const css = `html:root:root { --lg-accent: ${accent} !important; }`;
     if (styleEl.textContent !== css) styleEl.textContent = css;
 }
 
@@ -453,10 +468,13 @@ export async function analyzeAndCacheMediaFrame(
     if (vwState.analyzedColorKey === colorKey) return;
     vwState.analyzedColorKey = colorKey;
     try {
-        const cvs64 = document.createElement("canvas");
-        cvs64.width = 64;
-        cvs64.height = 64;
-        const ctx64 = cvs64.getContext("2d", { willReadFrequently: true });
+        if (!analysisCanvas) {
+            analysisCanvas = document.createElement("canvas");
+            analysisCanvas.width = 64;
+            analysisCanvas.height = 64;
+            analysisContext = analysisCanvas.getContext("2d", { willReadFrequently: true });
+        }
+        const ctx64 = analysisContext;
         if (!ctx64) return;
         ctx64.drawImage(sourceEl, 0, 0, 64, 64);
         const rgba = ctx64.getImageData(0, 0, 64, 64).data;
@@ -477,13 +495,16 @@ export async function analyzeAndCacheMediaFrame(
             const vh = sourceEl.videoHeight || 180;
             const vw = sourceEl.videoWidth || 320;
             const h = Math.max(90, Math.round((vh / vw) * w));
-            const snapCvs = document.createElement("canvas");
-            snapCvs.width = w;
-            snapCvs.height = h;
-            const sctx = snapCvs.getContext("2d");
+            if (!snapshotCanvas) snapshotCanvas = document.createElement("canvas");
+            if (snapshotCanvas.width !== w) snapshotCanvas.width = w;
+            if (snapshotCanvas.height !== h) snapshotCanvas.height = h;
+            if (!snapshotContext || snapshotContext.canvas !== snapshotCanvas) {
+                snapshotContext = snapshotCanvas.getContext("2d");
+            }
+            const sctx = snapshotContext;
             if (sctx) {
                 sctx.drawImage(sourceEl, 0, 0, w, h);
-                const dataUrl = snapCvs.toDataURL("image/jpeg", 0.8);
+                const dataUrl = snapshotCanvas.toDataURL("image/jpeg", 0.8);
                 void Native.saveWallpaperSnapshot(snapshotKey, dataUrl);
             }
         }
@@ -525,12 +546,43 @@ export async function paintCachedSnapshotBackdrop(cacheKey: string, expectedSour
 export function hasExternalGlassTheme(): boolean {
     const root = document.documentElement;
     if (!root) return false;
+    const now = Date.now();
+    if (externalThemeProbeRoot !== root) {
+        externalThemeProbeRoot = root;
+        externalThemeProbeAt = 0;
+        externalThemeProbeObserver?.disconnect();
+        externalThemeProbeObserver = null;
+    }
+    if (!externalThemeProbeObserver && typeof MutationObserver !== "undefined") {
+        try {
+            externalThemeProbeObserver = new MutationObserver(() => {
+                externalThemeProbeAt = 0;
+                transparentShellProbeAt = 0;
+            });
+            externalThemeProbeObserver.observe(root, {
+                attributes: true,
+                attributeFilter: ["class", "style", "data-theme"]
+            });
+            if (document.body) {
+                externalThemeProbeObserver.observe(document.body, {
+                    attributes: true,
+                    attributeFilter: ["class", "style", "data-theme"]
+                });
+            }
+        } catch {
+            externalThemeProbeObserver = null;
+        }
+    }
+    if (externalThemeProbeAt > 0 && now - externalThemeProbeAt < 500) {
+        return externalThemeProbeResult;
+    }
     const cs = getComputedStyle(root);
-    return Boolean(
-        cs.getPropertyValue("--dp-panel-bg").trim()
-        || cs.getPropertyValue("--dp-panel-filter").trim()
-        || cs.getPropertyValue("--dapple-bg").trim()
+    externalThemeProbeResult = Boolean(
+        cs.getPropertyValue("--lg-panel-bg").trim()
+        || cs.getPropertyValue("--lg-panel-filter").trim()
     );
+    externalThemeProbeAt = now;
+    return externalThemeProbeResult;
 }
 
 export function getStandaloneShellInfo(): { active: boolean; mode: StandaloneMode; externalTheme: boolean; } {
@@ -545,37 +597,46 @@ export function syncStandaloneShellState() {
     const root = document.documentElement;
     if (!root) return;
     if (!vwState.isPluginRunning || !vwState.currentActiveSource || vwState.currentError) {
-        root.removeAttribute("data-vw-standalone");
+        if (root.hasAttribute("data-vw-standalone")) root.removeAttribute("data-vw-standalone");
         return;
     }
 
     const mode = (settings?.store?.standaloneGlassShell || "auto") as StandaloneMode;
     if (mode === "off") {
-        root.removeAttribute("data-vw-standalone");
+        if (root.hasAttribute("data-vw-standalone")) root.removeAttribute("data-vw-standalone");
         return;
     }
     if (mode === "on") {
-        root.setAttribute("data-vw-standalone", "true");
+        if (root.getAttribute("data-vw-standalone") !== "true") root.setAttribute("data-vw-standalone", "true");
         return;
     }
 
     if (hasExternalGlassTheme()) {
-        root.removeAttribute("data-vw-standalone");
+        if (root.hasAttribute("data-vw-standalone")) root.removeAttribute("data-vw-standalone");
         return;
     }
 
     if (root.getAttribute("data-vw-standalone") !== "true") {
-        const bgLayer = document.querySelector('#app-mount > [class*="bg_"], [class*="app_"] > [class*="bg_"]') as HTMLElement | null;
-        if (bgLayer) {
-            const bgCs = getComputedStyle(bgLayer);
-            const isTransparent = (bgCs.backgroundColor === "transparent" || /^rgba\([^)]+,\s*0(?:\.0+)?\)$/i.test(bgCs.backgroundColor))
-                && bgCs.backgroundImage === "none";
-            if (isTransparent) {
-                root.removeAttribute("data-vw-standalone");
-                return;
+        const now = Date.now();
+        if (transparentShellProbeAt > 0 && now - transparentShellProbeAt < 500) {
+            if (transparentShellProbeResult) {
+                if (root.hasAttribute("data-vw-standalone")) root.removeAttribute("data-vw-standalone");
+            } else if (root.getAttribute("data-vw-standalone") !== "true") {
+                root.setAttribute("data-vw-standalone", "true");
             }
+            return;
+        }
+        const bgLayer = document.querySelector('#app-mount > [class*="bg_"], [class*="app_"] > [class*="bg_"]') as HTMLElement | null;
+        const bgCs = bgLayer ? getComputedStyle(bgLayer) : null;
+        transparentShellProbeResult = Boolean(bgCs
+            && (bgCs.backgroundColor === "transparent" || /^rgba\([^)]+,\s*0(?:\.0+)?\)$/i.test(bgCs.backgroundColor))
+            && bgCs.backgroundImage === "none");
+        transparentShellProbeAt = now;
+        if (transparentShellProbeResult) {
+            if (root.hasAttribute("data-vw-standalone")) root.removeAttribute("data-vw-standalone");
+            return;
         }
     }
 
-    root.setAttribute("data-vw-standalone", "true");
+    if (root.getAttribute("data-vw-standalone") !== "true") root.setAttribute("data-vw-standalone", "true");
 }

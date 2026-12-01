@@ -2,35 +2,48 @@
  * @name Liquid Glass+
  * @description Tactile macOS Liquid Glass+ UI upgrade (curved Fresnel crystal bevels, Rust-extracted directional lighting, adaptive caustic vibrancy, single-pass frosted optics, Regular/Clear materials, and VideoWallpaper integration).
  * @author Talya1412
- * @version 2.16.1
+ * @version 3.0.0
  * @website https://github.com/Talya1412/liquid-glass-plus
  * @source https://github.com/Talya1412/liquid-glass-plus
  * @updateUrl https://raw.githubusercontent.com/Talya1412/liquid-glass-plus/main/themes/LiquidGlass-Plus.theme.css
  */
 
 /* ==========================================================================
-   Liquid Glass+ v2.16.1 (Equicord / Vencord / BetterDiscord Theme Add-On)
-   - Curved 1px Fresnel crystal bevels tracking Rust-extracted light direction
-   - Pointer-tracking 1px Obsidian-Prism spectral specular rim on composer
-   - Directional 172deg top-edge sheen, etched bottom hairline & spring physics
-   - Zero-idle-GPU single-pass blur + saturate translucent glass optics
+   Liquid Glass+ v3.0.0 - Standalone Discord glass foundation
+   Self-contained tokens, transparent app frame, floating panels and glass optics
    ========================================================================== */
 
-/* --------------------------------------------------------------------------
-   01. Wallpapers, Optical Lenses & Tunable Knobs
-   -------------------------------------------------------------------------- */
+/* 01. Shared knobs, typography, geometry, motion and materials */
+:root,
 html:root {
-  /* Optional custom wallpapers */
-  /* --dp-wallpaper-dark: url("https://example.com/dark.jpg"); */
-  /* --dp-wallpaper-light: url("https://example.com/light.jpg"); */
-
-  /* Accent, material, light angle, spacing & corner overrides */
-  --dapple-accent: #0071e3;
-  --dapple-gap: 9px;
-  --dapple-corners: 22px;
+  --lg-accent: #0071e3;
+  --lg-gap: 9px;
+  --lg-corners: 22px;
+  --lg-wallpaper: none;
   --lg-blur-scale: 1;
   --lg-dim: 0;
   --lg-light-angle: 135deg;
+  --lg-canvas: #0d1420;
+  --lg-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro", "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --lg-font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro", "Inter", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --lg-font-mono: "SF Mono", ui-monospace, "Cascadia Mono", "Cascadia Code", Menlo, Consolas, monospace;
+
+  --lg-topbar: 36px;
+  --lg-r-panel: var(--lg-corners);
+  --lg-r-sheet: calc(var(--lg-corners) + 2px);
+  --lg-r-card: calc(var(--lg-corners) - 2px);
+  --lg-r-row: 12px;
+  --lg-r-icon: 16px;
+  --lg-r-menu: 14px;
+  --lg-r-menu-row: 9px;
+  --lg-capsule: 999px;
+
+  --lg-spring: linear(0, 0.017 2.2%, 0.059 4.4%, 0.15 7.8%, 0.463 17.8%, 0.608 23.3%, 0.721 28.9%, 0.805 34.4%, 0.876 41.1%, 0.928 48.9%, 0.968 60%, 0.992 77.8%, 1);
+  --lg-spring-t: 490ms;
+  --lg-snap: linear(0, 0.017 2.2%, 0.06 4.4%, 0.152 7.8%, 0.467 17.8%, 0.612 23.3%, 0.724 28.9%, 0.808 34.4%, 0.878 41.1%, 0.93 48.9%, 0.969 60%, 0.992 77.8%, 1);
+  --lg-snap-t: 310ms;
+  --lg-sheet-ease: linear(0, 0.016 2.2%, 0.056 4.4%, 0.148 7.8%, 0.516 18.9%, 0.642 23.3%, 0.745 27.8%, 0.826 32.2%, 0.899 37.8%, 0.954 44.4%, 0.988 52.2%, 1.005 64.4%, 1);
+  --lg-sheet-t: 455ms;
   --lg-spring-indicator: cubic-bezier(0.22, 1.25, 0.36, 1);
   --lg-curve-snappy: cubic-bezier(0.05, 0.9, 0.1, 1.05);
   --lg-curve-slash: cubic-bezier(0.5, 0, 0.1, 1);
@@ -39,95 +52,792 @@ html:root {
   --lg-t-med: 240ms;
   --lg-t-slow: 360ms;
 
-  /* Fast single-pass blur + saturation for Liquid Glass controls (SDF lenses opt-in via plugin) */
-  --dp-control-filter: blur(calc(8px * var(--lg-blur-scale, 1))) saturate(calc(2.15 * var(--dp-sat)));
-  --dp-control-filter-tall: blur(calc(10px * var(--lg-blur-scale, 1))) saturate(calc(2.1 * var(--dp-sat)));
-  --dp-chip-filter: blur(calc(11px * var(--lg-blur-scale, 1))) saturate(calc(2.05 * var(--dp-sat)));
-  --dp-btn-filter: blur(calc(7px * var(--lg-blur-scale, 1))) saturate(calc(2.0 * var(--dp-sat)));
+  --lg-sat: var(--saturation-factor, 1);
+  --lg-brand: hsl(from var(--lg-accent) h calc(s * var(--lg-sat)) l);
+  --lg-brand-hover: color-mix(in srgb, var(--lg-brand), black 8%);
+  --lg-brand-selected: color-mix(in srgb, var(--lg-brand), black 10%);
+  --lg-on-accent: oklch(from var(--lg-brand) clamp(0, (0.62 - l) * 1000, 1) 0 0);
+  --lg-badge: hsl(from #e0252b h calc(s * var(--lg-sat)) l);
+  --lg-selected-bg: linear-gradient(rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0)), var(--lg-brand-selected);
+  --lg-selected-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.42), 0 1px 3px rgba(0, 0, 0, 0.2);
+
+  --lg-dim-panel: 1;
+  --lg-dim-content: 1;
+  --lg-lift-panel: 1;
+  --lg-lift-content: 1;
+  --lg-panel-filter: blur(calc(12px * var(--lg-blur-scale))) saturate(calc(2.1 * var(--lg-sat)));
+  --lg-dock-filter: blur(calc(10px * var(--lg-blur-scale))) saturate(calc(2.1 * var(--lg-sat)));
+  --lg-content-filter: blur(calc(14px * var(--lg-blur-scale))) saturate(calc(1.95 * var(--lg-sat)));
+  --lg-control-filter: blur(calc(4px * var(--lg-blur-scale))) saturate(calc(1.7 * var(--lg-sat)));
+  --lg-control-filter-tall: blur(calc(8px * var(--lg-blur-scale))) saturate(calc(1.8 * var(--lg-sat)));
+  --lg-chip-filter: blur(calc(8px * var(--lg-blur-scale))) saturate(calc(1.8 * var(--lg-sat)));
+  --lg-btn-filter: none;
+  --lg-menu-filter: blur(calc(16px * var(--lg-blur-scale))) saturate(calc(2 * var(--lg-sat)));
+  --lg-sheet-filter: blur(calc(14px * var(--lg-blur-scale))) saturate(calc(1.9 * var(--lg-sat)));
+
+  --lg-panel-bg: rgba(18, 22, 32, 0.84);
+  --lg-dock-bg: rgba(16, 20, 30, 0.88);
+  --lg-content-bg: rgba(18, 22, 32, 0.9);
+  --lg-control-bg: rgba(28, 33, 46, 0.82);
+  --lg-chip-bg: var(--lg-panel-bg);
+  --lg-composer-bg: rgba(26, 31, 44, 0.88);
+  --lg-menu-bg: rgba(22, 26, 38, 0.94);
+  --lg-sheet-bg: rgba(20, 24, 36, 0.95);
+  --lg-backdrop-bg: var(--lg-content-bg);
+  --lg-code-bg: rgba(6, 8, 14, 0.34);
+  --lg-label: #f5f5f7;
+  --lg-label-2: rgba(240, 240, 250, 0.8);
+  --lg-label-3: rgba(240, 240, 250, 0.7);
+  --lg-label-4: rgba(240, 240, 250, 0.26);
+  --lg-fill-1: rgba(120, 120, 128, 0.36);
+  --lg-fill-2: rgba(120, 120, 128, 0.32);
+  --lg-fill-3: rgba(120, 120, 128, 0.24);
+  --lg-fill-4: rgba(120, 120, 128, 0.18);
+  --lg-link: hsl(from var(--lg-brand) h s 59%);
+  --lg-tint: hsl(from var(--lg-brand) h s 55%);
+  --lg-red: hsl(from #ff4245 h calc(s * var(--lg-sat)) l);
+  --lg-red-text: hsl(from #ff6961 h calc(s * var(--lg-sat)) l);
+  --lg-orange: hsl(from #ff9230 h calc(s * var(--lg-sat)) l);
+  --lg-orange-text: var(--lg-orange);
+  --lg-green: hsl(from #30d158 h calc(s * var(--lg-sat)) l);
+  --lg-green-text: var(--lg-green);
+  --lg-code-keyword: #fc5fa3;
+  --lg-code-string: #fc6a5d;
+  --lg-code-number: #d0bf69;
+  --lg-code-comment: #a1a1a6;
+  --lg-name-filter: none;
+  --lg-scrim: rgba(0, 0, 0, 0.42);
+  --lg-hairline: rgba(255, 255, 255, 0.1);
+  --lg-edge: rgba(10, 10, 16, 0.92);
+  --lg-surface-1: rgba(44, 44, 54, 0.64);
+  --lg-surface-2: rgba(44, 44, 54, 0.74);
+  --lg-surface-3: rgba(44, 44, 54, 0.84);
+  --lg-panel-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.16), inset 0 1px 0.5px rgba(255, 255, 255, 0.26);
+  --lg-content-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.12), inset 0 1px 0.5px rgba(255, 255, 255, 0.2);
+  --lg-chip-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.24), inset 0 1px 1px rgba(255, 255, 255, 0.4), inset 0 -1px 1px rgba(255, 255, 255, 0.1);
+  --lg-depth-low: 0 1px 3px rgba(0, 0, 0, 0.2);
+  --lg-depth-mid: 0 8px 20px rgba(0, 0, 0, 0.28);
+  --lg-depth-high: 0 16px 48px rgba(0, 0, 0, 0.5);
+  --lg-control-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.24), inset 0 1px 1px rgba(255, 255, 255, 0.4), inset 0 -1px 1px rgba(255, 255, 255, 0.1), var(--lg-depth-mid);
+  --lg-menu-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.22), inset 0 1px 0.5px rgba(255, 255, 255, 0.3), var(--lg-depth-high);
+  --lg-sheet-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.2), inset 0 1px 0.5px rgba(255, 255, 255, 0.26), 0 30px 90px rgba(0, 0, 0, 0.6);
+  --lg-sheen: linear-gradient(172deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0) 38%);
+  --lg-edge-bottom: inset 0 -1px 0 rgba(0, 0, 0, 0.3);
+  --lg-sunken-inset: inset 0 1px 0 rgba(0, 0, 0, 0.45), inset 0 2px 6px -2px rgba(0, 0, 0, 0.52);
+  --lg-fresnel-edge: linear-gradient(var(--lg-light-angle), rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.14) 24%, rgba(255, 255, 255, 0.03) 50%, color-mix(in srgb, var(--lg-brand) 26%, rgba(255, 255, 255, 0.1)) 78%, rgba(255, 255, 255, 0.34) 100%);
+  --lg-card-bg: var(--lg-sheen), linear-gradient(var(--lg-light-angle), rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.03) 50%, rgba(255, 255, 255, 0.09));
+  --lg-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38), inset 0 -0.8px 0 rgba(255, 255, 255, 0.12), var(--lg-edge-bottom), var(--lg-depth-low);
 }
 
+/* 02. Semantic palettes for light and dark appearance */
+html.theme-light {
+  color-scheme: light;
+  --lg-canvas: #dfe8f4;
+  --lg-solid-canvas: #fff;
+  --lg-solid-panel: #f5f5f7;
+  --lg-solid-content: #fff;
+  --lg-solid-control: #fff;
+  --lg-solid-menu: #f8f8fa;
+  --lg-label: #1d1d1f;
+  --lg-label-2: rgba(30, 30, 40, 0.92);
+  --lg-label-3: rgba(30, 30, 40, 0.84);
+  --lg-label-4: rgba(30, 30, 40, 0.3);
+  --lg-fill-1: rgba(120, 120, 128, 0.2);
+  --lg-fill-2: rgba(120, 120, 128, 0.16);
+  --lg-fill-3: rgba(120, 120, 128, 0.12);
+  --lg-fill-4: rgba(120, 120, 128, 0.08);
+  --lg-link: hsl(from var(--lg-brand) h s 35%);
+  --lg-tint: hsl(from var(--lg-brand) h s 50%);
+  --lg-red: hsl(from #ff383c h calc(s * var(--lg-sat)) l);
+  --lg-red-text: hsl(from #c00012 h calc(s * var(--lg-sat)) l);
+  --lg-orange: hsl(from #ff8d28 h calc(s * var(--lg-sat)) l);
+  --lg-orange-text: hsl(from #8f4700 h calc(s * var(--lg-sat)) l);
+  --lg-green: hsl(from #34c759 h calc(s * var(--lg-sat)) l);
+  --lg-green-text: hsl(from #0f6b2c h calc(s * var(--lg-sat)) l);
+  --lg-code-keyword: #8f2f88;
+  --lg-code-string: #a81510;
+  --lg-code-number: #2023b8;
+  --lg-code-comment: #4c5a66;
+  --lg-name-filter: brightness(0.62) saturate(1.6);
+  --lg-scrim: rgba(40, 50, 90, 0.2);
+  --lg-hairline: rgba(60, 60, 67, 0.14);
+  --lg-edge: rgba(255, 255, 255, 0.94);
+  --lg-surface-1: rgba(255, 255, 255, 0.72);
+  --lg-surface-2: rgba(255, 255, 255, 0.82);
+  --lg-surface-3: rgba(255, 255, 255, 0.9);
+  --lg-panel-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.6), inset 0 1px 0.5px rgba(255, 255, 255, 0.9);
+  --lg-content-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.5), inset 0 1px 0.5px rgba(255, 255, 255, 0.7);
+  --lg-chip-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.7), inset 0 1px 1px rgba(255, 255, 255, 0.95);
+  --lg-depth-low: 0 1px 3px rgba(40, 50, 90, 0.12);
+  --lg-depth-mid: 0 8px 20px rgba(40, 50, 90, 0.14);
+  --lg-depth-high: 0 16px 48px rgba(40, 50, 90, 0.22);
+  --lg-control-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.7), inset 0 1px 1px rgba(255, 255, 255, 0.95), var(--lg-depth-mid);
+  --lg-menu-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.7), inset 0 1px 0.5px rgba(255, 255, 255, 0.95), 0 0 0 0.5px rgba(0, 0, 0, 0.07), var(--lg-depth-high);
+  --lg-sheet-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.7), inset 0 1px 0.5px rgba(255, 255, 255, 0.95), 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 30px 90px rgba(40, 50, 90, 0.3);
+  --lg-code-bg: rgba(255, 255, 255, 0.5);
+}
+html.theme-dark,
+html.theme-darker,
+html.theme-midnight {
+  color-scheme: dark;
+  --lg-canvas: #0d1420;
+  --lg-solid-canvas: #1c1c1e;
+  --lg-solid-panel: #2a2a2d;
+  --lg-solid-content: #1c1c1e;
+  --lg-solid-control: #343438;
+  --lg-solid-menu: #343438;
+  --lg-label: #f5f5f7;
+  --lg-label-2: rgba(240, 240, 250, 0.8);
+  --lg-label-3: rgba(240, 240, 250, 0.7);
+  --lg-label-4: rgba(240, 240, 250, 0.26);
+  --lg-fill-1: rgba(120, 120, 128, 0.36);
+  --lg-fill-2: rgba(120, 120, 128, 0.32);
+  --lg-fill-3: rgba(120, 120, 128, 0.24);
+  --lg-fill-4: rgba(120, 120, 128, 0.18);
+  --lg-link: hsl(from var(--lg-brand) h s 59%);
+  --lg-tint: hsl(from var(--lg-brand) h s 55%);
+  --lg-red: hsl(from #ff4245 h calc(s * var(--lg-sat)) l);
+  --lg-red-text: hsl(from #ff6961 h calc(s * var(--lg-sat)) l);
+  --lg-orange: hsl(from #ff9230 h calc(s * var(--lg-sat)) l);
+  --lg-orange-text: var(--lg-orange);
+  --lg-green: hsl(from #30d158 h calc(s * var(--lg-sat)) l);
+  --lg-green-text: var(--lg-green);
+  --lg-code-keyword: #fc5fa3;
+  --lg-code-string: #fc6a5d;
+  --lg-code-number: #d0bf69;
+  --lg-code-comment: #a1a1a6;
+  --lg-name-filter: none;
+  --lg-scrim: rgba(0, 0, 0, 0.42);
+  --lg-hairline: rgba(255, 255, 255, 0.1);
+  --lg-edge: rgba(10, 10, 16, 0.92);
+  --lg-surface-1: rgba(44, 44, 54, 0.64);
+  --lg-surface-2: rgba(44, 44, 54, 0.74);
+  --lg-surface-3: rgba(44, 44, 54, 0.84);
+  --lg-panel-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.16), inset 0 1px 0.5px rgba(255, 255, 255, 0.26);
+  --lg-content-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.12), inset 0 1px 0.5px rgba(255, 255, 255, 0.2);
+  --lg-chip-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.24), inset 0 1px 1px rgba(255, 255, 255, 0.4), inset 0 -1px 1px rgba(255, 255, 255, 0.1);
+  --lg-depth-low: 0 1px 3px rgba(0, 0, 0, 0.2);
+  --lg-depth-mid: 0 8px 20px rgba(0, 0, 0, 0.28);
+  --lg-depth-high: 0 16px 48px rgba(0, 0, 0, 0.5);
+  --lg-control-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.24), inset 0 1px 1px rgba(255, 255, 255, 0.4), inset 0 -1px 1px rgba(255, 255, 255, 0.1), var(--lg-depth-mid);
+  --lg-menu-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.22), inset 0 1px 0.5px rgba(255, 255, 255, 0.3), var(--lg-depth-high);
+  --lg-sheet-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.2), inset 0 1px 0.5px rgba(255, 255, 255, 0.26), 0 30px 90px rgba(0, 0, 0, 0.6);
+}
+
+@media (prefers-contrast: more) {
+  html.theme-light {
+    --lg-label: #000;
+    --lg-label-2: #1d1d1f;
+    --lg-label-3: #26262e;
+    --lg-hairline: rgba(0, 0, 0, 0.4);
+  }
+  html.theme-dark,
+  html.theme-darker,
+  html.theme-midnight {
+    --lg-label: #fff;
+    --lg-label-2: #f5f5f7;
+    --lg-label-3: #eef0f4;
+    --lg-hairline: rgba(255, 255, 255, 0.4);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --lg-spring: ease;
+    --lg-spring-t: 120ms;
+    --lg-snap: ease;
+    --lg-snap-t: 80ms;
+    --lg-sheet-ease: ease;
+    --lg-sheet-t: 160ms;
+    --lg-curve-snappy: ease;
+    --lg-curve-slash: ease;
+    --lg-curve-bounce: ease;
+    --lg-t-fast: 120ms;
+    --lg-t-med: 120ms;
+    --lg-t-slow: 160ms;
+  }
+}
+html:not(.full-motion) {
+  --lg-spring: ease;
+  --lg-spring-t: 120ms;
+  --lg-snap: ease;
+  --lg-snap-t: 80ms;
+  --lg-sheet-ease: ease;
+  --lg-sheet-t: 160ms;
+}
+
+/* 03. Discord tokens and accent ramps */
+:root:root:root,
+.theme-dark.theme-dark.theme-dark,
+.theme-light.theme-light.theme-light,
+.theme-darker.theme-darker.theme-darker,
+.theme-midnight.theme-midnight.theme-midnight,
+.visual-refresh.visual-refresh.visual-refresh {
+  --font-primary: var(--lg-font);
+  --font-headline: var(--lg-font-display);
+  --font-nitro: var(--lg-font-display);
+  --font-display-marketing-header: var(--lg-font-display);
+  --font-code: var(--lg-font-mono);
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+  --custom-theme-base-color-amount: 0%;
+  --custom-theme-text-color-amount: 0%;
+  --custom-theme-border-color-amount: 0%;
+  --custom-app-top-bar-height: var(--lg-topbar);
+  --custom-guild-list-padding: 12px;
+
+  --background-base-lowest: transparent;
+  --background-base-lower: transparent;
+  --background-base-low: transparent;
+  --background-surface-high: var(--lg-surface-1);
+  --background-surface-higher: var(--lg-surface-2);
+  --background-surface-highest: var(--lg-surface-3);
+  --background-secondary-alt: var(--lg-fill-4);
+  --background-code: var(--lg-code-bg);
+  --background-mod-subtle: var(--lg-fill-4);
+  --background-mod-muted: var(--lg-fill-3);
+  --background-mod-normal: var(--lg-fill-2);
+  --background-mod-strong: var(--lg-fill-1);
+  --background-brand: var(--lg-brand);
+  --background-accent: var(--lg-brand);
+  --background-scrim: var(--lg-scrim);
+  --background-scrim-lightbox: rgba(0, 0, 0, 0.72);
+  --chat-background: transparent;
+  --chat-background-default: transparent;
+  --channel-background-default: transparent;
+  --panel-bg: transparent;
+  --app-frame-background: transparent;
+  --app-frame-border: transparent;
+  --chat-border: var(--lg-hairline);
+  --channeltextarea-background: transparent;
+  --modal-background: var(--lg-surface-3);
+  --modal-footer-background: transparent;
+  --message-background-hover: var(--lg-fill-4);
+  --message-mentioned-background-default: color-mix(in srgb, var(--lg-orange) 10%, transparent);
+  --message-mentioned-background-hover: color-mix(in srgb, var(--lg-orange) 14%, transparent);
+  --message-highlight-background-default: color-mix(in srgb, var(--lg-tint) 10%, transparent);
+  --message-highlight-background-hover: color-mix(in srgb, var(--lg-tint) 14%, transparent);
+  --text-default: var(--lg-label);
+  --text-strong: var(--lg-label);
+  --text-muted: var(--lg-label-2);
+  --text-subtle: var(--lg-label-3);
+  --text-link: var(--lg-link);
+  --text-brand: var(--lg-link);
+  --text-code: var(--lg-label);
+  --text-code-keyword: hsl(from var(--lg-code-keyword) h calc(s * var(--lg-sat)) l);
+  --text-code-string: hsl(from var(--lg-code-string) h calc(s * var(--lg-sat)) l);
+  --text-code-number: hsl(from var(--lg-code-number) h calc(s * var(--lg-sat)) l);
+  --text-code-comment: hsl(from var(--lg-code-comment) h calc(s * var(--lg-sat)) l);
+  --text-code-tag: var(--text-code-keyword);
+  --text-code-type: var(--text-code-keyword);
+  --text-code-builtin: var(--text-code-keyword);
+  --text-code-regexp: var(--text-code-string);
+  --text-code-attribute: var(--text-code-string);
+  --text-code-variable: var(--text-code-number);
+  --text-code-bullet: var(--text-code-number);
+  --text-code-decorator: var(--text-code-comment);
+  --text-code-title: var(--lg-label);
+  --text-code-section: var(--lg-label);
+  --text-code-property: var(--lg-label);
+  --text-code-operator: var(--lg-label);
+  --chat-text-muted: var(--lg-label-3);
+  --channels-default: var(--lg-label-2);
+  --channel-icon: var(--lg-label-3);
+  --channel-text-area-placeholder: var(--lg-label-3);
+  --icon-default: var(--lg-label-2);
+  --icon-strong: var(--lg-label);
+  --icon-muted: var(--lg-label-3);
+  --icon-subtle: var(--lg-label-3);
+  --icon-link: var(--lg-link);
+  --icon-brand: var(--lg-link);
+  --border-subtle: var(--lg-hairline);
+  --border-muted: var(--lg-hairline);
+  --border-normal: var(--lg-hairline);
+  --border-strong: var(--lg-label-4);
+  --border-focus: var(--lg-tint);
+  --interactive-text-default: var(--lg-label-2);
+  --interactive-text-hover: var(--lg-label);
+  --interactive-text-active: var(--lg-label);
+  --interactive-muted: var(--lg-label-4);
+  --interactive-icon-default: var(--lg-label-2);
+  --interactive-icon-hover: var(--lg-label);
+  --interactive-icon-active: var(--lg-label);
+  --interactive-background-default: transparent;
+  --interactive-background-hover: var(--lg-fill-3);
+  --interactive-background-active: var(--lg-fill-2);
+  --interactive-background-selected: var(--lg-fill-2);
+  --input-background-default: var(--lg-fill-4);
+  --input-border-default: transparent;
+  --input-border-hover: var(--lg-hairline);
+  --input-text-default: var(--lg-label);
+  --input-placeholder-text-default: var(--lg-label-3);
+  --input-icon-default: var(--lg-label-2);
+  --control-brand-foreground: var(--lg-link);
+  --control-brand-foreground-new: var(--lg-link);
+  --control-primary-background-default: var(--lg-brand);
+  --control-primary-background-hover: var(--lg-brand-hover);
+  --control-primary-background-active: var(--lg-brand-hover);
+  --control-primary-border-default: transparent;
+  --control-primary-border-hover: transparent;
+  --control-primary-border-active: transparent;
+  --control-primary-text-default: var(--lg-on-accent);
+  --control-primary-text-hover: var(--lg-on-accent);
+  --control-primary-text-active: var(--lg-on-accent);
+  --control-primary-icon-default: var(--lg-on-accent);
+  --control-primary-icon-hover: var(--lg-on-accent);
+  --control-primary-icon-active: var(--lg-on-accent);
+  --control-secondary-background-default: var(--lg-fill-2);
+  --control-secondary-background-hover: var(--lg-fill-1);
+  --control-secondary-background-active: var(--lg-fill-1);
+  --control-secondary-border-default: transparent;
+  --control-secondary-border-hover: transparent;
+  --control-secondary-border-active: transparent;
+  --control-secondary-text-default: var(--lg-label);
+  --control-secondary-text-hover: var(--lg-label);
+  --control-secondary-text-active: var(--lg-label);
+  --control-secondary-icon-default: var(--lg-label);
+  --control-secondary-icon-hover: var(--lg-label);
+  --control-secondary-icon-active: var(--lg-label);
+
+  --blurple-1-hsl: from color-mix(in oklab, var(--lg-brand), white 85.9%) h s l;
+  --blurple-2-hsl: from color-mix(in oklab, var(--lg-brand), white 84.2%) h s l;
+  --blurple-3-hsl: from color-mix(in oklab, var(--lg-brand), white 82.4%) h s l;
+  --blurple-4-hsl: from color-mix(in oklab, var(--lg-brand), white 80.7%) h s l;
+  --blurple-5-hsl: from color-mix(in oklab, var(--lg-brand), white 78.9%) h s l;
+  --blurple-6-hsl: from color-mix(in oklab, var(--lg-brand), white 77.2%) h s l;
+  --blurple-7-hsl: from color-mix(in oklab, var(--lg-brand), white 75.4%) h s l;
+  --blurple-8-hsl: from color-mix(in oklab, var(--lg-brand), white 73.7%) h s l;
+  --blurple-9-hsl: from color-mix(in oklab, var(--lg-brand), white 71.9%) h s l;
+  --blurple-10-hsl: from color-mix(in oklab, var(--lg-brand), white 70.2%) h s l;
+  --blurple-11-hsl: from color-mix(in oklab, var(--lg-brand), white 68.4%) h s l;
+  --blurple-12-hsl: from color-mix(in oklab, var(--lg-brand), white 66.7%) h s l;
+  --blurple-13-hsl: from color-mix(in oklab, var(--lg-brand), white 64.9%) h s l;
+  --blurple-14-hsl: from color-mix(in oklab, var(--lg-brand), white 63.1%) h s l;
+  --blurple-15-hsl: from color-mix(in oklab, var(--lg-brand), white 61.4%) h s l;
+  --blurple-16-hsl: from color-mix(in oklab, var(--lg-brand), white 59.6%) h s l;
+  --blurple-17-hsl: from color-mix(in oklab, var(--lg-brand), white 57.9%) h s l;
+  --blurple-18-hsl: from color-mix(in oklab, var(--lg-brand), white 56.1%) h s l;
+  --blurple-19-hsl: from color-mix(in oklab, var(--lg-brand), white 54.4%) h s l;
+  --blurple-20-hsl: from color-mix(in oklab, var(--lg-brand), white 52.6%) h s l;
+  --blurple-21-hsl: from color-mix(in oklab, var(--lg-brand), white 50.9%) h s l;
+  --blurple-22-hsl: from color-mix(in oklab, var(--lg-brand), white 49.1%) h s l;
+  --blurple-23-hsl: from color-mix(in oklab, var(--lg-brand), white 47.4%) h s l;
+  --blurple-24-hsl: from color-mix(in oklab, var(--lg-brand), white 45.6%) h s l;
+  --blurple-25-hsl: from color-mix(in oklab, var(--lg-brand), white 43.9%) h s l;
+  --blurple-26-hsl: from color-mix(in oklab, var(--lg-brand), white 42.1%) h s l;
+  --blurple-27-hsl: from color-mix(in oklab, var(--lg-brand), white 40.3%) h s l;
+  --blurple-28-hsl: from color-mix(in oklab, var(--lg-brand), white 38.6%) h s l;
+  --blurple-29-hsl: from color-mix(in oklab, var(--lg-brand), white 36.8%) h s l;
+  --blurple-30-hsl: from color-mix(in oklab, var(--lg-brand), white 35.1%) h s l;
+  --blurple-31-hsl: from color-mix(in oklab, var(--lg-brand), white 33.3%) h s l;
+  --blurple-32-hsl: from color-mix(in oklab, var(--lg-brand), white 31.6%) h s l;
+  --blurple-33-hsl: from color-mix(in oklab, var(--lg-brand), white 29.8%) h s l;
+  --blurple-34-hsl: from color-mix(in oklab, var(--lg-brand), white 28.1%) h s l;
+  --blurple-35-hsl: from color-mix(in oklab, var(--lg-brand), white 26.3%) h s l;
+  --blurple-36-hsl: from color-mix(in oklab, var(--lg-brand), white 24.6%) h s l;
+  --blurple-37-hsl: from color-mix(in oklab, var(--lg-brand), white 22.8%) h s l;
+  --blurple-38-hsl: from color-mix(in oklab, var(--lg-brand), white 21.0%) h s l;
+  --blurple-39-hsl: from color-mix(in oklab, var(--lg-brand), white 19.3%) h s l;
+  --blurple-40-hsl: from color-mix(in oklab, var(--lg-brand), white 17.5%) h s l;
+  --blurple-41-hsl: from color-mix(in oklab, var(--lg-brand), white 15.8%) h s l;
+  --blurple-42-hsl: from color-mix(in oklab, var(--lg-brand), white 14.0%) h s l;
+  --blurple-43-hsl: from color-mix(in oklab, var(--lg-brand), white 12.3%) h s l;
+  --blurple-44-hsl: from color-mix(in oklab, var(--lg-brand), white 10.5%) h s l;
+  --blurple-45-hsl: from color-mix(in oklab, var(--lg-brand), white 8.8%) h s l;
+  --blurple-46-hsl: from color-mix(in oklab, var(--lg-brand), white 7.0%) h s l;
+  --blurple-47-hsl: from color-mix(in oklab, var(--lg-brand), white 5.3%) h s l;
+  --blurple-48-hsl: from color-mix(in oklab, var(--lg-brand), white 3.5%) h s l;
+  --blurple-49-hsl: from color-mix(in oklab, var(--lg-brand), white 1.8%) h s l;
+  --blurple-50-hsl: from var(--lg-brand) h s l;
+  --blurple-51-hsl: from color-mix(in oklab, var(--lg-brand), black 1.6%) h s l;
+  --blurple-52-hsl: from color-mix(in oklab, var(--lg-brand), black 3.1%) h s l;
+  --blurple-53-hsl: from color-mix(in oklab, var(--lg-brand), black 4.7%) h s l;
+  --blurple-54-hsl: from color-mix(in oklab, var(--lg-brand), black 6.2%) h s l;
+  --blurple-55-hsl: from color-mix(in oklab, var(--lg-brand), black 7.8%) h s l;
+  --blurple-56-hsl: from color-mix(in oklab, var(--lg-brand), black 9.3%) h s l;
+  --blurple-57-hsl: from color-mix(in oklab, var(--lg-brand), black 10.8%) h s l;
+  --blurple-58-hsl: from color-mix(in oklab, var(--lg-brand), black 12.4%) h s l;
+  --blurple-59-hsl: from color-mix(in oklab, var(--lg-brand), black 14.0%) h s l;
+  --blurple-60-hsl: from color-mix(in oklab, var(--lg-brand), black 15.5%) h s l;
+  --blurple-61-hsl: from color-mix(in oklab, var(--lg-brand), black 17.1%) h s l;
+  --blurple-62-hsl: from color-mix(in oklab, var(--lg-brand), black 18.6%) h s l;
+  --blurple-63-hsl: from color-mix(in oklab, var(--lg-brand), black 20.2%) h s l;
+  --blurple-64-hsl: from color-mix(in oklab, var(--lg-brand), black 21.7%) h s l;
+  --blurple-65-hsl: from color-mix(in oklab, var(--lg-brand), black 23.3%) h s l;
+  --blurple-66-hsl: from color-mix(in oklab, var(--lg-brand), black 24.8%) h s l;
+  --blurple-67-hsl: from color-mix(in oklab, var(--lg-brand), black 26.4%) h s l;
+  --blurple-68-hsl: from color-mix(in oklab, var(--lg-brand), black 27.9%) h s l;
+  --blurple-69-hsl: from color-mix(in oklab, var(--lg-brand), black 29.4%) h s l;
+  --blurple-70-hsl: from color-mix(in oklab, var(--lg-brand), black 31.0%) h s l;
+  --blurple-71-hsl: from color-mix(in oklab, var(--lg-brand), black 32.6%) h s l;
+  --blurple-72-hsl: from color-mix(in oklab, var(--lg-brand), black 34.1%) h s l;
+  --blurple-73-hsl: from color-mix(in oklab, var(--lg-brand), black 35.6%) h s l;
+  --blurple-74-hsl: from color-mix(in oklab, var(--lg-brand), black 37.2%) h s l;
+  --blurple-75-hsl: from color-mix(in oklab, var(--lg-brand), black 38.8%) h s l;
+  --blurple-76-hsl: from color-mix(in oklab, var(--lg-brand), black 40.3%) h s l;
+  --blurple-77-hsl: from color-mix(in oklab, var(--lg-brand), black 41.9%) h s l;
+  --blurple-78-hsl: from color-mix(in oklab, var(--lg-brand), black 43.4%) h s l;
+  --blurple-79-hsl: from color-mix(in oklab, var(--lg-brand), black 45.0%) h s l;
+  --blurple-80-hsl: from color-mix(in oklab, var(--lg-brand), black 46.5%) h s l;
+  --blurple-81-hsl: from color-mix(in oklab, var(--lg-brand), black 48.1%) h s l;
+  --blurple-82-hsl: from color-mix(in oklab, var(--lg-brand), black 49.6%) h s l;
+  --blurple-83-hsl: from color-mix(in oklab, var(--lg-brand), black 51.1%) h s l;
+  --blurple-84-hsl: from color-mix(in oklab, var(--lg-brand), black 52.7%) h s l;
+  --blurple-85-hsl: from color-mix(in oklab, var(--lg-brand), black 54.3%) h s l;
+  --blurple-86-hsl: from color-mix(in oklab, var(--lg-brand), black 55.8%) h s l;
+  --blurple-87-hsl: from color-mix(in oklab, var(--lg-brand), black 57.4%) h s l;
+  --blurple-88-hsl: from color-mix(in oklab, var(--lg-brand), black 58.9%) h s l;
+  --blurple-89-hsl: from color-mix(in oklab, var(--lg-brand), black 60.5%) h s l;
+  --blurple-90-hsl: from color-mix(in oklab, var(--lg-brand), black 62.0%) h s l;
+  --blurple-91-hsl: from color-mix(in oklab, var(--lg-brand), black 63.6%) h s l;
+  --blurple-92-hsl: from color-mix(in oklab, var(--lg-brand), black 65.1%) h s l;
+  --blurple-93-hsl: from color-mix(in oklab, var(--lg-brand), black 66.7%) h s l;
+  --blurple-94-hsl: from color-mix(in oklab, var(--lg-brand), black 68.2%) h s l;
+  --blurple-95-hsl: from color-mix(in oklab, var(--lg-brand), black 69.8%) h s l;
+  --blurple-96-hsl: from color-mix(in oklab, var(--lg-brand), black 71.3%) h s l;
+  --blurple-97-hsl: from color-mix(in oklab, var(--lg-brand), black 74%) h s l;
+  --blurple-98-hsl: from color-mix(in oklab, var(--lg-brand), black 77%) h s l;
+  --blurple-99-hsl: from color-mix(in oklab, var(--lg-brand), black 83%) h s l;
+  --blurple-100-hsl: from color-mix(in oklab, var(--lg-brand), black 100%) h s l;
+  --brand-100-hsl: var(--blurple-1-hsl);
+  --brand-130-hsl: var(--blurple-1-hsl);
+  --brand-160-hsl: var(--blurple-1-hsl);
+  --brand-200-hsl: var(--blurple-4-hsl);
+  --brand-230-hsl: var(--blurple-7-hsl);
+  --brand-260-hsl: var(--blurple-10-hsl);
+  --brand-300-hsl: var(--blurple-15-hsl);
+  --brand-330-hsl: var(--blurple-21-hsl);
+  --brand-345-hsl: var(--blurple-26-hsl);
+  --brand-360-hsl: var(--blurple-29-hsl);
+  --brand-400-hsl: var(--blurple-38-hsl);
+  --brand-430-hsl: var(--blurple-41-hsl);
+  --brand-460-hsl: var(--blurple-45-hsl);
+  --brand-500-hsl: var(--blurple-50-hsl);
+  --brand-530-hsl: var(--blurple-54-hsl);
+  --brand-560-hsl: var(--blurple-59-hsl);
+  --brand-600-hsl: var(--blurple-65-hsl);
+  --brand-630-hsl: var(--blurple-70-hsl);
+  --brand-660-hsl: var(--blurple-74-hsl);
+  --brand-700-hsl: var(--blurple-81-hsl);
+  --brand-730-hsl: var(--blurple-82-hsl);
+  --brand-760-hsl: var(--blurple-84-hsl);
+  --brand-800-hsl: var(--blurple-86-hsl);
+  --brand-830-hsl: var(--blurple-91-hsl);
+  --brand-860-hsl: var(--blurple-96-hsl);
+  --brand-900-hsl: var(--blurple-99-hsl);
+
+  --opacity-blurple-1-hsl: from var(--lg-brand) h s l;
+  --opacity-blurple-4-hsl: from var(--lg-brand) h s l;
+  --opacity-blurple-8-hsl: from var(--lg-brand) h s l;
+  --opacity-blurple-12-hsl: from var(--lg-brand) h s l;
+  --opacity-blurple-16-hsl: from var(--lg-brand) h s l;
+  --opacity-blurple-20-hsl: from var(--lg-brand) h s l;
+  --opacity-blurple-24-hsl: from var(--lg-brand) h s l;
+  --opacity-blurple-28-hsl: from var(--lg-brand) h s l;
+  --opacity-blurple-32-hsl: from var(--lg-brand) h s l;
+  --opacity-blurple-36-hsl: from var(--lg-brand) h s l;
+  --opacity-blurple-40-hsl: from var(--lg-brand) h s l;
+  --opacity-blurple-44-hsl: from var(--lg-brand) h s l;
+  --opacity-blurple-48-hsl: from var(--lg-brand) h s l;
+  --opacity-blurple-52-hsl: from var(--lg-brand) h s l;
+  --opacity-blurple-56-hsl: from var(--lg-brand) h s l;
+  --opacity-blurple-60-hsl: from var(--lg-brand) h s l;
+  --opacity-blurple-64-hsl: from var(--lg-brand) h s l;
+  --opacity-blurple-68-hsl: from var(--lg-brand) h s l;
+  --opacity-blurple-72-hsl: from var(--lg-brand) h s l;
+  --opacity-blurple-76-hsl: from var(--lg-brand) h s l;
+  --opacity-blurple-80-hsl: from var(--lg-brand) h s l;
+  --opacity-blurple-84-hsl: from var(--lg-brand) h s l;
+  --opacity-blurple-88-hsl: from var(--lg-brand) h s l;
+  --opacity-blurple-92-hsl: from var(--lg-brand) h s l;
+  --opacity-blurple-96-hsl: from var(--lg-brand) h s l;
+  --brand-gradient-blurple-hsl: var(--blurple-50-hsl);
+  --brand-gradient-blurple-light-hsl: var(--blurple-1-hsl);
+  --brand-gradient-blurple-dark-hsl: var(--blurple-85-hsl);
+  --status-positive: var(--lg-green);
+  --status-danger: var(--lg-red);
+  --status-warning: var(--lg-orange);
+  --status-online: var(--lg-green);
+  --status-speaking: var(--lg-green);
+  --icon-status-online: var(--lg-green);
+  --icon-status-idle: var(--lg-orange);
+  --icon-status-dnd: var(--lg-red);
+  --text-status-online: var(--lg-green);
+  --text-status-idle: var(--lg-orange);
+  --text-status-dnd: var(--lg-red);
+  --text-feedback-critical: var(--lg-red-text);
+  --icon-feedback-critical: var(--lg-red-text);
+  --border-feedback-critical: var(--lg-red-text);
+  --text-feedback-warning: var(--lg-orange-text);
+  --icon-feedback-warning: var(--lg-orange-text);
+  --text-feedback-positive: var(--lg-green-text);
+  --icon-feedback-positive: var(--lg-green-text);
+  --text-feedback-info: var(--lg-link);
+  --icon-feedback-info: var(--lg-link);
+  --background-feedback-mod-critical: color-mix(in srgb, var(--lg-red) 10%, transparent);
+  --background-feedback-mod-warning: color-mix(in srgb, var(--lg-orange) 10%, transparent);
+  --background-feedback-mod-positive: color-mix(in srgb, var(--lg-green) 10%, transparent);
+  --background-feedback-mod-info: color-mix(in srgb, var(--lg-tint) 10%, transparent);
+  --background-feedback-notification: var(--lg-badge);
+  --badge-critical-background: var(--lg-badge);
+  --control-critical-primary-background-default: var(--lg-badge);
+  --control-critical-primary-background-hover: color-mix(in srgb, var(--lg-badge), black 8%);
+  --control-critical-primary-background-active: color-mix(in srgb, var(--lg-badge), black 14%);
+  --control-critical-secondary-text-default: var(--lg-red-text);
+  --control-critical-secondary-text-hover: var(--lg-red-text);
+  --control-critical-secondary-text-active: var(--lg-red-text);
+  --shadow-border: 0 0 0 1px var(--lg-hairline);
+  --shadow-low: var(--lg-depth-low);
+  --shadow-low-hover: var(--lg-depth-mid);
+  --shadow-medium: var(--lg-depth-mid);
+  --shadow-high: var(--lg-depth-high);
+  --scrollbar-auto-thumb: var(--lg-fill-1);
+  --scrollbar-auto-track: transparent;
+  --scrollbar-thin-thumb: var(--lg-fill-1);
+  --scrollbar-thin-track: transparent;
+  --scrollbar-auto-scrollbar-color-thumb: var(--lg-fill-1);
+  --scrollbar-auto-scrollbar-color-track: transparent;
+}
+
+/* 04. Wallpaper, transparency and floating panel layout */
+html {
+  background: none !important;
+}
+body {
+  background:
+    linear-gradient(hsl(0 0% 50% / calc(1 - var(--lg-sat))) 0 0) center / cover no-repeat fixed,
+    var(--lg-wallpaper) center / cover no-repeat fixed var(--lg-canvas) !important;
+  background-blend-mode: saturation, normal;
+}
+#app-mount,
+:is([class^="appMount_"], [class*=" appMount_"]),
+:is([class^="bg_"], [class*=" bg_"]),
+:is([class^="app_"], [class*=" app_"]),
+:is([class^="layers_"], [class*=" layers_"]),
+:is([class^="layers_"], [class*=" layers_"]) > :is([class^="layer_"], [class*=" layer_"]),
+:is([class^="baseLayer_"], [class*=" baseLayer_"]),
+:is([class^="appAsidePanelWrapper_"], [class*=" appAsidePanelWrapper_"]),
+:is([class^="notAppAsidePanel_"], [class*=" notAppAsidePanel_"]),
+[data-fullscreen],
+[data-fullscreen] > :is([class^="content_"], [class*=" content_"]),
+[data-fullscreen] :is([class^="sidebar_"], [class*=" sidebar_"]),
+[data-fullscreen] :is([class^="sidebarList_"], [class*=" sidebarList_"]),
+[data-fullscreen] :is([class^="page_"], [class*=" page_"]),
+[data-fullscreen] :is([class^="page_"], [class*=" page_"]) > div,
+:is([class^="channelArea_"], [class*=" channelArea_"]),
+:is([class^="chat_"], [class*=" chat_"]) {
+  background: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+}
+:root:root:root {
+  --background-gradient-app-frame: initial !important;
+  --background-gradient-chat: initial !important;
+  --background-gradient-high: initial !important;
+  --background-gradient-higher: initial !important;
+  --background-gradient-highest: initial !important;
+  --background-gradient-low: initial !important;
+  --background-gradient-lower: initial !important;
+  --background-gradient-lowest: initial !important;
+}
+[data-fullscreen] {
+  column-gap: var(--lg-gap);
+  padding-inline: var(--lg-gap);
+  padding-block-end: var(--lg-gap);
+}
+[data-fullscreen] > :is([class^="bar_"], [class*=" bar_"]) {
+  margin-inline: calc(-1 * var(--lg-gap));
+  padding-inline: 14px;
+  align-items: center;
+}
+[data-fullscreen] > :is([class^="bar_"], [class*=" bar_"]) :is([class^="leading_"], [class*=" leading_"]) {
+  padding-inline-start: 72px;
+}
+[data-fullscreen] > :is([class^="bar_"], [class*=" bar_"]) :is([class^="trailing_"], [class*=" trailing_"]) {
+  position: relative;
+  height: 28px;
+  padding-inline: 8px;
+  gap: 4px;
+  color: var(--lg-label);
+}
+[data-fullscreen] > :is([class^="bar_"], [class*=" bar_"]) :is([class^="trailing_"], [class*=" trailing_"])::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: var(--lg-capsule);
+  background: var(--lg-chip-bg);
+  backdrop-filter: var(--lg-chip-filter);
+  box-shadow: var(--lg-chip-shadow);
+}
+[data-fullscreen] > :is([class^="bar_"], [class*=" bar_"]) > :is([class^="title_"], [class*=" title_"]) > *,
+:is([class^="backForwardButtons_"], [class*=" backForwardButtons_"]) {
+  min-height: 28px;
+  padding-inline: 8px;
+  border-radius: var(--lg-capsule);
+  background: var(--lg-chip-bg);
+  backdrop-filter: var(--lg-chip-filter);
+  box-shadow: var(--lg-chip-shadow);
+  color: var(--lg-label);
+}
+[data-fullscreen] :is([class^="guilds_"], [class*=" guilds_"]) {
+  z-index: 5;
+  height: 100%;
+  margin: 0;
+  border-radius: var(--lg-r-panel);
+  background: var(--lg-dock-bg);
+  backdrop-filter: var(--lg-dock-filter);
+  box-shadow: var(--lg-panel-shadow);
+}
+[data-fullscreen] :is([class^="sidebarList_"], [class*=" sidebarList_"]) {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--lg-r-panel) !important;
+  background: var(--lg-panel-bg) !important;
+  backdrop-filter: var(--lg-panel-filter);
+  box-shadow: var(--lg-panel-shadow);
+}
+[data-fullscreen] :is([class^="sidebarList_"], [class*=" sidebarList_"]) > nav {
+  background: none;
+}
+[data-fullscreen] :is([class^="panels_"], [class*=" panels_"]) {
+  inset-inline-start: calc(var(--custom-guild-list-width) + var(--lg-gap) * 2 + 8px) !important;
+  inset-inline-end: 8px;
+  bottom: 8px;
+  width: auto !important;
+  border: 0;
+  border-radius: var(--lg-r-card);
+  background: var(--lg-chip-bg) !important;
+  backdrop-filter: var(--lg-chip-filter);
+  box-shadow: var(--lg-chip-shadow);
+}
+:is([class^="chat_"], [class*=" chat_"]) > :is([class^="content_"], [class*=" content_"]) {
+  gap: var(--lg-gap);
+}
+:is([class^="chat_"], [class*=" chat_"]) > :is([class^="content_"], [class*=" content_"]) > :first-child {
+  anchor-name: --lg-main;
+  overflow: hidden;
+  border-radius: var(--lg-r-panel);
+  background: var(--lg-content-bg) !important;
+  backdrop-filter: var(--lg-content-filter);
+  box-shadow: var(--lg-content-shadow);
+}
+:is([class^="chat_"], [class*=" chat_"]) > :is([class^="subtitleContainer_"], [class*=" subtitleContainer_"]) {
+  position: absolute;
+  z-index: 6;
+  top: anchor(--lg-main top);
+  left: anchor(--lg-main left);
+  right: anchor(--lg-main right);
+  background: none;
+}
+:is([class^="chat_"], [class*=" chat_"]) > :is([class^="subtitleContainer_"], [class*=" subtitleContainer_"]) > section {
+  position: relative;
+  height: 60px;
+  padding-inline: 12px;
+  border: 0 !important;
+  background: none !important;
+}
+[data-fullscreen] :is([class^="channelArea_"], [class*=" channelArea_"]) ~ * {
+  overflow: hidden;
+  border: 0 !important;
+  border-radius: var(--lg-r-panel);
+  background: var(--lg-panel-bg) !important;
+  backdrop-filter: var(--lg-panel-filter);
+  box-shadow: var(--lg-panel-shadow);
+}
+:is([class^="layerContainer_"], [class*=" layerContainer_"]) > :is([class^="scrim_"], [class*=" scrim_"]) {
+  background: var(--lg-backdrop-bg);
+  backdrop-filter: var(--lg-content-filter);
+}
+/* 05. Liquid Glass+ component optics follow */
+
+
 /* --------------------------------------------------------------------------
-   02. Unified Liquid Glass Optics & Card Tokens (Dark/Darker/Midnight & Light)
+   06. Unified Liquid Glass Optics & Card Tokens (Dark/Darker/Midnight & Light)
+   -------------------------------------------------------------------------- */
+/* --------------------------------------------------------------------------
+   06. Unified Liquid Glass Optics & Card Tokens (Dark/Darker/Midnight & Light)
    -------------------------------------------------------------------------- */
 html.theme-dark,
 html.theme-darker,
 html.theme-midnight {
-  --dp-panel-filter: blur(calc(12px * var(--lg-blur-scale, 1))) saturate(calc(2.1 * var(--dp-sat)));
-  --dp-dock-filter: blur(calc(10px * var(--lg-blur-scale, 1))) saturate(calc(2.15 * var(--dp-sat)));
-  --dp-content-filter: blur(calc(14px * var(--lg-blur-scale, 1))) saturate(calc(1.95 * var(--dp-sat)));
-  --dp-menu-filter: blur(calc(16px * var(--lg-blur-scale, 1))) saturate(calc(2.05 * var(--dp-sat)));
-  --dp-sheet-filter: blur(calc(20px * var(--lg-blur-scale, 1))) saturate(calc(2.0 * var(--dp-sat)));
+  --lg-panel-filter: blur(calc(12px * var(--lg-blur-scale, 1))) saturate(calc(2.1 * var(--lg-sat))) brightness(var(--lg-dim-panel, 1));
+  --lg-dock-filter: blur(calc(10px * var(--lg-blur-scale, 1))) saturate(calc(2.15 * var(--lg-sat))) brightness(var(--lg-dim-panel, 1));
+  --lg-content-filter: blur(calc(14px * var(--lg-blur-scale, 1))) saturate(calc(1.95 * var(--lg-sat))) brightness(var(--lg-dim-content, 1));
+  --lg-menu-filter: blur(calc(16px * var(--lg-blur-scale, 1))) saturate(calc(2.05 * var(--lg-sat)));
+  --lg-sheet-filter: blur(calc(14px * var(--lg-blur-scale))) saturate(calc(2.0 * var(--lg-sat)));
 
-  --dp-panel-bg: linear-gradient(var(--lg-light-angle, 135deg), rgba(255, 255, 255, 0.21) 0%, rgba(255, 255, 255, 0.04) 34%, transparent 60%, rgba(255, 255, 255, 0.08) 100%), color-mix(in srgb, var(--dp-accent) 7%, rgba(12, 16, 28, calc(0.22 + var(--lg-dim, 0))));
-  --dp-dock-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.06) 40%, rgba(255, 255, 255, 0.14) 100%), color-mix(in srgb, var(--dp-accent) 8%, rgba(12, 16, 28, calc(0.18 + var(--lg-dim, 0))));
-  --dp-content-bg: linear-gradient(var(--lg-light-angle, 140deg), rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.03) 30%, rgba(255, 255, 255, 0.04) 100%), color-mix(in srgb, var(--dp-accent) 4%, rgba(10, 13, 24, calc(0.32 + var(--lg-dim, 0))));
-  --dp-control-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.07) 52%, rgba(255, 255, 255, 0.15) 100%), color-mix(in srgb, var(--dp-accent) 9%, rgba(18, 22, 36, calc(0.18 + var(--lg-dim, 0))));
-  --dp-composer-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.06) 50%, rgba(255, 255, 255, 0.13) 100%), color-mix(in srgb, var(--dp-accent) 7%, rgba(16, 20, 32, calc(0.24 + var(--lg-dim, 0))));
-  --dp-menu-bg: linear-gradient(var(--lg-light-angle, 140deg), rgba(255, 255, 255, 0.20) 0%, rgba(255, 255, 255, 0.04) 38%, rgba(255, 255, 255, 0.08) 100%), color-mix(in srgb, var(--dp-accent) 7%, rgba(16, 20, 34, calc(0.38 + var(--lg-dim, 0))));
-  --dp-sheet-bg: linear-gradient(var(--lg-light-angle, 140deg), rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.03) 36%, rgba(255, 255, 255, 0.07) 100%), color-mix(in srgb, var(--dp-accent) 6%, rgba(14, 18, 30, calc(0.44 + var(--lg-dim, 0))));
-  --dp-edge: rgba(12, 16, 26, 0.20);
+  --lg-panel-bg: linear-gradient(var(--lg-light-angle, 135deg), rgba(255, 255, 255, 0.21) 0%, rgba(255, 255, 255, 0.04) 34%, transparent 60%, rgba(255, 255, 255, 0.08) 100%), color-mix(in srgb, var(--lg-brand) 7%, rgba(12, 16, 28, calc(0.22 + var(--lg-dim, 0))));
+  --lg-dock-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.06) 40%, rgba(255, 255, 255, 0.14) 100%), color-mix(in srgb, var(--lg-brand) 8%, rgba(12, 16, 28, calc(0.18 + var(--lg-dim, 0))));
+  --lg-content-bg: linear-gradient(var(--lg-light-angle, 140deg), rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.03) 30%, rgba(255, 255, 255, 0.04) 100%), color-mix(in srgb, var(--lg-brand) 4%, rgba(10, 13, 24, calc(0.32 + var(--lg-dim, 0))));
+  --lg-control-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.07) 52%, rgba(255, 255, 255, 0.15) 100%), color-mix(in srgb, var(--lg-brand) 9%, rgba(18, 22, 36, calc(0.18 + var(--lg-dim, 0))));
+  --lg-composer-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.06) 50%, rgba(255, 255, 255, 0.13) 100%), color-mix(in srgb, var(--lg-brand) 7%, rgba(16, 20, 32, calc(0.24 + var(--lg-dim, 0))));
+  --lg-menu-bg: linear-gradient(var(--lg-light-angle, 140deg), rgba(255, 255, 255, 0.20) 0%, rgba(255, 255, 255, 0.04) 38%, rgba(255, 255, 255, 0.08) 100%), color-mix(in srgb, var(--lg-brand) 7%, rgba(16, 20, 34, calc(0.38 + var(--lg-dim, 0))));
+  --lg-sheet-bg: linear-gradient(var(--lg-light-angle, 140deg), rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.03) 36%, rgba(255, 255, 255, 0.07) 100%), color-mix(in srgb, var(--lg-brand) 6%, rgba(14, 18, 30, calc(0.44 + var(--lg-dim, 0))));
+  --lg-edge: rgba(12, 16, 26, 0.20);
 
   --lg-caustic-top: rgba(255, 255, 255, calc(0.64 - var(--lg-dim, 0) * 1.1));
   --lg-sheen: linear-gradient(172deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0) 38%);
   --lg-edge-bottom: inset 0 -1px 0 rgba(0, 0, 0, 0.30);
   --lg-sunken-inset: inset 0 1px 0 rgba(0, 0, 0, 0.45), inset 0 2px 6px -2px rgba(0, 0, 0, 0.52);
-  --lg-fresnel-edge: linear-gradient(var(--lg-light-angle, 135deg), rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.14) 24%, rgba(255, 255, 255, 0.03) 50%, color-mix(in srgb, var(--dp-accent) 26%, rgba(255, 255, 255, 0.10)) 78%, rgba(255, 255, 255, 0.34) 100%);
+  --lg-fresnel-edge: linear-gradient(var(--lg-light-angle, 135deg), rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.14) 24%, rgba(255, 255, 255, 0.03) 50%, color-mix(in srgb, var(--lg-brand) 26%, rgba(255, 255, 255, 0.10)) 78%, rgba(255, 255, 255, 0.34) 100%);
   --lg-card-bg: var(--lg-sheen), linear-gradient(var(--lg-light-angle, 145deg), rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.03) 50%, rgba(255, 255, 255, 0.09));
-  --lg-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38), inset 0 -0.8px 0 rgba(255, 255, 255, 0.12), var(--lg-edge-bottom), var(--dp-depth-low);
-  --lg-profile-shell-bg: linear-gradient(var(--lg-light-angle, 145deg), rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.03) 48%, rgba(255, 255, 255, 0.08)), color-mix(in srgb, var(--profile-gradient-primary-color, var(--dp-accent)) 16%, rgba(16, 20, 32, 0.34));
-  --lg-profile-panel-bg: linear-gradient(var(--lg-light-angle, 145deg), rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.03) 50%, rgba(255, 255, 255, 0.07)), color-mix(in srgb, var(--dp-accent) 6%, rgba(16, 20, 32, 0.28));
+  --lg-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38), inset 0 -0.8px 0 rgba(255, 255, 255, 0.12), var(--lg-edge-bottom), var(--lg-depth-low);
+  --lg-profile-shell-bg: linear-gradient(var(--lg-light-angle, 145deg), rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.03) 48%, rgba(255, 255, 255, 0.08)), color-mix(in srgb, var(--profile-gradient-primary-color, var(--lg-brand)) 16%, rgba(16, 20, 32, 0.34));
+  --lg-profile-panel-bg: linear-gradient(var(--lg-light-angle, 145deg), rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.03) 50%, rgba(255, 255, 255, 0.07)), color-mix(in srgb, var(--lg-brand) 6%, rgba(16, 20, 32, 0.28));
 
   /* Symmetric dual-lobe specular bevel: lit top-left rim + opposing internal bottom-right reflection */
-  --dp-panel-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18), inset 0 1.25px 0 var(--lg-caustic-top), inset 1.25px 0 0 rgba(255, 255, 255, 0.32), inset 0 -1px 0 rgba(255, 255, 255, 0.20), inset -1px 0 0 rgba(255, 255, 255, 0.14);
-  --dp-content-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.15), inset 0 1.25px 0 rgba(255, 255, 255, 0.46), inset 1px 0 0 rgba(255, 255, 255, 0.24), inset 0 -0.8px 0 rgba(255, 255, 255, 0.12);
-  --dp-chip-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.20), inset 0 1.5px 0 var(--lg-caustic-top), inset 1.25px 0 0 rgba(255, 255, 255, 0.36), inset 0 -1px 0 rgba(255, 255, 255, 0.24), inset -1px 0 0 rgba(255, 255, 255, 0.16);
-  --dp-control-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.20), inset 0 1.5px 0 var(--lg-caustic-top), inset 1.25px 0 0 rgba(255, 255, 255, 0.38), inset 0 -1px 0 rgba(255, 255, 255, 0.24), inset -1px 0 0 rgba(255, 255, 255, 0.16), var(--dp-depth-mid);
-  --dp-menu-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.20), inset 0 1.25px 0 rgba(255, 255, 255, 0.58), inset 1px 0 0 rgba(255, 255, 255, 0.30), inset 0 -1px 0 rgba(255, 255, 255, 0.18), inset -1px 0 0 rgba(255, 255, 255, 0.12), var(--dp-depth-high);
-  --dp-sheet-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.20), inset 0 1.25px 0 rgba(255, 255, 255, 0.54), inset 1px 0 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(255, 255, 255, 0.16), 0 18px 46px rgba(0, 0, 0, 0.44);
+  --lg-panel-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18), inset 0 1.25px 0 var(--lg-caustic-top), inset 1.25px 0 0 rgba(255, 255, 255, 0.32), inset 0 -1px 0 rgba(255, 255, 255, 0.20), inset -1px 0 0 rgba(255, 255, 255, 0.14);
+  --lg-content-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.15), inset 0 1.25px 0 rgba(255, 255, 255, 0.46), inset 1px 0 0 rgba(255, 255, 255, 0.24), inset 0 -0.8px 0 rgba(255, 255, 255, 0.12);
+  --lg-chip-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.20), inset 0 1.5px 0 var(--lg-caustic-top), inset 1.25px 0 0 rgba(255, 255, 255, 0.36), inset 0 -1px 0 rgba(255, 255, 255, 0.24), inset -1px 0 0 rgba(255, 255, 255, 0.16);
+  --lg-control-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.20), inset 0 1.5px 0 var(--lg-caustic-top), inset 1.25px 0 0 rgba(255, 255, 255, 0.38), inset 0 -1px 0 rgba(255, 255, 255, 0.24), inset -1px 0 0 rgba(255, 255, 255, 0.16), var(--lg-depth-mid);
+  --lg-menu-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.20), inset 0 1.25px 0 rgba(255, 255, 255, 0.58), inset 1px 0 0 rgba(255, 255, 255, 0.30), inset 0 -1px 0 rgba(255, 255, 255, 0.18), inset -1px 0 0 rgba(255, 255, 255, 0.12), var(--lg-depth-high);
+  --lg-sheet-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.20), inset 0 1.25px 0 rgba(255, 255, 255, 0.54), inset 1px 0 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(255, 255, 255, 0.16), 0 18px 46px rgba(0, 0, 0, 0.44);
 }
 
 html.theme-light {
-  --dp-panel-filter: blur(calc(12px * var(--lg-blur-scale, 1))) saturate(calc(1.95 * var(--dp-sat)));
-  --dp-dock-filter: blur(calc(10px * var(--lg-blur-scale, 1))) saturate(calc(2.0 * var(--dp-sat)));
-  --dp-content-filter: blur(calc(14px * var(--lg-blur-scale, 1))) saturate(calc(1.85 * var(--dp-sat)));
-  --dp-menu-filter: blur(calc(16px * var(--lg-blur-scale, 1))) saturate(calc(1.9 * var(--dp-sat)));
-  --dp-sheet-filter: blur(calc(20px * var(--lg-blur-scale, 1))) saturate(calc(1.85 * var(--dp-sat)));
-  --dp-chip-filter: blur(calc(12px * var(--lg-blur-scale, 1))) saturate(calc(1.95 * var(--dp-sat)));
-  --dp-control-filter: blur(calc(8px * var(--lg-blur-scale, 1))) saturate(calc(2.0 * var(--dp-sat)));
-  --dp-control-filter-tall: blur(calc(10px * var(--lg-blur-scale, 1))) saturate(calc(1.95 * var(--dp-sat)));
-  --dp-btn-filter: blur(calc(8px * var(--lg-blur-scale, 1))) saturate(calc(1.9 * var(--dp-sat)));
+  --lg-panel-filter: blur(calc(12px * var(--lg-blur-scale, 1))) saturate(calc(1.95 * var(--lg-sat))) contrast(var(--lg-lift-panel, 1));
+  --lg-dock-filter: blur(calc(10px * var(--lg-blur-scale, 1))) saturate(calc(2.0 * var(--lg-sat)));
+  --lg-content-filter: blur(calc(14px * var(--lg-blur-scale, 1))) saturate(calc(1.85 * var(--lg-sat))) contrast(var(--lg-lift-content, 1));
+  --lg-menu-filter: blur(calc(16px * var(--lg-blur-scale, 1))) saturate(calc(1.9 * var(--lg-sat)));
+  --lg-sheet-filter: blur(calc(14px * var(--lg-blur-scale))) saturate(calc(1.85 * var(--lg-sat)));
+  --lg-chip-filter: blur(calc(8px * var(--lg-blur-scale))) saturate(calc(1.95 * var(--lg-sat)));
+  --lg-control-filter: blur(calc(4px * var(--lg-blur-scale))) saturate(calc(2.0 * var(--lg-sat)));
+  --lg-control-filter-tall: blur(calc(8px * var(--lg-blur-scale))) saturate(calc(1.95 * var(--lg-sat)));
+  --lg-btn-filter: none;
 
-  --dp-panel-bg: linear-gradient(var(--lg-light-angle, 135deg), rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.16) 40%, rgba(255, 255, 255, 0.08) 100%), color-mix(in srgb, var(--dp-accent) 4%, rgba(255, 255, 255, calc(0.28 + var(--lg-dim, 0))));
-  --dp-dock-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.66) 0%, rgba(255, 255, 255, 0.22) 44%, rgba(255, 255, 255, 0.36) 100%), color-mix(in srgb, var(--dp-accent) 5%, rgba(248, 250, 255, calc(0.28 + var(--lg-dim, 0))));
-  --dp-content-bg: linear-gradient(var(--lg-light-angle, 140deg), rgba(255, 255, 255, 0.44) 0%, rgba(255, 255, 255, 0.14) 35%, rgba(255, 255, 255, 0.08) 100%), rgba(255, 255, 255, calc(0.36 + var(--lg-dim, 0)));
-  --dp-control-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.70), rgba(255, 255, 255, 0.34) 55%, rgba(255, 255, 255, 0.48)), color-mix(in srgb, var(--dp-accent) 6%, rgba(248, 250, 255, calc(0.30 + var(--lg-dim, 0))));
-  --dp-composer-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.74), rgba(255, 255, 255, 0.42) 52%, rgba(255, 255, 255, 0.56)), color-mix(in srgb, var(--dp-accent) 5%, rgba(250, 252, 255, calc(0.36 + var(--lg-dim, 0))));
-  --dp-menu-bg: linear-gradient(var(--lg-light-angle, 140deg), rgba(255, 255, 255, 0.58) 0%, rgba(255, 255, 255, 0.20) 42%, rgba(255, 255, 255, 0.14) 100%), rgba(248, 250, 255, calc(0.58 + var(--lg-dim, 0)));
-  --dp-sheet-bg: linear-gradient(var(--lg-light-angle, 140deg), rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.18) 38%, rgba(255, 255, 255, 0.24) 100%), rgba(248, 250, 255, calc(0.68 + var(--lg-dim, 0)));
-  --dp-edge: rgba(245, 248, 255, 0.58);
+  --lg-panel-bg: linear-gradient(var(--lg-light-angle, 135deg), rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.16) 40%, rgba(255, 255, 255, 0.08) 100%), color-mix(in srgb, var(--lg-brand) 4%, rgba(255, 255, 255, calc(0.28 + var(--lg-dim, 0))));
+  --lg-dock-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.66) 0%, rgba(255, 255, 255, 0.22) 44%, rgba(255, 255, 255, 0.36) 100%), color-mix(in srgb, var(--lg-brand) 5%, rgba(248, 250, 255, calc(0.28 + var(--lg-dim, 0))));
+  --lg-content-bg: linear-gradient(var(--lg-light-angle, 140deg), rgba(255, 255, 255, 0.44) 0%, rgba(255, 255, 255, 0.14) 35%, rgba(255, 255, 255, 0.08) 100%), rgba(255, 255, 255, calc(0.36 + var(--lg-dim, 0)));
+  --lg-control-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.70), rgba(255, 255, 255, 0.34) 55%, rgba(255, 255, 255, 0.48)), color-mix(in srgb, var(--lg-brand) 6%, rgba(248, 250, 255, calc(0.30 + var(--lg-dim, 0))));
+  --lg-composer-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.74), rgba(255, 255, 255, 0.42) 52%, rgba(255, 255, 255, 0.56)), color-mix(in srgb, var(--lg-brand) 5%, rgba(250, 252, 255, calc(0.36 + var(--lg-dim, 0))));
+  --lg-menu-bg: linear-gradient(var(--lg-light-angle, 140deg), rgba(255, 255, 255, 0.58) 0%, rgba(255, 255, 255, 0.20) 42%, rgba(255, 255, 255, 0.14) 100%), rgba(248, 250, 255, calc(0.58 + var(--lg-dim, 0)));
+  --lg-sheet-bg: linear-gradient(var(--lg-light-angle, 140deg), rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.18) 38%, rgba(255, 255, 255, 0.24) 100%), rgba(248, 250, 255, calc(0.68 + var(--lg-dim, 0)));
+  --lg-edge: rgba(245, 248, 255, 0.58);
 
   --lg-sheen: linear-gradient(172deg, rgba(255, 255, 255, 0.88) 0%, rgba(255, 255, 255, 0) 40%);
   --lg-edge-bottom: inset 0 -1px 0 rgba(28, 30, 40, 0.06);
   --lg-sunken-inset: inset 0 1px 0 rgba(28, 30, 40, 0.06), inset 0 2px 5px -2px rgba(28, 30, 40, 0.10);
-  --lg-fresnel-edge: linear-gradient(var(--lg-light-angle, 135deg), rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0.48) 26%, color-mix(in srgb, var(--dp-accent) 18%, rgba(255, 255, 255, 0.24)) 55%, color-mix(in srgb, var(--dp-accent) 30%, rgba(255, 255, 255, 0.42)) 80%, rgba(255, 255, 255, 0.84) 100%);
+  --lg-fresnel-edge: linear-gradient(var(--lg-light-angle, 135deg), rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0.48) 26%, color-mix(in srgb, var(--lg-brand) 18%, rgba(255, 255, 255, 0.24)) 55%, color-mix(in srgb, var(--lg-brand) 30%, rgba(255, 255, 255, 0.42)) 80%, rgba(255, 255, 255, 0.84) 100%);
   --lg-card-bg: var(--lg-sheen), linear-gradient(var(--lg-light-angle, 145deg), rgba(255, 255, 255, 0.58), rgba(255, 255, 255, 0.20) 52%, rgba(255, 255, 255, 0.30));
-  --lg-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), var(--lg-edge-bottom), var(--dp-depth-low);
-  --lg-profile-shell-bg: linear-gradient(var(--lg-light-angle, 145deg), rgba(255, 255, 255, 0.56), rgba(255, 255, 255, 0.18) 48%, rgba(255, 255, 255, 0.28)), color-mix(in srgb, var(--profile-gradient-primary-color, var(--dp-accent)) 14%, rgba(248, 250, 255, 0.56));
-  --lg-profile-panel-bg: linear-gradient(var(--lg-light-angle, 145deg), rgba(255, 255, 255, 0.52), rgba(255, 255, 255, 0.16) 50%, rgba(255, 255, 255, 0.24)), color-mix(in srgb, var(--dp-accent) 6%, rgba(248, 250, 255, 0.48));
+  --lg-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), var(--lg-edge-bottom), var(--lg-depth-low);
+  --lg-profile-shell-bg: linear-gradient(var(--lg-light-angle, 145deg), rgba(255, 255, 255, 0.56), rgba(255, 255, 255, 0.18) 48%, rgba(255, 255, 255, 0.28)), color-mix(in srgb, var(--profile-gradient-primary-color, var(--lg-brand)) 14%, rgba(248, 250, 255, 0.56));
+  --lg-profile-panel-bg: linear-gradient(var(--lg-light-angle, 145deg), rgba(255, 255, 255, 0.52), rgba(255, 255, 255, 0.16) 50%, rgba(255, 255, 255, 0.24)), color-mix(in srgb, var(--lg-brand) 6%, rgba(248, 250, 255, 0.48));
 
-  --dp-panel-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.72), inset 0 1.5px 0 rgba(255, 255, 255, 1), inset 1px 0 0 rgba(255, 255, 255, 0.85), inset 0 -1px 0 rgba(255, 255, 255, 0.65);
-  --dp-content-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.68), inset 0 1.5px 0 rgba(255, 255, 255, 0.96), inset 1px 0 0 rgba(255, 255, 255, 0.75);
-  --dp-chip-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.78), inset 0 1.5px 0 rgba(255, 255, 255, 1), inset 1px 0 0 rgba(255, 255, 255, 0.88), inset 0 -1px 0 rgba(255, 255, 255, 0.68);
-  --dp-control-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.82), inset 0 1.5px 0 rgba(255, 255, 255, 1), inset 1px 0 0 rgba(255, 255, 255, 0.90), inset 0 -1px 0 rgba(255, 255, 255, 0.72), var(--dp-depth-mid);
-  --dp-menu-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.80), inset 0 1.5px 0 rgba(255, 255, 255, 1), inset 1px 0 0 rgba(255, 255, 255, 0.85), 0 0 0 0.5px rgba(0, 0, 0, 0.08), var(--dp-depth-high);
-  --dp-sheet-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.78), inset 0 1.5px 0 rgba(255, 255, 255, 1), inset 1px 0 0 rgba(255, 255, 255, 0.82), 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 18px 46px rgba(40, 50, 90, 0.24);
+  --lg-panel-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.72), inset 0 1.5px 0 rgba(255, 255, 255, 1), inset 1px 0 0 rgba(255, 255, 255, 0.85), inset 0 -1px 0 rgba(255, 255, 255, 0.65);
+  --lg-content-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.68), inset 0 1.5px 0 rgba(255, 255, 255, 0.96), inset 1px 0 0 rgba(255, 255, 255, 0.75);
+  --lg-chip-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.78), inset 0 1.5px 0 rgba(255, 255, 255, 1), inset 1px 0 0 rgba(255, 255, 255, 0.88), inset 0 -1px 0 rgba(255, 255, 255, 0.68);
+  --lg-control-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.82), inset 0 1.5px 0 rgba(255, 255, 255, 1), inset 1px 0 0 rgba(255, 255, 255, 0.90), inset 0 -1px 0 rgba(255, 255, 255, 0.72), var(--lg-depth-mid);
+  --lg-menu-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.80), inset 0 1.5px 0 rgba(255, 255, 255, 1), inset 1px 0 0 rgba(255, 255, 255, 0.85), 0 0 0 0.5px rgba(0, 0, 0, 0.08), var(--lg-depth-high);
+  --lg-sheet-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.78), inset 0 1.5px 0 rgba(255, 255, 255, 1), inset 1px 0 0 rgba(255, 255, 255, 0.82), 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 18px 46px rgba(40, 50, 90, 0.24);
 }
 
 /* --------------------------------------------------------------------------
-   03. Title Bar & Traffic Lights
+   07. Title Bar & Traffic Lights
    -------------------------------------------------------------------------- */
 :is([class^="winButton_"], [class*=" winButton_"]) {
-  transition: transform var(--dp-snap-t) var(--dp-snap), background-color var(--dp-snap-t) var(--dp-snap), filter var(--dp-snap-t) var(--dp-snap);
+  transition: transform var(--lg-snap-t) var(--lg-snap), background-color var(--lg-snap-t) var(--lg-snap), filter var(--lg-snap-t) var(--lg-snap);
 }
 :is([class^="winButtons_"], [class*=" winButtons_"]):hover :is([class^="winButton_"], [class*=" winButton_"]):hover {
   transform: scale(1.12);
@@ -136,14 +846,14 @@ html.theme-light {
 
 :is([class^="backForwardButtons_"], [class*=" backForwardButtons_"]),
 [data-fullscreen] > :is([class^="bar_"], [class*=" bar_"]) > :is([class^="title_"], [class*=" title_"]) > * {
-  transition: transform var(--dp-snap-t) var(--dp-snap), filter var(--dp-snap-t) var(--dp-snap);
+  transition: transform var(--lg-snap-t) var(--lg-snap), filter var(--lg-snap-t) var(--lg-snap);
 }
 [data-fullscreen] > :is([class^="bar_"], [class*=" bar_"]) > :is([class^="title_"], [class*=" title_"]) > *:hover {
   filter: brightness(1.06);
 }
 
 /* --------------------------------------------------------------------------
-   04. Dock (Server Rail), Squircle Clipping & Guild Folders
+   08. Dock (Server Rail), Squircle Clipping & Guild Folders
    -------------------------------------------------------------------------- */
 [data-list-id="guildsnav"] foreignObject,
 [data-list-id="guildsnav"] foreignObject > *,
@@ -153,7 +863,7 @@ html.theme-light {
 [data-list-id="guildsnav"] foreignObject img,
 :is([class^="appIconSelection_"], [class*=" appIconSelection_"]),
 :is([class^="appIconSelection_"], [class*=" appIconSelection_"]) > * {
-  border-radius: var(--dp-r-icon) !important;
+  border-radius: var(--lg-r-icon) !important;
   corner-shape: squircle;
   overflow: hidden !important;
 }
@@ -162,37 +872,37 @@ html.theme-light {
   margin-block: 2px;
 }
 [data-list-id="guildsnav"] :is([class^="folderGroupBackground_"], [class*=" folderGroupBackground_"]) {
-  border-radius: var(--dp-r-icon) !important;
+  border-radius: var(--lg-r-icon) !important;
   corner-shape: squircle;
-  background: var(--dp-fill-3) !important;
-  box-shadow: inset 0 0 0 1px var(--dp-hairline), inset 0 1px 0 rgba(255, 255, 255, 0.18);
-  transition: background-color var(--dp-spring-t) var(--dp-spring);
+  background: var(--lg-fill-3) !important;
+  box-shadow: inset 0 0 0 1px var(--lg-hairline), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  transition: background-color var(--lg-spring-t) var(--lg-spring);
 }
 [data-list-id="guildsnav"] :is([class^="guildSeparator_"], [class*=" guildSeparator_"]) {
   width: 24px;
   height: 2px;
   border-radius: 999px;
-  background: var(--dp-hairline);
+  background: var(--lg-hairline);
 }
 [data-list-id="guildsnav"] :is([class^="circleIconButton_"], [class*=" circleIconButton_"]) {
-  background: var(--dp-fill-2) !important;
-  box-shadow: inset 0 0 0 1px var(--dp-hairline), inset 0 1px 0 rgba(255, 255, 255, 0.22);
-  transition: background-color var(--dp-snap-t) var(--dp-snap), color var(--dp-snap-t) var(--dp-snap), transform var(--dp-spring-t) var(--dp-spring);
+  background: var(--lg-fill-2) !important;
+  box-shadow: inset 0 0 0 1px var(--lg-hairline), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  transition: background-color var(--lg-snap-t) var(--lg-snap), color var(--lg-snap-t) var(--lg-snap), transform var(--lg-spring-t) var(--lg-spring);
 }
 [data-list-id="guildsnav"] :is([class^="circleIconButton_"], [class*=" circleIconButton_"]) svg {
-  transition: transform var(--dp-spring-t) var(--dp-spring);
+  transition: transform var(--lg-spring-t) var(--lg-spring);
 }
 [data-list-id="guildsnav"] :is([class^="circleIconButton_"], [class*=" circleIconButton_"]):hover {
-  background: var(--dp-accent) !important;
-  color: var(--dp-on-accent) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 4px 14px color-mix(in srgb, var(--dp-accent) 40%, transparent);
+  background: var(--lg-brand) !important;
+  color: var(--lg-on-accent) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 4px 14px color-mix(in srgb, var(--lg-brand) 40%, transparent);
 }
 [data-list-id="guildsnav"] :is([class^="circleIconButton_"], [class*=" circleIconButton_"]):hover svg {
   transform: rotate(90deg) scale(1.08);
 }
 [data-list-id="guildsnav"] :is([class^="item_"], [class*=" item_"]) {
-  box-shadow: 0 0 8px color-mix(in srgb, var(--dp-label) 45%, transparent);
-  transition: height var(--dp-spring-t) var(--dp-spring), opacity var(--dp-snap-t) var(--dp-snap);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--lg-label) 45%, transparent);
+  transition: height var(--lg-spring-t) var(--lg-spring), opacity var(--lg-snap-t) var(--lg-snap);
 }
 [data-list-id="guildsnav"] :is([class^="wrapper_"], [class*=" wrapper_"]) :is([class^="childWrapper_"], [class*=" childWrapper_"]),
 [data-list-id="guildsnav"] :is([class^="wrapper_"], [class*=" wrapper_"]) img {
@@ -208,28 +918,28 @@ html.theme-light {
   transition-duration: 95ms;
 }
 :is([class^="numberBadge_"], [class*=" numberBadge_"]) {
-  animation: lg-badge-pop var(--dp-spring-t) var(--dp-spring);
+  animation: lg-badge-pop var(--lg-spring-t) var(--lg-spring);
 }
 
 /* --------------------------------------------------------------------------
-   05. Sidebar (Channels & DM Source Lists), Voice Users & User Dock
+   09. Sidebar (Channels & DM Source Lists), Voice Users & User Dock
    -------------------------------------------------------------------------- */
 [data-fullscreen] :is([class^="sidebarList_"], [class*=" sidebarList_"]) :is([class^="bannerImg_"], [class*=" bannerImg_"]) {
-  border-radius: var(--dp-r-panel) var(--dp-r-panel) 0 0 !important;
+  border-radius: var(--lg-r-panel) var(--lg-r-panel) 0 0 !important;
   mask-image: linear-gradient(to bottom, #000 52%, transparent 100%);
   -webkit-mask-image: linear-gradient(to bottom, #000 52%, transparent 100%);
 }
 
 :is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="link_"], [class*=" link_"]) {
-  border-radius: var(--dp-r-row) !important;
+  border-radius: var(--lg-r-row) !important;
   corner-shape: squircle;
-  transition: background-color var(--dp-snap-t) var(--dp-snap), transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow var(--dp-snap-t) var(--dp-snap);
+  transition: background-color var(--lg-snap-t) var(--lg-snap), transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 :is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="link_"], [class*=" link_"]) svg {
   transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 :is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="link_"], [class*=" link_"]):hover {
-  background: var(--dp-fill-3) !important;
+  background: var(--lg-fill-3) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
   transform: translateX(3px);
 }
@@ -238,75 +948,75 @@ html.theme-light {
 }
 
 :is([class^="modeSelected_"], [class*=" modeSelected_"]) :is([class^="link_"], [class*=" link_"]) {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.20), rgba(255, 255, 255, 0) 55%), var(--dp-accent-selected) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.54), 0 4px 18px color-mix(in srgb, var(--dp-accent) 42%, transparent) !important;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.20), rgba(255, 255, 255, 0) 55%), var(--lg-brand-selected) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.54), 0 4px 18px color-mix(in srgb, var(--lg-brand) 42%, transparent) !important;
 }
 :is([class^="modeUnreadImportant_"], [class*=" modeUnreadImportant_"]) :is([class^="name_"], [class*=" name_"]) {
   font-weight: 600;
-  color: var(--dp-label) !important;
+  color: var(--lg-label) !important;
 }
 :is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="unread_"], [class*=" unread_"]) {
-  box-shadow: 0 0 8px color-mix(in srgb, var(--dp-tint) 65%, transparent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--lg-tint) 65%, transparent);
 }
 
 /* DM Search Pill & Private Channel Rows */
 :is([class^="privateChannels_"], [class*=" privateChannels_"]) :is([class^="searchBarComponent_"], [class*=" searchBarComponent_"]) {
-  border-radius: var(--dp-capsule) !important;
-  background: var(--dp-fill-3) !important;
-  border: 1px solid var(--dp-hairline) !important;
+  border-radius: var(--lg-capsule) !important;
+  background: var(--lg-fill-3) !important;
+  border: 1px solid var(--lg-hairline) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 :is([class^="privateChannels_"], [class*=" privateChannels_"]) :is([class^="interactive_"], [class*=" interactive_"]) {
-  border-radius: var(--dp-r-row) !important;
+  border-radius: var(--lg-r-row) !important;
   corner-shape: squircle;
-  transition: background-color var(--dp-snap-t) var(--dp-snap), transform var(--dp-snap-t) var(--dp-snap), box-shadow var(--dp-snap-t) var(--dp-snap);
+  transition: background-color var(--lg-snap-t) var(--lg-snap), transform var(--lg-snap-t) var(--lg-snap);
 }
 :is([class^="privateChannels_"], [class*=" privateChannels_"]) :is([class^="interactive_"], [class*=" interactive_"]):hover {
-  background: var(--dp-fill-3) !important;
+  background: var(--lg-fill-3) !important;
   transform: translateX(3px);
 }
 :is([class^="privateChannels_"], [class*=" privateChannels_"]) :is([class^="interactive_"], [class*=" interactive_"]):is([class^="selected_"], [class*=" selected_"], [aria-current="page"]) {
-  background: var(--dp-selected-bg) !important;
-  box-shadow: var(--dp-selected-shadow) !important;
+  background: var(--lg-selected-bg) !important;
+  box-shadow: var(--lg-selected-shadow) !important;
 }
 :is([class^="privateChannels_"], [class*=" privateChannels_"]) :is([class^="interactive_"], [class*=" interactive_"]):is([class^="selected_"], [class*=" selected_"], [aria-current="page"]) * {
-  color: var(--dp-on-accent) !important;
+  color: var(--lg-on-accent) !important;
 }
 
 /* Voice users, speaking pulse & user limit badge */
 :is([class^="voiceUser_"], [class*=" voiceUser_"]) {
-  border-radius: var(--dp-r-row);
+  border-radius: var(--lg-r-row);
   corner-shape: squircle;
-  transition: background-color var(--dp-snap-t) var(--dp-snap);
+  transition: background-color var(--lg-snap-t) var(--lg-snap);
 }
 :is([class^="voiceUser_"], [class*=" voiceUser_"]):hover {
-  background: var(--dp-fill-4);
+  background: var(--lg-fill-4);
 }
 :is([class^="avatarSpeakingOutline_"], [class*=" avatarSpeakingOutline_"]) {
-  box-shadow: 0 0 0 2px var(--dp-green), 0 0 12px color-mix(in srgb, var(--dp-green) 70%, transparent) !important;
+  box-shadow: 0 0 0 2px var(--lg-green), 0 0 12px color-mix(in srgb, var(--lg-green) 70%, transparent) !important;
 }
 :is([class^="wrapper_"], [class*=" wrapper_"]):has(> :is([class^="users_"], [class*=" users_"]) + :is([class^="total_"], [class*=" total_"])) {
-  border-radius: var(--dp-capsule) !important;
+  border-radius: var(--lg-capsule) !important;
   overflow: hidden;
-  border: 1px solid var(--dp-hairline);
+  border: 1px solid var(--lg-hairline);
 }
 
 /* User Panel, Quest/Activity Cards, Nameplate Clipping & RTC Voice Status Bar */
 [data-fullscreen] :is([class^="panels_"], [class*=" panels_"]) {
-  border-radius: var(--dp-r-card) !important;
+  border-radius: var(--lg-r-card) !important;
   overflow: hidden !important;
   overflow: clip !important;
   isolation: isolate;
 }
 [data-fullscreen] :is([class^="panels_"], [class*=" panels_"]) > :first-child {
-  border-top-left-radius: var(--dp-r-card) !important;
-  border-top-right-radius: var(--dp-r-card) !important;
+  border-top-left-radius: var(--lg-r-card) !important;
+  border-top-right-radius: var(--lg-r-card) !important;
   overflow: hidden !important;
 }
 [data-fullscreen] :is([class^="panels_"], [class*=" panels_"]) > :last-child,
 [data-fullscreen] :is([class^="panels_"], [class*=" panels_"]) > :last-child > :last-child {
-  border-bottom-left-radius: var(--dp-r-card) !important;
-  border-bottom-right-radius: var(--dp-r-card) !important;
+  border-bottom-left-radius: var(--lg-r-card) !important;
+  border-bottom-right-radius: var(--lg-r-card) !important;
   overflow: hidden !important;
 }
 [data-fullscreen] :is([class^="panels_"], [class*=" panels_"]) :is([class^="container_"], [class*=" container_"], [class^="activityPanel_"], [class*=" activityPanel_"]),
@@ -316,50 +1026,50 @@ html.theme-light {
 }
 [data-fullscreen] :is([class^="panels_"], [class*=" panels_"]) :is([class^="activityPanel_"], [class*=" activityPanel_"]),
 [data-fullscreen] :is([class^="panels_"], [class*=" panels_"]) :is([class^="connection_"], [class*=" connection_"]) {
-  border-bottom: 1px solid var(--dp-hairline);
+  border-bottom: 1px solid var(--lg-hairline);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.08), transparent) !important;
 }
 [data-fullscreen] :is([class^="panels_"], [class*=" panels_"]) :is([class*="nameplate"], [class*="nameplate"] img, [class*="nameplate"] video, [class*="nameplate"] canvas) {
-  border-bottom-left-radius: var(--dp-r-card) !important;
-  border-bottom-right-radius: var(--dp-r-card) !important;
+  border-bottom-left-radius: var(--lg-r-card) !important;
+  border-bottom-right-radius: var(--lg-r-card) !important;
   overflow: hidden !important;
 }
 [data-fullscreen] :is([class^="panels_"], [class*=" panels_"]) button {
   border-radius: 12px;
   corner-shape: squircle;
-  transition: background-color var(--dp-snap-t) var(--dp-snap), transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: background-color var(--lg-snap-t) var(--lg-snap), transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 [data-fullscreen] :is([class^="panels_"], [class*=" panels_"]) button:hover {
-  background: var(--dp-fill-2) !important;
+  background: var(--lg-fill-2) !important;
   transform: scale(1.06);
 }
 [data-fullscreen] :is([class^="panels_"], [class*=" panels_"]) button:active {
   transform: scale(0.92);
 }
 [data-fullscreen] :is([class^="panels_"], [class*=" panels_"]) button[aria-checked="true"] {
-  background: color-mix(in srgb, var(--dp-red) 18%, transparent) !important;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dp-red) 44%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.2) !important;
+  background: color-mix(in srgb, var(--lg-red) 18%, transparent) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lg-red) 44%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.2) !important;
 }
 
 /* --------------------------------------------------------------------------
-   06. Toolbar, Search Bar, Channel Notices & Chat Transcript
+   10. Toolbar, Search Bar, Channel Notices & Chat Transcript
    -------------------------------------------------------------------------- */
 :is([class^="upperContainer_"], [class*=" upperContainer_"]) :is([class^="toolbar_"], [class*=" toolbar_"]) :is([class^="searchBar_"], [class*=" searchBar_"]) {
-  border-radius: var(--dp-capsule) !important;
-  transition: width var(--dp-spring-t) var(--dp-spring), box-shadow var(--dp-snap-t) var(--dp-snap), background-color var(--dp-snap-t) var(--dp-snap);
+  border-radius: var(--lg-capsule) !important;
+  transition: width var(--lg-spring-t) var(--lg-spring), background-color var(--lg-snap-t) var(--lg-snap);
 }
 :is([class^="upperContainer_"], [class*=" upperContainer_"]) :is([class^="toolbar_"], [class*=" toolbar_"]) :is([class^="searchBar_"], [class*=" searchBar_"]):focus-within {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dp-tint) 55%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--lg-tint) 55%, transparent);
 }
 :is([class^="upperContainer_"], [class*=" upperContainer_"]) :is([class^="toolbar_"], [class*=" toolbar_"]) :is([class^="iconWrapper_"], [class*=" iconWrapper_"]) {
-  border-radius: var(--dp-capsule);
-  transition: background-color var(--dp-snap-t) var(--dp-snap), transform var(--dp-snap-t) var(--dp-snap);
+  border-radius: var(--lg-capsule);
+  transition: background-color var(--lg-snap-t) var(--lg-snap), transform var(--lg-snap-t) var(--lg-snap);
 }
 :is([class^="upperContainer_"], [class*=" upperContainer_"]) :is([class^="toolbar_"], [class*=" toolbar_"]) :is([class^="iconWrapper_"], [class*=" iconWrapper_"]) svg {
-  transition: transform var(--dp-snap-t) var(--dp-snap);
+  transition: transform var(--lg-snap-t) var(--lg-snap);
 }
 :is([class^="upperContainer_"], [class*=" upperContainer_"]) :is([class^="toolbar_"], [class*=" toolbar_"]) :is([class^="iconWrapper_"], [class*=" iconWrapper_"]):hover {
-  background: var(--dp-fill-3);
+  background: var(--lg-fill-3);
 }
 :is([class^="upperContainer_"], [class*=" upperContainer_"]) :is([class^="toolbar_"], [class*=" toolbar_"]) :is([class^="iconWrapper_"], [class*=" iconWrapper_"]):hover svg {
   transform: scale(1.1);
@@ -375,43 +1085,43 @@ html.theme-light {
   inset: 0 0 -22px;
   z-index: -1;
   pointer-events: none;
-  border-start-start-radius: var(--dp-r-panel);
-  border-start-end-radius: var(--dp-r-panel);
+  border-start-start-radius: var(--lg-r-panel);
+  border-start-end-radius: var(--lg-r-panel);
   backdrop-filter: blur(calc(7px * var(--lg-blur-scale, 1)));
   -webkit-mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.65) 48%, transparent 100%);
   mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.65) 48%, transparent 100%);
 }
 
 :is([class^="chatHeaderBar_"], [class*=" chatHeaderBar_"]) {
-  border-radius: var(--dp-r-card) !important;
-  box-shadow: var(--dp-menu-shadow) !important;
+  border-radius: var(--lg-r-card) !important;
+  box-shadow: var(--lg-menu-shadow) !important;
 }
 :is([class^="jumpToPresentBar_"], [class*=" jumpToPresentBar_"]),
 :is([class^="newMessagesBar_"], [class*=" newMessagesBar_"]) {
-  border-radius: var(--dp-capsule) !important;
-  background: var(--dp-chip-bg) !important;
-  box-shadow: var(--dp-chip-shadow) !important;
+  border-radius: var(--lg-capsule) !important;
+  background: var(--lg-chip-bg) !important;
+  box-shadow: var(--lg-chip-shadow) !important;
   border: 0 !important;
 }
 
 /* Chat messages, hover action pill, mentions, replies, date dividers & thread cards */
 :is([class^="messageListItem_"], [class*=" messageListItem_"]) > :is([class^="message_"], [class*=" message_"]):hover {
-  background: linear-gradient(90deg, var(--dp-fill-4), color-mix(in srgb, var(--dp-fill-4) 55%, transparent)) !important;
+  background: linear-gradient(90deg, var(--lg-fill-4), color-mix(in srgb, var(--lg-fill-4) 55%, transparent)) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 :is([class^="messageListItem_"], [class*=" messageListItem_"]) > :is([class^="mentioned_"], [class*=" mentioned_"]) {
-  box-shadow: inset 2px 0 0 var(--dp-orange), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  box-shadow: inset 2px 0 0 var(--lg-orange), inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 :is([class^="messageListItem_"], [class*=" messageListItem_"]) > :is([class^="replying_"], [class*=" replying_"]) {
-  box-shadow: inset 2px 0 0 var(--dp-tint), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  box-shadow: inset 2px 0 0 var(--lg-tint), inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 :is([class^="messageListItem_"], [class*=" messageListItem_"]) > :is([class^="ephemeral_"], [class*=" ephemeral_"]) {
-  border-radius: var(--dp-r-row);
-  background: color-mix(in srgb, var(--dp-tint) 8%, transparent) !important;
-  box-shadow: inset 2px 0 0 var(--dp-tint), inset 0 0 0 1px var(--dp-hairline);
+  border-radius: var(--lg-r-row);
+  background: color-mix(in srgb, var(--lg-tint) 8%, transparent) !important;
+  box-shadow: inset 2px 0 0 var(--lg-tint), inset 0 0 0 1px var(--lg-hairline);
 }
 :is([class^="messageListItem_"], [class*=" messageListItem_"]) :is([class^="cozy_"], [class*=" cozy_"]):has(:is([class^="spine_"], [class*=" spine_"])) {
-  border-radius: var(--dp-r-row);
+  border-radius: var(--lg-r-row);
   border: 1px solid transparent;
   background: var(--lg-card-bg) padding-box, var(--lg-fresnel-edge) border-box;
   box-shadow: var(--lg-card-shadow);
@@ -419,23 +1129,23 @@ html.theme-light {
 }
 
 :is([class^="message_"], [class*=" message_"]) :is([class^="avatar_"], [class*=" avatar_"]) {
-  transition: transform var(--dp-snap-t) var(--dp-snap);
+  transition: transform var(--lg-snap-t) var(--lg-snap);
 }
 :is([class^="message_"], [class*=" message_"]) :is([class^="avatar_"], [class*=" avatar_"]):hover {
   transform: scale(1.07);
 }
 
 :is([class^="messageListItem_"], [class*=" messageListItem_"]) :is([class^="buttonsInner_"], [class*=" buttonsInner_"]) {
-  border-radius: var(--dp-capsule) !important;
-  background: var(--dp-menu-bg) !important;
+  border-radius: var(--lg-capsule) !important;
+  background: var(--lg-menu-bg) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-  box-shadow: var(--dp-control-shadow) !important;
+  box-shadow: var(--lg-control-shadow) !important;
   border: 0 !important;
   padding: 2px 4px;
 }
 :is([class^="messageListItem_"], [class*=" messageListItem_"]) :is([class^="buttonsInner_"], [class*=" buttonsInner_"]) :is([class^="button_"], [class*=" button_"]) {
-  transition: transform var(--dp-snap-t) var(--dp-snap), background-color var(--dp-snap-t) var(--dp-snap);
+  transition: transform var(--lg-snap-t) var(--lg-snap), background-color var(--lg-snap-t) var(--lg-snap);
 }
 :is([class^="messageListItem_"], [class*=" messageListItem_"]) :is([class^="buttonsInner_"], [class*=" buttonsInner_"]) :is([class^="button_"], [class*=" button_"]):hover {
   transform: scale(1.15) translateY(-1px);
@@ -451,7 +1161,7 @@ html.theme-light {
   border: 1px solid transparent !important;
   background: var(--lg-card-bg) padding-box, var(--lg-fresnel-edge) border-box !important;
   box-shadow: var(--lg-card-shadow) !important;
-  transition: box-shadow var(--dp-snap-t) var(--dp-snap), transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 :is([class^="embedFull_"], [class*=" embedFull_"]):hover,
 :is([class^="attachment_"], [class*=" attachment_"]):hover,
@@ -470,29 +1180,29 @@ html.theme-light {
 }
 :is([class^="markup_"], [class*=" markup_"]) code {
   border-radius: 8px;
-  border: 1px solid var(--dp-hairline);
+  border: 1px solid var(--lg-hairline);
 }
 :is([class^="markup_"], [class*=" markup_"]) pre > code,
 :is([class^="codeContainer_"], [class*=" codeContainer_"]) {
   border-radius: 15px !important;
-  border: 1px solid var(--dp-hairline) !important;
+  border: 1px solid var(--lg-hairline) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 :is([class^="codeActions_"], [class*=" codeActions_"]) {
   border-radius: 10px;
-  background: var(--dp-fill-2);
-  border: 1px solid var(--dp-hairline);
+  background: var(--lg-fill-2);
+  border: 1px solid var(--lg-hairline);
 }
 
 :is([class^="blockquoteContainer_"], [class*=" blockquoteContainer_"]) {
   padding-block: 4px;
   padding-inline-end: 10px;
   border-radius: 13px;
-  background: var(--dp-fill-4);
+  background: var(--lg-fill-4);
 }
 :is([class^="blockquoteDivider_"], [class*=" blockquoteDivider_"]) {
   border-radius: 999px;
-  background-color: var(--dp-tint) !important;
+  background-color: var(--lg-tint) !important;
 }
 
 :is([class^="imageWrapper_"], [class*=" imageWrapper_"]),
@@ -503,38 +1213,38 @@ html.theme-light {
   border-radius: 16px !important;
   corner-shape: squircle;
   overflow: hidden;
-  box-shadow: 0 0 0 1px var(--dp-hairline), 0 6px 20px rgba(0, 0, 0, 0.16);
+  box-shadow: 0 0 0 1px var(--lg-hairline), 0 6px 20px rgba(0, 0, 0, 0.16);
 }
 
 /* Polls & Voice Message Players */
 :is([class^="pollContainer_"], [class*=" pollContainer_"]),
 :is([class^="pollEmbed_"], [class*=" pollEmbed_"]) {
-  border-radius: var(--dp-r-card) !important;
+  border-radius: var(--lg-r-card) !important;
   border: 1px solid transparent !important;
   background: var(--lg-card-bg) padding-box, var(--lg-fresnel-edge) border-box !important;
   box-shadow: var(--lg-card-shadow) !important;
 }
 :is([class^="pollAnswerOption_"], [class*=" pollAnswerOption_"]),
 :is([class^="pollOption_"], [class*=" pollOption_"]) {
-  border-radius: var(--dp-r-row) !important;
-  border: 1px solid var(--dp-hairline) !important;
+  border-radius: var(--lg-r-row) !important;
+  border: 1px solid var(--lg-hairline) !important;
   overflow: hidden;
 }
 :is([class^="pollFill_"], [class*=" pollFill_"]) {
-  background: linear-gradient(90deg, color-mix(in srgb, var(--dp-accent) 44%, transparent), color-mix(in srgb, var(--dp-tint) 34%, transparent)) !important;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--lg-brand) 44%, transparent), color-mix(in srgb, var(--lg-tint) 34%, transparent)) !important;
 }
 
 :is([class^="waveformContainer_"], [class*=" waveformContainer_"]) {
-  border-radius: var(--dp-capsule) !important;
+  border-radius: var(--lg-capsule) !important;
   border: 1px solid transparent !important;
   background: var(--lg-card-bg) padding-box, var(--lg-fresnel-edge) border-box !important;
   box-shadow: var(--lg-card-shadow) !important;
 }
 :is([class^="waveformContainer_"], [class*=" waveformContainer_"]) :is([class^="playButton_"], [class*=" playButton_"]) {
   border-radius: 50% !important;
-  background: var(--dp-selected-bg) !important;
-  box-shadow: var(--dp-selected-shadow) !important;
-  transition: transform var(--dp-snap-t) var(--dp-snap);
+  background: var(--lg-selected-bg) !important;
+  box-shadow: var(--lg-selected-shadow) !important;
+  transition: transform var(--lg-snap-t) var(--lg-snap);
 }
 :is([class^="waveformContainer_"], [class*=" waveformContainer_"]) :is([class^="playButton_"], [class*=" playButton_"]):hover {
   transform: scale(1.08);
@@ -542,23 +1252,23 @@ html.theme-light {
 
 /* Reactions, Mentions, Spoilers, Bot Tags & Date/Unread Dividers */
 :is([class^="reaction_"], [class*=" reaction_"]) {
-  border-radius: var(--dp-capsule) !important;
-  background: var(--dp-fill-3) !important;
-  border: 1px solid var(--dp-hairline) !important;
+  border-radius: var(--lg-capsule) !important;
+  background: var(--lg-fill-3) !important;
+  border: 1px solid var(--lg-hairline) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
-  transition: transform var(--dp-snap-t) var(--dp-snap), background-color var(--dp-snap-t) var(--dp-snap), border-color var(--dp-snap-t) var(--dp-snap);
+  transition: transform var(--lg-snap-t) var(--lg-snap), background-color var(--lg-snap-t) var(--lg-snap), border-color var(--lg-snap-t) var(--lg-snap);
 }
 :is([class^="reaction_"], [class*=" reaction_"]):hover {
   transform: translateY(-2px) scale(1.07);
-  background: var(--dp-fill-2) !important;
+  background: var(--lg-fill-2) !important;
 }
 :is([class^="reaction_"], [class*=" reaction_"]):active {
   transform: scale(0.92);
 }
 :is([class^="reaction_"], [class*=" reaction_"]):is([class^="reactionMe_"], [class*=" reactionMe_"]) {
-  background: color-mix(in srgb, var(--dp-accent) 24%, transparent) !important;
-  border-color: color-mix(in srgb, var(--dp-accent) 62%, transparent) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 2px 10px color-mix(in srgb, var(--dp-accent) 26%, transparent);
+  background: color-mix(in srgb, var(--lg-brand) 24%, transparent) !important;
+  border-color: color-mix(in srgb, var(--lg-brand) 62%, transparent) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 2px 10px color-mix(in srgb, var(--lg-brand) 26%, transparent);
 }
 
 .mention,
@@ -566,11 +1276,11 @@ html.theme-light {
 :is([class^="roleMention_"], [class*=" roleMention_"]) {
   border-radius: 6px !important;
   padding-inline: 4px;
-  transition: background-color var(--dp-snap-t) var(--dp-snap), box-shadow var(--dp-snap-t) var(--dp-snap);
+  transition: background-color var(--lg-snap-t) var(--lg-snap);
 }
 .mention:hover,
 :is([class^="roleMention_"], [class*=" roleMention_"]):hover {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dp-tint) 45%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lg-tint) 45%, transparent);
 }
 :is([class^="spoilerContainer_"], [class*=" spoilerContainer_"]),
 :is([class^="spoilerContent_"], [class*=" spoilerContent_"]) {
@@ -578,32 +1288,32 @@ html.theme-light {
 }
 
 :is([class^="botTag_"], [class*=" botTag_"]) {
-  border-radius: var(--dp-capsule) !important;
+  border-radius: var(--lg-capsule) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 :is([class^="divider_"], [class*=" divider_"]):is([class^="isUnread_"], [class*=" isUnread_"]) {
-  border-top-color: color-mix(in srgb, var(--dp-red) 75%, transparent) !important;
+  border-top-color: color-mix(in srgb, var(--lg-red) 75%, transparent) !important;
 }
 :is([class^="unreadPill_"], [class*=" unreadPill_"]) {
-  border-radius: var(--dp-capsule) !important;
-  box-shadow: 0 2px 10px color-mix(in srgb, var(--dp-badge) 45%, transparent);
+  border-radius: var(--lg-capsule) !important;
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--lg-badge) 45%, transparent);
 }
 [data-list-id="chat-messages"] :is([class^="divider_"], [class*=" divider_"]):is([class^="hasContent_"], [class*=" hasContent_"]) :is([class^="content_"], [class*=" content_"]) {
   padding: 2px 12px !important;
-  border-radius: var(--dp-capsule) !important;
-  background: var(--dp-fill-3) !important;
-  border: 1px solid var(--dp-hairline) !important;
+  border-radius: var(--lg-capsule) !important;
+  background: var(--lg-fill-3) !important;
+  border: 1px solid var(--lg-hairline) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 
 /* --------------------------------------------------------------------------
-   07. Composer Capsule, Reply Shelf & Typing Pill
+   11. Composer Capsule, Reply Shelf & Typing Pill
    -------------------------------------------------------------------------- */
 form.form :is([class^="channelTextArea_"], [class*=" channelTextArea_"]) {
   position: relative;
   border-radius: 24px !important;
   corner-shape: squircle;
-  transition: box-shadow var(--dp-snap-t) var(--lg-spring-indicator, var(--dp-snap)), transform 180ms var(--lg-spring-indicator, ease);
+  transition: transform 180ms var(--lg-spring-indicator, ease);
 }
 form.form :is([class^="channelTextArea_"], [class*=" channelTextArea_"])::before {
   content: "";
@@ -617,7 +1327,7 @@ form.form :is([class^="channelTextArea_"], [class*=" channelTextArea_"])::before
   background: radial-gradient(
     220px circle at var(--vw-px, 50%) var(--vw-py, 50%),
     rgba(255, 255, 255, 0.92) 0%,
-    color-mix(in srgb, var(--dapple-accent) 82%, #4c8df6) 26%,
+    color-mix(in srgb, var(--lg-accent) 82%, #4c8df6) 26%,
     #9b72cb 54%,
     #d96570 78%,
     rgba(242, 184, 75, 0.72) 94%,
@@ -635,7 +1345,7 @@ form.form :is([class^="channelTextArea_"], [class*=" channelTextArea_"]):focus-w
 }
 form.form :is([class^="stackedBars_"], [class*=" stackedBars_"]) {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.08), transparent) !important;
-  border-bottom: 1px solid var(--dp-hairline) !important;
+  border-bottom: 1px solid var(--lg-hairline) !important;
   border-top-left-radius: 26px;
   border-top-right-radius: 26px;
 }
@@ -650,14 +1360,14 @@ form.form :is([class^="typing_"], [class*=" typing_"]) {
   max-width: calc(100% - 40px);
   height: 22px;
   padding-inline: 10px 12px !important;
-  border-radius: var(--dp-capsule);
-  background: var(--dp-chip-bg);
-  backdrop-filter: var(--dp-chip-filter);
-  box-shadow: var(--dp-chip-shadow);
+  border-radius: var(--lg-capsule);
+  background: var(--lg-chip-bg);
+  backdrop-filter: var(--lg-chip-filter);
+  box-shadow: var(--lg-chip-shadow);
 }
 form.form :is([class^="buttons_"], [class*=" buttons_"]) button,
 form.form :is([class^="attachButton_"], [class*=" attachButton_"]) {
-  transition: transform var(--dp-snap-t) var(--dp-snap), filter var(--dp-snap-t) var(--dp-snap);
+  transition: transform var(--lg-snap-t) var(--lg-snap), filter var(--lg-snap-t) var(--lg-snap);
 }
 form.form :is([class^="buttons_"], [class*=" buttons_"]) button:hover,
 form.form :is([class^="attachButton_"], [class*=" attachButton_"]):hover {
@@ -669,22 +1379,22 @@ form.form :is([class^="attachButton_"], [class*=" attachButton_"]):active {
 }
 
 /* --------------------------------------------------------------------------
-   08. Inspector (Member List), Friends & Active Now Cards
+   12. Inspector (Member List), Friends & Active Now Cards
    -------------------------------------------------------------------------- */
 :is([class^="membersGroup_"], [class*=" membersGroup_"]) {
   letter-spacing: 0.02em;
-  color: var(--dp-label-3);
+  color: var(--lg-label-3);
 }
 :is([class^="member_"], [class*=" member_"]) {
-  border-radius: var(--dp-r-row);
+  border-radius: var(--lg-r-row);
   corner-shape: squircle;
-  transition: background-color var(--dp-snap-t) var(--dp-snap), transform var(--dp-snap-t) var(--dp-snap), opacity var(--dp-snap-t) var(--dp-snap);
+  transition: background-color var(--lg-snap-t) var(--lg-snap), transform var(--lg-snap-t) var(--lg-snap), opacity var(--lg-snap-t) var(--lg-snap);
 }
 :is([class^="member_"], [class*=" member_"]) :is([class^="avatar_"], [class*=" avatar_"]) {
-  transition: transform var(--dp-snap-t) var(--dp-snap);
+  transition: transform var(--lg-snap-t) var(--lg-snap);
 }
 :is([class^="member_"], [class*=" member_"]):hover {
-  background: var(--dp-fill-3) !important;
+  background: var(--lg-fill-3) !important;
   transform: translateX(3px);
 }
 :is([class^="member_"], [class*=" member_"]):hover :is([class^="avatar_"], [class*=" avatar_"]) {
@@ -692,49 +1402,48 @@ form.form :is([class^="attachButton_"], [class*=" attachButton_"]):active {
 }
 
 :is([class^="peopleListItem_"], [class*=" peopleListItem_"]) {
-  border-radius: var(--dp-r-row);
+  border-radius: var(--lg-r-row);
   margin-inline: 8px;
   padding-inline: 12px;
   border-top-color: transparent !important;
-  transition: background-color var(--dp-snap-t) var(--dp-snap), transform var(--dp-snap-t) var(--dp-snap);
+  transition: background-color var(--lg-snap-t) var(--lg-snap), transform var(--lg-snap-t) var(--lg-snap);
 }
 :is([class^="peopleListItem_"], [class*=" peopleListItem_"]):hover {
-  background: var(--dp-fill-3) !important;
-  box-shadow: inset 0 0 0 1px var(--dp-hairline), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  background: var(--lg-fill-3) !important;
+  box-shadow: inset 0 0 0 1px var(--lg-hairline), inset 0 1px 0 rgba(255, 255, 255, 0.16);
   transform: translateX(2px);
 }
 :is([class^="nowPlayingColumn_"], [class*=" nowPlayingColumn_"]) :is([class^="itemCard_"], [class*=" itemCard_"]) {
-  border-radius: var(--dp-r-card) !important;
+  border-radius: var(--lg-r-card) !important;
   border: 1px solid transparent !important;
   background: var(--lg-card-bg) padding-box, var(--lg-fresnel-edge) border-box !important;
   box-shadow: var(--lg-card-shadow) !important;
-  transition: transform var(--dp-snap-t) var(--dp-snap), background-color var(--dp-snap-t) var(--dp-snap);
+  transition: transform var(--lg-snap-t) var(--lg-snap), background-color var(--lg-snap-t) var(--lg-snap);
 }
 :is([class^="nowPlayingColumn_"], [class*=" nowPlayingColumn_"]) :is([class^="itemCard_"], [class*=" itemCard_"]):hover {
   transform: translateY(-2px);
 }
 
 /* --------------------------------------------------------------------------
-   09. Liquid Glass Buttons (Unified Optical Refraction + Semantic Colors)
+   13. Liquid Glass Buttons (Unified Optical Refraction + Semantic Colors)
    -------------------------------------------------------------------------- */
 :is([class^="lookFilled_"], [class*=" lookFilled_"], button[data-mana-component="button"]:not([class*="icon-only_"]):not([class*="input-accessory_"])) {
   border: 0 !important;
-  background: var(--dp-control-bg) !important;
-  backdrop-filter: var(--dp-btn-filter) !important;
-  box-shadow: var(--dp-control-shadow) !important;
+  background: var(--lg-control-bg) !important;
+  backdrop-filter: var(--lg-btn-filter) !important;
+  box-shadow: var(--lg-control-shadow) !important;
   transition:
     transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
-    box-shadow var(--dp-snap-t) var(--dp-snap),
-    background-color var(--dp-snap-t) var(--dp-snap),
-    background-position var(--dp-spring-t) var(--dp-spring);
+    background-color var(--lg-snap-t) var(--lg-snap),
+    background-position var(--lg-spring-t) var(--lg-spring);
 }
 :is([class^="lookFilled_"], [class*=" lookFilled_"], button[data-mana-component="button"]:not([class*="icon-only_"]):not([class*="input-accessory_"])):hover {
   transform: translateY(-1px);
   box-shadow:
     inset -0.85px -0.85px 0 rgba(78, 226, 255, 0.28),
     inset 0.85px 0.85px 0 rgba(255, 92, 178, 0.24),
-    var(--dp-control-shadow),
-    0 6px 20px color-mix(in srgb, var(--dapple-accent) 26%, transparent) !important;
+    var(--lg-control-shadow),
+    0 6px 20px color-mix(in srgb, var(--lg-accent) 26%, transparent) !important;
 }
 :is([class^="lookFilled_"], [class*=" lookFilled_"], button[data-mana-component="button"]:not([class*="icon-only_"]):not([class*="input-accessory_"])):active {
   transform: scale(0.958) translateY(0);
@@ -742,15 +1451,15 @@ form.form :is([class^="attachButton_"], [class*=" attachButton_"]):active {
   box-shadow:
     inset -1px -1px 0 rgba(78, 226, 255, 0.36),
     inset 1px 1px 0 rgba(255, 92, 178, 0.32),
-    inset 0 0 18px color-mix(in srgb, var(--dapple-accent) 34%, transparent),
-    0 0 0 3px color-mix(in srgb, var(--dapple-accent) 22%, transparent) !important;
+    inset 0 0 18px color-mix(in srgb, var(--lg-accent) 34%, transparent),
+    0 0 0 3px color-mix(in srgb, var(--lg-accent) 22%, transparent) !important;
 }
 :is([class^="lookFilled_"], [class*=" lookFilled_"]):is([class^="colorBrand_"], [class*=" colorBrand_"]),
 button[data-mana-component="button"]:is([class^="primary_"], [class*=" primary_"]) {
-  background: linear-gradient(145deg, color-mix(in srgb, var(--dp-accent) 88%, white 10%), color-mix(in srgb, var(--dp-accent) 72%, black 6%)) !important;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--lg-brand) 88%, white 10%), color-mix(in srgb, var(--lg-brand) 72%, black 6%)) !important;
   background-size: 180% 180% !important;
-  color: var(--dp-on-accent) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.46), 0 4px 14px color-mix(in srgb, var(--dp-accent) 34%, transparent) !important;
+  color: var(--lg-on-accent) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.46), 0 4px 14px color-mix(in srgb, var(--lg-brand) 34%, transparent) !important;
 }
 :is([class^="lookFilled_"], [class*=" lookFilled_"]):is([class^="colorBrand_"], [class*=" colorBrand_"]):hover,
 button[data-mana-component="button"]:is([class^="primary_"], [class*=" primary_"]):hover {
@@ -759,37 +1468,40 @@ button[data-mana-component="button"]:is([class^="primary_"], [class*=" primary_"
   box-shadow:
     inset -0.85px -0.85px 0 rgba(78, 226, 255, 0.34),
     inset 0.85px 0.85px 0 rgba(255, 255, 255, 0.58),
-    0 6px 22px color-mix(in srgb, var(--dp-accent) 46%, transparent) !important;
+    0 6px 22px color-mix(in srgb, var(--lg-brand) 46%, transparent) !important;
 }
 :is([class^="lookFilled_"], [class*=" lookFilled_"]):is([class^="colorRed_"], [class*=" colorRed_"]),
 button[data-mana-component="button"]:is([class^="critical-primary_"], [class*=" critical-primary_"]) {
-  background: linear-gradient(145deg, color-mix(in srgb, var(--dp-badge) 88%, white 8%), color-mix(in srgb, var(--dp-badge) 74%, black 6%)) !important;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--lg-badge) 88%, white 8%), color-mix(in srgb, var(--lg-badge) 74%, black 6%)) !important;
   color: #fff !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.40), 0 4px 14px color-mix(in srgb, var(--dp-badge) 32%, transparent) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.40), 0 4px 14px color-mix(in srgb, var(--lg-badge) 32%, transparent) !important;
 }
 :is([class^="lookFilled_"], [class*=" lookFilled_"]):is([class^="colorRed_"], [class*=" colorRed_"]):hover,
 button[data-mana-component="button"]:is([class^="critical-primary_"], [class*=" critical-primary_"]):hover {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.54), 0 6px 20px color-mix(in srgb, var(--dp-badge) 44%, transparent) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.54), 0 6px 20px color-mix(in srgb, var(--lg-badge) 44%, transparent) !important;
 }
 :is([class^="lookFilled_"], [class*=" lookFilled_"]):is([class^="colorGreen_"], [class*=" colorGreen_"]) {
-  background: linear-gradient(145deg, color-mix(in srgb, var(--dp-green) 86%, white 6%), color-mix(in srgb, var(--dp-green) 70%, black 8%)) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.40), 0 4px 14px color-mix(in srgb, var(--dp-green) 30%, transparent) !important;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--lg-green) 86%, white 6%), color-mix(in srgb, var(--lg-green) 70%, black 8%)) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.40), 0 4px 14px color-mix(in srgb, var(--lg-green) 30%, transparent) !important;
 }
 :is([class^="lookFilled_"], [class*=" lookFilled_"]):is([class^="colorGreen_"], [class*=" colorGreen_"]):hover {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.54), 0 6px 20px color-mix(in srgb, var(--dp-green) 42%, transparent) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.54), 0 6px 20px color-mix(in srgb, var(--lg-green) 42%, transparent) !important;
 }
 
 /* --------------------------------------------------------------------------
-   10. Menus, Tooltips, Expression Picker, Soundboard & Scrollbars
+   14. Menus, Tooltips, Expression Picker, Soundboard & Scrollbars
    -------------------------------------------------------------------------- */
 /* Backdrop-safe menu/tooltip/modal entry: opacity-only on menu/tooltip, spring rise on sheets */
 [role="menu"] {
-  border-radius: var(--dp-r-menu) !important;
+  border-radius: var(--lg-r-menu) !important;
   corner-shape: squircle;
-  animation: lg-fade-in 150ms var(--lg-curve-snappy) !important;
+  background: var(--lg-menu-bg) !important;
+  backdrop-filter: var(--lg-menu-filter);
+  box-shadow: var(--lg-menu-shadow) !important;
+  animation: lg-materialize 150ms var(--lg-curve-snappy) !important;
 }
 [role="menu"] [role^="menuitem"] {
-  border-radius: var(--dp-r-menu-row) !important;
+  border-radius: var(--lg-r-menu-row) !important;
   corner-shape: squircle;
   transition: background-color var(--lg-t-fast) var(--lg-curve-slash), transform 190ms var(--lg-curve-snappy);
 }
@@ -799,16 +1511,23 @@ button[data-mana-component="button"]:is([class^="critical-primary_"], [class*=" 
 }
 [role="menu"] [role="separator"] {
   margin-block: 4px;
-  border-color: var(--dp-hairline) !important;
+  border-color: var(--lg-hairline) !important;
 }
 [role="tooltip"] {
   border-radius: 12px !important;
   corner-shape: squircle;
-  animation: lg-fade-in 140ms var(--lg-curve-snappy) !important;
+  background: var(--lg-menu-bg);
+  backdrop-filter: var(--lg-menu-filter);
+  box-shadow: var(--lg-menu-shadow);
+  color: var(--lg-label);
+  animation: lg-materialize 140ms var(--lg-curve-snappy) !important;
 }
 [data-mana-component$="modal"] {
-  border-radius: var(--dp-r-sheet) !important;
+  border-radius: var(--lg-r-sheet) !important;
   corner-shape: squircle;
+  background: var(--lg-sheet-bg) !important;
+  backdrop-filter: var(--lg-sheet-filter);
+  box-shadow: var(--lg-sheet-shadow) !important;
   overflow: hidden;
   animation: lg-sheet-spring 260ms var(--lg-curve-snappy);
 }
@@ -816,16 +1535,16 @@ button[data-mana-component="button"]:is([class^="critical-primary_"], [class*=" 
 :is([class*="roles_"], [class*="rolesList_"], [class*="roleListContainer_"]) :is([class^="role_"], [class*=" role_"]),
 :is([class^="rolePill_"], [class*=" rolePill_"]),
 :is([class^="role_"], [class*=" role_"]):has(:is([class^="roleDot_"], [class*=" roleDot_"], [class^="roleCircle_"], [class*=" roleCircle_"])) {
-  border-radius: var(--dp-capsule) !important;
-  background: var(--dp-fill-3) !important;
-  border: 1px solid var(--dp-hairline) !important;
+  border-radius: var(--lg-capsule) !important;
+  background: var(--lg-fill-3) !important;
+  border: 1px solid var(--lg-hairline) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 :is([class^="autocomplete_"], [class*=" autocomplete_"]) {
-  animation: lg-fade-in 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: lg-materialize 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 :is([class^="autocompleteRowVertical_"], [class*=" autocompleteRowVertical_"]) {
-  border-radius: var(--dp-r-menu-row);
+  border-radius: var(--lg-r-menu-row);
   corner-shape: squircle;
   margin-inline: 6px;
 }
@@ -844,11 +1563,11 @@ html :is([class^="drawerSizingWrapper_"], [class*=" drawerSizingWrapper_"]) {
 html :is([class^="drawerSizingWrapper_"], [class*=" drawerSizingWrapper_"]) :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) {
   position: relative;
   isolation: isolate;
-  border-radius: var(--dp-r-menu) !important;
+  border-radius: var(--lg-r-menu) !important;
   background: transparent !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-  box-shadow: var(--dp-menu-shadow) !important;
+  box-shadow: var(--lg-menu-shadow) !important;
   border: 0 !important;
   overflow: hidden !important;
   --background-surface-high: transparent;
@@ -861,8 +1580,8 @@ html :is([class^="drawerSizingWrapper_"], [class*=" drawerSizingWrapper_"]) :is(
   inset: 0;
   z-index: -1;
   border-radius: inherit;
-  background: var(--dp-menu-bg);
-  backdrop-filter: var(--dp-menu-filter);
+  background: var(--lg-menu-bg);
+  backdrop-filter: var(--lg-menu-filter);
   pointer-events: none;
 }
 html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="emojiPicker_"], [class*=" emojiPicker_"], [class^="header_"], [class*=" header_"], [class^="categoryList_"], [class*=" categoryList_"], [class^="inspector_"], [class*=" inspector_"], [class^="bodyWrapper_"], [class*=" bodyWrapper_"]) {
@@ -871,28 +1590,28 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 :is([class^="emojiItem_"], [class*=" emojiItem_"]) {
   border-radius: 12px;
   corner-shape: squircle;
-  transition: background-color var(--dp-snap-t) var(--dp-snap), transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: background-color var(--lg-snap-t) var(--lg-snap), transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 :is([class^="emojiItem_"], [class*=" emojiItem_"]):hover {
-  background: var(--dp-fill-2);
+  background: var(--lg-fill-2);
   transform: scale(1.12);
 }
 :is([class^="navButton_"], [class*=" navButton_"]) {
-  border-radius: var(--dp-capsule) !important;
-  transition: background-color var(--dp-snap-t) var(--dp-snap), color var(--dp-snap-t) var(--dp-snap);
+  border-radius: var(--lg-capsule) !important;
+  transition: background-color var(--lg-snap-t) var(--lg-snap), color var(--lg-snap-t) var(--lg-snap);
 }
 :is([class^="navButtonActive_"], [class*=" navButtonActive_"]) {
-  background: var(--dp-selected-bg) !important;
-  color: var(--dp-on-accent) !important;
-  box-shadow: var(--dp-selected-shadow) !important;
+  background: var(--lg-selected-bg) !important;
+  color: var(--lg-on-accent) !important;
+  box-shadow: var(--lg-selected-shadow) !important;
 }
 
 :is([class^="soundButton_"], [class*=" soundButton_"]) {
-  border-radius: var(--dp-r-row) !important;
+  border-radius: var(--lg-r-row) !important;
   corner-shape: squircle;
-  border: 1px solid var(--dp-hairline) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), var(--dp-depth-low);
-  transition: transform var(--dp-snap-t) var(--dp-snap), background-color var(--dp-snap-t) var(--dp-snap);
+  border: 1px solid var(--lg-hairline) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), var(--lg-depth-low);
+  transition: transform var(--lg-snap-t) var(--lg-snap), background-color var(--lg-snap-t) var(--lg-snap);
 }
 :is([class^="soundButton_"], [class*=" soundButton_"]):hover {
   transform: translateY(-2px) scale(1.03);
@@ -904,36 +1623,36 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 }
 ::-webkit-scrollbar-thumb {
   border-radius: 999px !important;
-  background: var(--dp-fill-1) !important;
+  background: var(--lg-fill-1) !important;
   border: 1px solid transparent;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--dp-label-3) !important;
+  background: var(--lg-label-3) !important;
 }
 
 /* --------------------------------------------------------------------------
-   11. Voice & Video Calls (FaceTime-style Control Dock & Tiles)
+   15. Voice & Video Calls (FaceTime-style Control Dock & Tiles)
    -------------------------------------------------------------------------- */
 :is([class^="callContainer_"], [class*=" callContainer_"]) {
-  border-radius: var(--dp-r-panel);
+  border-radius: var(--lg-r-panel);
   overflow: hidden;
 }
 :is([class^="videoControls_"], [class*=" videoControls_"]) :is([class^="bottomControls_"], [class*=" bottomControls_"]) {
   padding-bottom: 12px;
 }
 :is([class^="centerButton_"], [class*=" centerButton_"]):is([class^="colorable_"], [class*=" colorable_"]) {
-  backdrop-filter: var(--dp-btn-filter) !important;
-  box-shadow: var(--dp-control-shadow) !important;
-  transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow var(--dp-snap-t) var(--dp-snap), background-color var(--dp-snap-t) var(--dp-snap);
+  backdrop-filter: var(--lg-btn-filter) !important;
+  box-shadow: var(--lg-control-shadow) !important;
+  transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1), background-color var(--lg-snap-t) var(--lg-snap);
 }
 :is([class^="centerButton_"], [class*=" centerButton_"]):is([class^="primaryDark_"], [class*=" primaryDark_"]) {
-  background: var(--dp-control-bg) !important;
+  background: var(--lg-control-bg) !important;
 }
 :is([class^="centerButton_"], [class*=" centerButton_"]):is([class^="red_"], [class*=" red_"]) {
-  background: linear-gradient(145deg, color-mix(in srgb, var(--dp-badge) 90%, white 8%), color-mix(in srgb, var(--dp-badge) 76%, black 6%)) !important;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--lg-badge) 90%, white 8%), color-mix(in srgb, var(--lg-badge) 76%, black 6%)) !important;
 }
 :is([class^="centerButton_"], [class*=" centerButton_"]):is([class^="green_"], [class*=" green_"]) {
-  background: linear-gradient(145deg, color-mix(in srgb, var(--dp-green) 88%, white 8%), color-mix(in srgb, var(--dp-green) 72%, black 6%)) !important;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--lg-green) 88%, white 8%), color-mix(in srgb, var(--lg-green) 72%, black 6%)) !important;
 }
 :is([class^="centerButton_"], [class*=" centerButton_"]):hover {
   transform: scale(1.07);
@@ -949,10 +1668,10 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 }
 
 /* --------------------------------------------------------------------------
-   12. Forums, Search Drawer, Settings, Equicord Cards, Spotlight & Notices
+   16. Forums, Search Drawer, Settings, Equicord Cards, Spotlight & Notices
    -------------------------------------------------------------------------- */
 ::selection {
-  background: color-mix(in srgb, var(--dp-accent) 36%, transparent);
+  background: color-mix(in srgb, var(--lg-brand) 36%, transparent);
 }
 
 :is([class^="mainCard_"], [class*=" mainCard_"]),
@@ -961,36 +1680,36 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 :is([class^="messagesPopoutWrap_"], [class*=" messagesPopoutWrap_"]) :is([class^="messageGroupWrapper_"], [class*=" messageGroupWrapper_"]),
 :is([class^="recentMentionsPopout_"], [class*=" recentMentionsPopout_"]) :is([class^="container_"], [class*=" container_"]),
 .vc-addon-card {
-  border-radius: var(--dp-r-card) !important;
+  border-radius: var(--lg-r-card) !important;
   border: 1px solid transparent !important;
   background: var(--lg-card-bg) padding-box, var(--lg-fresnel-edge) border-box !important;
   box-shadow: var(--lg-card-shadow) !important;
 }
 :is([class^="pill_"], [class*=" pill_"]) {
-  border-radius: var(--dp-capsule) !important;
+  border-radius: var(--lg-capsule) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 [data-mana-component$="modal"] aside :is([class^="itemContainer_"], [class*=" itemContainer_"])[class*="active"] {
-  border-radius: var(--dp-r-row) !important;
-  background: var(--dp-selected-bg) !important;
-  box-shadow: var(--dp-selected-shadow) !important;
+  border-radius: var(--lg-r-row) !important;
+  background: var(--lg-selected-bg) !important;
+  box-shadow: var(--lg-selected-shadow) !important;
 }
 :is([class^="mainCard_"], [class*=" mainCard_"]),
 .vc-addon-card {
   contain: layout style;
-  transition: transform var(--dp-snap-t) var(--dp-snap), box-shadow var(--dp-snap-t) var(--dp-snap);
+  transition: transform var(--lg-snap-t) var(--lg-snap);
 }
 :is([class^="mainCard_"], [class*=" mainCard_"]):hover,
 .vc-addon-card:hover {
   transform: translateY(-2px);
 }
 :is([class^="searchResultsWrap_"], [class*=" searchResultsWrap_"]) {
-  border-radius: var(--dp-r-panel);
+  border-radius: var(--lg-r-panel);
   overflow: hidden;
 }
 
 :is([class^="slider_"], [class*=" slider_"]) :is([class^="barFill_"], [class*=" barFill_"]) {
-  background: linear-gradient(90deg, var(--dp-accent), var(--dp-tint)) !important;
+  background: linear-gradient(90deg, var(--lg-brand), var(--lg-tint)) !important;
   border-radius: 999px;
 }
 :is([class^="slider_"], [class*=" slider_"]) :is([class^="grabber_"], [class*=" grabber_"]) {
@@ -1002,96 +1721,96 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 
 .vc-notification-root,
 :is([class^="toast_"], [class*=" toast_"]) {
-  border-radius: var(--dp-r-card) !important;
+  border-radius: var(--lg-r-card) !important;
   corner-shape: squircle;
-  background: var(--dp-menu-bg) !important;
-  backdrop-filter: var(--dp-menu-filter) !important;
-  box-shadow: var(--dp-menu-shadow) !important;
+  background: var(--lg-menu-bg) !important;
+  backdrop-filter: var(--lg-menu-filter) !important;
+  box-shadow: var(--lg-menu-shadow) !important;
   border: 0 !important;
   animation: lg-sheet-spring 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Spotlight Quick Switcher (Ctrl + K) */
 :is([class^="quickswitcher_"], [class*=" quickswitcher_"]) {
-  border-radius: var(--dp-r-sheet) !important;
+  border-radius: var(--lg-r-sheet) !important;
   corner-shape: squircle;
-  background: var(--dp-sheet-bg) !important;
-  backdrop-filter: var(--dp-sheet-filter) !important;
-  box-shadow: var(--dp-sheet-shadow) !important;
+  background: var(--lg-sheet-bg) !important;
+  backdrop-filter: var(--lg-sheet-filter) !important;
+  box-shadow: var(--lg-sheet-shadow) !important;
   animation: lg-sheet-spring 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 :is([class^="quickswitcher_"], [class*=" quickswitcher_"]) :is([class^="input_"], [class*=" input_"]) {
   border-radius: 16px !important;
   corner-shape: squircle;
-  background: var(--dp-fill-3) !important;
-  border: 1px solid var(--dp-hairline) !important;
+  background: var(--lg-fill-3) !important;
+  border: 1px solid var(--lg-hairline) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
-  transition: box-shadow var(--dp-snap-t) var(--dp-snap), background-color var(--dp-snap-t) var(--dp-snap);
+  transition: background-color var(--lg-snap-t) var(--lg-snap);
 }
 :is([class^="quickswitcher_"], [class*=" quickswitcher_"]) :is([class^="input_"], [class*=" input_"]):focus {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 0 0 2px color-mix(in srgb, var(--dp-tint) 50%, transparent) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 0 0 2px color-mix(in srgb, var(--lg-tint) 50%, transparent) !important;
 }
 :is([class^="result_"], [class*=" result_"]) {
   border-radius: 13px !important;
-  transition: background-color var(--dp-snap-t) var(--dp-snap), transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: background-color var(--lg-snap-t) var(--lg-snap), transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 :is([class^="result_"], [class*=" result_"]):hover {
   transform: translateX(2px);
 }
 :is([class^="result_"], [class*=" result_"])[aria-selected="true"] {
-  background: var(--dp-selected-bg) !important;
-  box-shadow: var(--dp-selected-shadow) !important;
+  background: var(--lg-selected-bg) !important;
+  box-shadow: var(--lg-selected-shadow) !important;
 }
 :is([class^="result_"], [class*=" result_"])[aria-selected="true"] * {
-  color: var(--dp-on-accent) !important;
+  color: var(--lg-on-accent) !important;
 }
 
 /* Segmented Pill Tabs */
 :is([class^="topPill_"], [class*=" topPill_"]) :is([class^="item_"], [class*=" item_"]),
 :is([class^="tabBar_"], [class*=" tabBar_"]) :is([class^="item_"], [class*=" item_"]) {
-  border-radius: var(--dp-capsule) !important;
-  transition: background-color var(--dp-snap-t) var(--dp-snap), color var(--dp-snap-t) var(--dp-snap);
+  border-radius: var(--lg-capsule) !important;
+  transition: background-color var(--lg-snap-t) var(--lg-snap), color var(--lg-snap-t) var(--lg-snap);
 }
 :is([class^="topPill_"], [class*=" topPill_"]) :is([class^="selected_"], [class*=" selected_"]):not([class*="addFriend_"]),
 :is([class^="tabBar_"], [class*=" tabBar_"]) :is([class^="item_"], [class*=" item_"])[aria-selected="true"]:not([class*="addFriend_"]) {
-  background: var(--dp-selected-bg) !important;
-  color: var(--dp-on-accent) !important;
-  box-shadow: var(--dp-selected-shadow) !important;
+  background: var(--lg-selected-bg) !important;
+  color: var(--lg-on-accent) !important;
+  box-shadow: var(--lg-selected-shadow) !important;
 }
 
 /* Top Notice Bars & Modal Inputs */
 [data-fullscreen] :is([class^="notice_"], [class*=" notice_"]) {
   margin: 4px 10px;
-  border-radius: var(--dp-capsule) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), var(--dp-depth-low) !important;
+  border-radius: var(--lg-capsule) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), var(--lg-depth-low) !important;
 }
 [data-mana-component$="modal"] :is([class^="input_"], [class*=" input_"]):not([type="checkbox"]):not([type="radio"]),
 [data-mana-component$="modal"] :is([class^="select_"], [class*=" select_"]) {
   border-radius: 14px !important;
   corner-shape: squircle;
-  border: 1px solid var(--dp-hairline) !important;
-  background: var(--dp-fill-4) !important;
+  border: 1px solid var(--lg-hairline) !important;
+  background: var(--lg-fill-4) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  transition: border-color var(--dp-snap-t) var(--dp-snap), box-shadow var(--dp-snap-t) var(--dp-snap);
+  transition: border-color var(--lg-snap-t) var(--lg-snap);
 }
 [data-mana-component$="modal"] :is([class^="input_"], [class*=" input_"]):focus-within,
 [data-mana-component$="modal"] :is([class^="input_"], [class*=" input_"]):focus {
-  border-color: var(--dp-tint) !important;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dp-tint) 35%, transparent) !important;
+  border-color: var(--lg-tint) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--lg-tint) 35%, transparent) !important;
 }
 :is([class^="checkbox_"], [class*=" checkbox_"]) {
   border-radius: 7px !important;
-  transition: background-color var(--dp-snap-t) var(--dp-snap), transform var(--dp-snap-t) var(--dp-snap);
+  transition: background-color var(--lg-snap-t) var(--lg-snap), transform var(--lg-snap-t) var(--lg-snap);
 }
 
 /* --------------------------------------------------------------------------
-   13. Profile Modals/Popouts, Account Popout, Widgets & Status Bubble
+   17. Profile Modals/Popouts, Account Popout, Widgets & Status Bubble
    -------------------------------------------------------------------------- */
 :is([class^="outer_"], [class*=" outer_"]):has(> :is([class^="inner_"], [class*=" inner_"])):not(:has(:is([class^="statusText_"], [class*=" statusText_"], [class^="addStatusPrompt_"], [class*=" addStatusPrompt_"]))) {
-  border-radius: var(--dp-r-sheet) !important;
+  border-radius: var(--lg-r-sheet) !important;
   background: var(--lg-profile-shell-bg) !important;
-  backdrop-filter: var(--dp-menu-filter) !important;
-  box-shadow: var(--dp-menu-shadow) !important;
+  backdrop-filter: var(--lg-menu-filter) !important;
+  box-shadow: var(--lg-menu-shadow) !important;
   overflow: hidden;
 }
 :is([class^="outer_"], [class*=" outer_"]) > :is([class^="inner_"], [class*=" inner_"]),
@@ -1102,7 +1821,7 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 :is([class^="profileContentOuter_"], [class*=" profileContentOuter_"]),
 :is([class^="editingPanel_"], [class*=" editingPanel_"]),
 :is([class^="widgetContainer_"], [class*=" widgetContainer_"]) {
-  border-radius: var(--dp-r-card) !important;
+  border-radius: var(--lg-r-card) !important;
   background: var(--lg-profile-panel-bg) !important;
   border: 0 !important;
   box-shadow: var(--lg-card-shadow) !important;
@@ -1112,14 +1831,14 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 :is([class^="profileContentOuter_"], [class*=" profileContentOuter_"]) :is([class^="overlay_"], [class*=" overlay_"]),
 [data-mana-component$="modal"] :is([class^="overlay_"], [class*=" overlay_"]),
 :is([class^="outer_"], [class*=" outer_"]):has(:is([class^="statusText_"], [class*=" statusText_"], [class^="addStatusPrompt_"], [class*=" addStatusPrompt_"])) {
-  border-radius: var(--dp-r-card) !important;
+  border-radius: var(--lg-r-card) !important;
   border: 1px solid transparent !important;
   background: var(--lg-card-bg) padding-box, var(--lg-fresnel-edge) border-box !important;
   box-shadow: var(--lg-card-shadow) !important;
 }
 
 /* --------------------------------------------------------------------------
-   14. Luminous Text Glow (Dark / Darker / Midnight & Light Parity)
+   18. Luminous Text Glow (Dark / Darker / Midnight & Light Parity)
    -------------------------------------------------------------------------- */
 :is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="modeSelected_"], [class*=" modeSelected_"]) :is([class^="link_"], [class*=" link_"]) *,
 :is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="privateChannels_"], [class*=" privateChannels_"]) :is([class^="interactive_"], [class*=" interactive_"]):is([class^="selected_"], [class*=" selected_"], [aria-current="page"]) *,
@@ -1128,11 +1847,11 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 :is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="tabBar_"], [class*=" tabBar_"]) :is([class^="item_"], [class*=" item_"])[aria-selected="true"]:not([class*="addFriend_"]),
 :is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="result_"], [class*=" result_"])[aria-selected="true"] *,
 :is(html.theme-dark, html.theme-darker, html.theme-midnight) [data-mana-component$="modal"] aside :is([class^="itemContainer_"], [class*=" itemContainer_"])[class*="active"] * {
-  text-shadow: 0 0 12px rgba(255, 255, 255, 0.55), 0 0 20px color-mix(in srgb, var(--dp-accent) 60%, transparent);
+  text-shadow: 0 0 12px rgba(255, 255, 255, 0.55), 0 0 20px color-mix(in srgb, var(--lg-brand) 60%, transparent);
 }
 
 :is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="modeUnreadImportant_"], [class*=" modeUnreadImportant_"]) :is([class^="name_"], [class*=" name_"]) {
-  text-shadow: 0 0 10px color-mix(in srgb, var(--dp-tint) 75%, transparent), 0 0 3px rgba(255, 255, 255, 0.35);
+  text-shadow: 0 0 10px color-mix(in srgb, var(--lg-tint) 75%, transparent), 0 0 3px rgba(255, 255, 255, 0.35);
 }
 
 :is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="upperContainer_"], [class*=" upperContainer_"]) :is([class^="title_"], [class*=" title_"]),
@@ -1181,12 +1900,11 @@ html[data-vw-active="true"]:is(.theme-dark, .theme-darker, .theme-midnight) [dat
 }
 
 /* --------------------------------------------------------------------------
-   15. Keyframes & Accessibility Respect
+   19. Keyframes & Accessibility Respect
    -------------------------------------------------------------------------- */
-@keyframes lg-fade-in {
-  from {
-    opacity: 0;
-  }
+@keyframes lg-materialize {
+  from { opacity: 0; transform: translate3d(0, 4px, 0) scale(0.985); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
 @keyframes lg-sheet-spring {
@@ -1211,17 +1929,6 @@ html[data-vw-active="true"]:is(.theme-dark, .theme-darker, .theme-midnight) [dat
   }
 }
 
-@keyframes lg-msg-glide {
-  0% {
-    opacity: 0;
-    transform: translate3d(-10px, 0, 0);
-  }
-  100% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
 @keyframes lg-badge-pop {
   0% {
     transform: scale(0.7);
@@ -1235,30 +1942,13 @@ html[data-vw-active="true"]:is(.theme-dark, .theme-darker, .theme-midnight) [dat
 }
 
 /* --------------------------------------------------------------------------
-   15b. Misono-Inspired GPU Motion Choreography & Focus Depth
+   19b. Misono-Inspired GPU Motion Choreography & Focus Depth
    -------------------------------------------------------------------------- */
-div[class*="appAsidePanelWrapper_"] div[class*="notAppAsidePanel_"] > div[class*="app_"] {
-  transition: transform var(--lg-t-slow) var(--lg-curve-bounce);
-  transform-origin: center center;
-}
-div[class*="appAsidePanelWrapper_"] div[class*="notAppAsidePanel_"]:not(:has(div[id^="popout_"])):has(div[class*="layerContainer_"] div[aria-modal="true"]) > div[class*="app_"],
-div[class*="appAsidePanelWrapper_"] div[class*="notAppAsidePanel_"]:has(div[class*="layerContainer_"] div[class*="carouselModal_"]) > div[class*="app_"] {
-  transform: scale(0.982);
-}
-
 :is([class^="layers_"], [class*=" layers_"]) > :is([class^="layer_"], [class*=" layer_"]):not(:is([class^="baseLayer_"], [class*=" baseLayer_"])) {
   animation: lg-layer-pop 280ms var(--lg-curve-snappy);
   transform-origin: center center;
 }
 
-[data-list-id="chat-messages"] > :is([class^="messageListItem_"], [class*=" messageListItem_"]):has([class*="isSending_"]) {
-  transform: translate3d(-10px, 0, 0);
-  opacity: 0.72;
-  transition: transform 220ms var(--lg-curve-snappy), opacity 220ms ease;
-}
-[data-list-id="chat-messages"] > :is([class^="messageListItem_"], [class*=" messageListItem_"]):not(:has([class*="isSending_"])) {
-  animation: lg-msg-glide 190ms var(--lg-curve-snappy);
-}
 
 :is([class^="numberBadge_"], [class*=" numberBadge_"]),
 :is([class^="mentionsBar_"], [class*=" mentionsBar_"]) {
@@ -1281,35 +1971,38 @@ div[class*="appAsidePanelWrapper_"] div[class*="notAppAsidePanel_"]:has(div[clas
 
 @media (prefers-reduced-transparency: reduce) {
   html:root {
-    --dp-panel-filter: none !important;
-    --dp-dock-filter: none !important;
-    --dp-content-filter: none !important;
-    --dp-menu-filter: none !important;
-    --dp-sheet-filter: none !important;
-    --dp-control-filter: none !important;
-    --dp-control-filter-tall: none !important;
-    --dp-chip-filter: none !important;
-    --dp-btn-filter: none !important;
+    --lg-wallpaper: none !important;
+    --lg-canvas: var(--lg-solid-canvas);
+    --lg-backdrop-bg: var(--lg-scrim);
+    --lg-panel-filter: none !important;
+    --lg-dock-filter: none !important;
+    --lg-content-filter: none !important;
+    --lg-menu-filter: none !important;
+    --lg-sheet-filter: none !important;
+    --lg-control-filter: none !important;
+    --lg-control-filter-tall: none !important;
+    --lg-chip-filter: none !important;
+    --lg-btn-filter: none !important;
   }
   html.theme-dark,
   html.theme-darker,
   html.theme-midnight {
-    --dp-panel-bg: rgba(20, 24, 34, 0.94) !important;
-    --dp-dock-bg: rgba(16, 20, 30, 0.96) !important;
-    --dp-content-bg: rgba(18, 22, 32, 0.94) !important;
-    --dp-control-bg: rgba(28, 33, 46, 0.94) !important;
-    --dp-composer-bg: rgba(26, 31, 44, 0.95) !important;
-    --dp-menu-bg: rgba(22, 26, 38, 0.96) !important;
-    --dp-sheet-bg: rgba(20, 24, 36, 0.97) !important;
+    --lg-panel-bg: rgba(20, 24, 34, 0.94) !important;
+    --lg-dock-bg: rgba(16, 20, 30, 0.96) !important;
+    --lg-content-bg: rgba(18, 22, 32, 0.94) !important;
+    --lg-control-bg: rgba(28, 33, 46, 0.94) !important;
+    --lg-composer-bg: rgba(26, 31, 44, 0.95) !important;
+    --lg-menu-bg: rgba(22, 26, 38, 0.96) !important;
+    --lg-sheet-bg: rgba(20, 24, 36, 0.97) !important;
   }
   html.theme-light {
-    --dp-panel-bg: rgba(245, 247, 252, 0.94) !important;
-    --dp-dock-bg: rgba(242, 245, 252, 0.96) !important;
-    --dp-content-bg: rgba(248, 250, 255, 0.95) !important;
-    --dp-control-bg: rgba(240, 244, 252, 0.94) !important;
-    --dp-composer-bg: rgba(244, 247, 254, 0.95) !important;
-    --dp-menu-bg: rgba(248, 250, 255, 0.96) !important;
-    --dp-sheet-bg: rgba(250, 251, 255, 0.97) !important;
+    --lg-panel-bg: rgba(245, 247, 252, 0.94) !important;
+    --lg-dock-bg: rgba(242, 245, 252, 0.96) !important;
+    --lg-content-bg: rgba(248, 250, 255, 0.95) !important;
+    --lg-control-bg: rgba(240, 244, 252, 0.94) !important;
+    --lg-composer-bg: rgba(244, 247, 254, 0.95) !important;
+    --lg-menu-bg: rgba(248, 250, 255, 0.96) !important;
+    --lg-sheet-bg: rgba(250, 251, 255, 0.97) !important;
   }
   :is([class^="lookFilled_"], [class*=" lookFilled_"], button[data-mana-component="button"]),
   :is([class^="centerButton_"], [class*=" centerButton_"]):is([class^="colorable_"], [class*=" colorable_"]),
@@ -1339,7 +2032,7 @@ div[class*="appAsidePanelWrapper_"] div[class*="notAppAsidePanel_"]:has(div[clas
 }
 
 /* --------------------------------------------------------------------------
-   16. Scroller Containment, Ambient Particles, Chromatic Aberration & Tactile Feedback
+   20. Scroller Containment, Ambient Particles, Chromatic Aberration & Tactile Feedback
    -------------------------------------------------------------------------- */
 :is([class*="scrollerBase_"], [class*="scroller_"], [class*="thin_"], [class*="auto_"]),
 [data-list-id="chat-messages"],
@@ -1353,12 +2046,12 @@ div[class*="appAsidePanelWrapper_"] div[class*="notAppAsidePanel_"]:has(div[clas
 }
 
 html[data-vw-active="true"] body {
-  background: #070910 !important;
   background-image: none !important;
+  background-color: transparent !important;
 }
 html.theme-light[data-vw-active="true"] body {
-  background: #dde5f2 !important;
   background-image: none !important;
+  background-color: transparent !important;
 }
 
 #app-mount > :is([class^="app_"], [class*=" app_"]) {
@@ -1379,18 +2072,18 @@ html.theme-light[data-vw-active="true"] body {
   opacity: 0.34;
   background-image:
     radial-gradient(2px 2px at 14% 22%, rgba(255, 255, 255, 0.72) 50%, transparent 100%),
-    radial-gradient(1.5px 1.5px at 38% 68%, color-mix(in srgb, var(--dapple-accent) 65%, #ffffff) 50%, transparent 100%),
+    radial-gradient(1.5px 1.5px at 38% 68%, color-mix(in srgb, var(--lg-accent) 65%, #ffffff) 50%, transparent 100%),
     radial-gradient(2.5px 2.5px at 64% 31%, rgba(120, 225, 255, 0.65) 45%, transparent 100%),
     radial-gradient(1.8px 1.8px at 82% 76%, rgba(255, 165, 220, 0.58) 50%, transparent 100%),
     radial-gradient(2px 2px at 26% 88%, rgba(255, 255, 255, 0.62) 50%, transparent 100%),
-    radial-gradient(1.5px 1.5px at 91% 18%, color-mix(in srgb, var(--dapple-accent) 70%, #ffffff) 50%, transparent 100%);
+    radial-gradient(1.5px 1.5px at 91% 18%, color-mix(in srgb, var(--lg-accent) 70%, #ffffff) 50%, transparent 100%);
   background-size: 460px 460px;
 }
 
 #app-mount > :is([class^="app_"], [class*=" app_"])::after {
   opacity: 0.18;
   background-image:
-    radial-gradient(4px 4px at 22% 40%, color-mix(in srgb, var(--dapple-accent) 55%, rgba(255, 255, 255, 0.85)) 0%, transparent 72%),
+    radial-gradient(4px 4px at 22% 40%, color-mix(in srgb, var(--lg-accent) 55%, rgba(255, 255, 255, 0.85)) 0%, transparent 72%),
     radial-gradient(5px 5px at 72% 55%, rgba(145, 232, 255, 0.72) 0%, transparent 72%),
     radial-gradient(3.5px 3.5px at 48% 16%, rgba(255, 175, 230, 0.65) 0%, transparent 72%);
   background-size: 620px 620px;
@@ -1410,7 +2103,6 @@ html.theme-light #app-mount > :is([class^="app_"], [class*=" app_"])::after {
 :is([class^="wrapper_"], [class*=" wrapper_"]) :is([class^="childWrapper_"], [class*=" childWrapper_"]) {
   transition:
     transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
-    box-shadow 200ms ease,
     background-color 200ms ease;
 }
 
@@ -1419,8 +2111,8 @@ html.theme-light #app-mount > :is([class^="app_"], [class*=" app_"])::after {
   box-shadow:
     inset -0.85px -0.85px 0 rgba(78, 226, 255, 0.28),
     inset 0.85px 0.85px 0 rgba(255, 92, 178, 0.24),
-    var(--dp-control-shadow),
-    0 6px 20px color-mix(in srgb, var(--dapple-accent) 26%, transparent) !important;
+    var(--lg-control-shadow),
+    0 6px 20px color-mix(in srgb, var(--lg-accent) 26%, transparent) !important;
 }
 
 :is([class^="centerButton_"], [class*=" centerButton_"]):active {
@@ -1429,8 +2121,8 @@ html.theme-light #app-mount > :is([class^="app_"], [class*=" app_"])::after {
   box-shadow:
     inset -1px -1px 0 rgba(78, 226, 255, 0.36),
     inset 1px 1px 0 rgba(255, 92, 178, 0.32),
-    inset 0 0 18px color-mix(in srgb, var(--dapple-accent) 34%, transparent),
-    0 0 0 3px color-mix(in srgb, var(--dapple-accent) 22%, transparent) !important;
+    inset 0 0 18px color-mix(in srgb, var(--lg-accent) 34%, transparent),
+    0 0 0 3px color-mix(in srgb, var(--lg-accent) 22%, transparent) !important;
 }
 
 :is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="link_"], [class*=" link_"]):active,
@@ -1445,9 +2137,9 @@ form.form :is([class^="channelTextArea_"], [class*=" channelTextArea_"]):focus-w
   box-shadow:
     inset -1px -1px 0 rgba(75, 222, 255, 0.24),
     inset 1px 1px 0 rgba(255, 88, 175, 0.2),
-    var(--dp-content-shadow),
-    0 0 0 1.5px color-mix(in srgb, var(--dp-tint) 52%, transparent),
-    0 10px 32px color-mix(in srgb, var(--dapple-accent) 22%, transparent) !important;
+    var(--lg-content-shadow),
+    0 0 0 1.5px color-mix(in srgb, var(--lg-tint) 52%, transparent),
+    0 10px 32px color-mix(in srgb, var(--lg-accent) 22%, transparent) !important;
 }
 
 /* Prismatic chromatic edge dispersion on hovered pill badges & dock buttons */
@@ -1474,12 +2166,12 @@ form.form :is([class^="channelTextArea_"], [class*=" channelTextArea_"]):focus-w
   pointer-events: none;
   z-index: 999999;
   transform: translate3d(calc(var(--lg-rx, 0px) - 50%), calc(var(--lg-ry, 0px) - 50%), 0) scale(0.18);
-  border: 1.5px solid color-mix(in srgb, var(--dapple-accent) 72%, rgba(255, 255, 255, 0.85));
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.24) 0%, color-mix(in srgb, var(--dapple-accent) 22%, transparent) 46%, transparent 72%);
+  border: 1.5px solid color-mix(in srgb, var(--lg-accent) 72%, rgba(255, 255, 255, 0.85));
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.24) 0%, color-mix(in srgb, var(--lg-accent) 22%, transparent) 46%, transparent 72%);
   box-shadow:
     -1.2px -0.6px 8px rgba(78, 226, 255, 0.55),
     1.2px 0.6px 8px rgba(255, 92, 178, 0.52),
-    0 0 18px color-mix(in srgb, var(--dapple-accent) 35%, transparent);
+    0 0 18px color-mix(in srgb, var(--lg-accent) 35%, transparent);
   animation: lg-click-ripple 440ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
   will-change: transform, opacity;
 }
@@ -1503,21 +2195,18 @@ form.form :is([class^="channelTextArea_"], [class*=" channelTextArea_"]):focus-w
   }
 }
 
-html.reduce-motion *,
-html.reduce-motion *::before,
-html.reduce-motion *::after {
+html.reduce-motion :is([class*="layer_"], [class*="messageListItem_"], [class*="listItem_"], [class*="reaction_"], [class*="button_"]),
+html.reduce-motion :is([class*="layer_"], [class*="messageListItem_"], [class*="listItem_"], [class*="reaction_"], [class*="button_"])::before,
+html.reduce-motion :is([class*="layer_"], [class*="messageListItem_"], [class*="listItem_"], [class*="reaction_"], [class*="button_"])::after {
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
 }
 @media (prefers-reduced-motion: reduce) {
-  div[class*="appAsidePanelWrapper_"] div[class*="notAppAsidePanel_"] > div[class*="app_"] {
-    transform: none !important;
-  }
   form.form :is([class^="channelTextArea_"], [class*=" channelTextArea_"])::before {
     background: linear-gradient(135deg, rgba(76, 141, 246, 0.45), rgba(155, 114, 203, 0.35), rgba(217, 101, 112, 0.25), transparent 65%);
   }
-  * {
+  :is([class*="layer_"], [class*="messageListItem_"], [class*="listItem_"], [class*="reaction_"], [class*="button_"]) {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;

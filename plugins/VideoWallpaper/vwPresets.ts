@@ -80,7 +80,20 @@ export const LOOK_PRESETS: LookPreset[] = [
     }
 ];
 
-export function getLocalizedLookCopy(t: (en: string, vi: string) => string) {
+type LocalizedLookCopy = {
+    titles: Record<string, string>;
+    hints: Record<string, string>;
+    tooltips: Record<string, string>;
+    fitTooltips: Record<FitMode, string>;
+    sceneModeTooltips: Record<"webgl" | "living" | "animated" | "static", string>;
+};
+
+const localizedLookCopyCache = new WeakMap<(en: string, vi: string) => string, LocalizedLookCopy>();
+
+export function getLocalizedLookCopy(t: (en: string, vi: string) => string): LocalizedLookCopy {
+    const cached = localizedLookCopyCache.get(t);
+    if (cached) return cached;
+
     const titles: Record<string, string> = {
         crystal: t("Crystal Clear", "Trong Su\u1ED1t"),
         frosted: t("Cinematic Frosted", "\u0110i\u1EC7n \u1EA2nh M\u1EDD"),
@@ -148,7 +161,9 @@ export function getLocalizedLookCopy(t: (en: string, vi: string) => string) {
         )
     };
 
-    return { titles, hints, tooltips, fitTooltips, sceneModeTooltips };
+    const copy = { titles, hints, tooltips, fitTooltips, sceneModeTooltips };
+    localizedLookCopyCache.set(t, copy);
+    return copy;
 }
 
 export type { UiLang };

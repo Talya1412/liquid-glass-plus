@@ -15,9 +15,9 @@ import {
     syncStandaloneShellState
 } from "./vwGlass";
 import { pushCurrentMediaSnapshot, syncAudioSidecarState, syncSceneFrameState } from "./vwMediaBridge";
-import { settings } from "./vwSettings";
-import { kickParallaxLoop, clearFxVisuals } from "./vwInteraction";
-import { apply, updatePlaybackState } from "./vwStage";
+import { settings, type VwSettingsSnapshot } from "./vwSettings";
+import { clearFxVisuals } from "./vwInteraction";
+import { updatePlaybackState } from "./vwStage";
 import { formatBytes, vwState } from "./vwState";
 import { Native, VW_PLUGIN_VERSION, type StatusSnapshot } from "./vwTypes";
 import {
@@ -163,7 +163,18 @@ function TextCard({
 }
 
 /** Full inline Wallpaper Engine & Liquid Glass+ settings studio rendered inside Equicord Settings. */
-export function EngineSettingsTab({ t, s, snap }: { t: TranslateFn; s: any; snap: StatusSnapshot; }) {
+export function EngineSettingsTab(props: { t: TranslateFn; s: VwSettingsSnapshot; snap: StatusSnapshot; }) {
+    const { t, snap } = props;
+    const s = settings.use([
+        "glassMaterial", "standaloneGlassShell", "enableSdfRefraction", "weSyncAccentColor", "dominantAccentFallback",
+        "cursorFx", "parallaxDepth", "enableClickRipple", "brightness", "contrast", "saturate", "hueRotate", "blur",
+        "videoOpacity", "tintOpacity", "vignette", "playbackRate", "scale", "wallpaperVolume", "objectPosition",
+        "mirror", "fadeTransition", "weMonitor", "weRotationMinutes", "weRotationShuffle", "weRotationFavoritesOnly",
+        "webglFps", "webglRenderScale", "webglVideoTexScale", "webglParticles", "webglPostProcessing",
+        "webglAntiAliasing", "liveUiGuard", "weAllowScenePreview", "weAudioSync", "weMediaSync", "pauseWhenUnfocused",
+        "pauseDuringFullscreen", "pauseDuringStreamerMode", "respectReducedMotion", "uiLanguage", "videoUrl",
+        "lightVideoUrl", "weCustomPath", "autoCheckUpdates", "autoInstallUpdates", "equicordDir"
+    ]);
     const monitors = snap.weStatus.monitors || [];
     const monitorOptions: Array<SelectOption<string>> = [
         { label: t("Auto (Primary Monitor)", "T\u1EF1 \u0111\u1ED9ng (M\u00E0n ch\u00EDnh)"), value: "auto" },
@@ -217,7 +228,7 @@ export function EngineSettingsTab({ t, s, snap }: { t: TranslateFn; s: any; snap
                 />
                 <SelectCard
                     label={t("Standalone Glass Shell", "K\u00EDnh \u0110\u1ED9c L\u1EADp")}
-                    desc={t("Automatically adds translucent glass panels when no external theme (Dapple / LiquidGlass+) is enabled.", "T\u1EF1 b\u1EADt k\u00EDnh m\u1EDD t\u00EDch h\u1EE3p n\u1EBFu ch\u01B0a b\u1EADt theme k\u00EDnh ngo\u00E0i.")}
+                    desc={t("Automatically adds translucent glass panels when no external Liquid Glass+ theme is enabled.", "T\u1EF1 b\u1EADt k\u00EDnh m\u1EDD t\u00EDch h\u1EE3p n\u1EBFu ch\u01B0a b\u1EADt theme k\u00EDnh ngo\u00E0i.")}
                     value={s.standaloneGlassShell || "auto"}
                     options={[
                         { label: t("Auto (Recommended)", "T\u1EF1 \u0111\u1ED9ng (Khuy\u00EAn d\u00F9ng)"), value: "auto" },
@@ -241,7 +252,7 @@ export function EngineSettingsTab({ t, s, snap }: { t: TranslateFn; s: any; snap
                 />
                 <ToggleCard
                     label={t("Dynamic Scheme Accent Sync", "\u0110\u1ED3ng b\u1ED9 m\u00E0u nh\u1EA5n")}
-                    desc={t("Adapts Discord --dapple-accent from Wallpaper Engine color or frame luminance.", "T\u1EF1 l\u1EA5y m\u00E0u nh\u1EA5n t\u1EEB Wallpaper Engine ho\u1EB7c khung h\u00ECnh.")}
+                    desc={t("Adapts Discord --lg-accent from Wallpaper Engine color or frame luminance.", "T\u1EF1 l\u1EA5y m\u00E0u nh\u1EA5n t\u1EEB Wallpaper Engine ho\u1EB7c khung h\u00ECnh.")}
                     checked={Boolean(s.weSyncAccentColor)}
                     onToggle={v => {
                         settings.store.weSyncAccentColor = v;
@@ -283,8 +294,6 @@ export function EngineSettingsTab({ t, s, snap }: { t: TranslateFn; s: any; snap
                     suffix="x"
                     onChange={v => {
                         settings.store.parallaxDepth = v;
-                        if (v <= 0) kickParallaxLoop(0, 0);
-                        apply();
                     }}
                 />
                 <ToggleCard
@@ -302,16 +311,16 @@ export function EngineSettingsTab({ t, s, snap }: { t: TranslateFn; s: any; snap
             </div>
 
             <div className="vc-vw-settings-grid">
-                <RangeCard label={t("Brightness", "\u0110\u1ED9 s\u00E1ng")} desc={t("Lower keeps text crisp over glass.", "Gi\u1EA3m \u0111\u1EC3 ch\u1EEF chat n\u1ED5i b\u1EADt h\u01A1n.")} value={Number(s.brightness)} min={0.2} max={1.3} step={0.05} onChange={v => { settings.store.brightness = v; apply(); }} />
-                <RangeCard label={t("Contrast", "T\u01B0\u01A1ng ph\u1EA3n")} desc={t("Video / backdrop contrast.", "T\u01B0\u01A1ng ph\u1EA3n h\u00ECnh n\u1EC1n.")} value={Number(s.contrast)} min={0.7} max={1.5} step={0.05} onChange={v => { settings.store.contrast = v; apply(); }} />
-                <RangeCard label={t("Saturation", "\u0110\u1ED9 b\u00E3o h\u00F2a m\u00E0u")} desc={t("Color vibrancy (0 = grayscale).", "\u0110\u1ED9 r\u1EF1c m\u00E0u (0 = \u0111en tr\u1EAFng).")} value={Number(s.saturate)} min={0} max={1.8} step={0.05} onChange={v => { settings.store.saturate = v; apply(); }} />
-                <RangeCard label={t("Hue Shift", "Xoay t\u00F4ng m\u00E0u")} desc={t("Shift palette in degrees.", "Xoay b\u1EA3ng m\u00E0u theo \u0111\u1ED9.")} value={Number(s.hueRotate)} min={0} max={360} step={5} decimals={0} suffix="deg" onChange={v => { settings.store.hueRotate = v; apply(); }} />
-                <RangeCard label={t("Pre-Blur", "M\u1EDD n\u1EC1n (Pre-Blur)")} desc={t("Soften busy wallpaper details.", "L\u00E0m d\u1ECBu chi ti\u1EBFt n\u1EC1n g\u1ED1c.")} value={Number(s.blur)} min={0} max={24} step={0.5} decimals={1} suffix="px" onChange={v => { settings.store.blur = v; apply(); }} />
-                <RangeCard label={t("Layer Opacity", "\u0110\u1ED9 hi\u1EC3n th\u1ECB n\u1EC1n")} desc={t("Master opacity of active wallpaper.", "\u0110\u1ED9 \u0111\u1EE5c hi\u1EC3n th\u1ECB h\u00ECnh n\u1EC1n.")} value={Number(s.videoOpacity)} min={0.1} max={1.0} step={0.05} onChange={v => { settings.store.videoOpacity = v; apply(); }} />
-                <RangeCard label={t("Contrast Scrim", "M\u00E0n ph\u1EE7 t\u0103ng t\u01B0\u01A1ng ph\u1EA3n")} desc={t("Extra neutral scrim over wallpaper.", "L\u1EDBp ph\u1EE7 m\u1ECFng gi\u00FAp d\u1EC5 \u0111\u1ECDc h\u01A1n.")} value={Number(s.tintOpacity)} min={0} max={0.65} step={0.02} onChange={v => { settings.store.tintOpacity = v; apply(); }} />
-                <RangeCard label={t("Edge Vignette", "T\u1ED1i vi\u1EC1n m\u00E0n h\u00ECnh")} desc={t("Frames server rail and member sidebar.", "L\u00E0m t\u1ED1i nh\u1EB9 vi\u1EC1n \u0111\u1EC3 thanh b\u00EAn n\u1ED5i b\u1EADt.")} value={Number(s.vignette)} min={0} max={0.7} step={0.02} onChange={v => { settings.store.vignette = v; apply(); }} />
-                <RangeCard label={t("Playback Speed", "T\u1ED1c \u0111\u1ED9 ph\u00E1t")} desc={t("0.5x - 0.8x creates calm ambient motion.", "0.5x - 0.8x t\u1EA1o nh\u1ECBp chuy\u1EC3n \u0111\u1ED9ng \u00EAm.")} value={Number(s.playbackRate)} min={0.25} max={2.0} step={0.05} suffix="x" onChange={v => { settings.store.playbackRate = v; apply(); }} />
-                <RangeCard label={t("Overscan Zoom", "Ph\u00F3ng to (Overscan)")} desc={t("Crop out corner watermarks or black bars.", "C\u1EAFt b\u1ECF vi\u1EC1n \u0111en ho\u1EB7c logo g\u00F3c.")} value={Number(s.scale)} min={1.0} max={1.35} step={0.01} suffix="x" onChange={v => { settings.store.scale = v; apply(); }} />
+                <RangeCard label={t("Brightness", "\u0110\u1ED9 s\u00E1ng")} desc={t("Lower keeps text crisp over glass.", "Gi\u1EA3m \u0111\u1EC3 ch\u1EEF chat n\u1ED5i b\u1EADt h\u01A1n.")} value={Number(s.brightness)} min={0.2} max={1.3} step={0.05} onChange={v => { settings.store.brightness = v;  }} />
+                <RangeCard label={t("Contrast", "T\u01B0\u01A1ng ph\u1EA3n")} desc={t("Video / backdrop contrast.", "T\u01B0\u01A1ng ph\u1EA3n h\u00ECnh n\u1EC1n.")} value={Number(s.contrast)} min={0.7} max={1.5} step={0.05} onChange={v => { settings.store.contrast = v;  }} />
+                <RangeCard label={t("Saturation", "\u0110\u1ED9 b\u00E3o h\u00F2a m\u00E0u")} desc={t("Color vibrancy (0 = grayscale).", "\u0110\u1ED9 r\u1EF1c m\u00E0u (0 = \u0111en tr\u1EAFng).")} value={Number(s.saturate)} min={0} max={1.8} step={0.05} onChange={v => { settings.store.saturate = v;  }} />
+                <RangeCard label={t("Hue Shift", "Xoay t\u00F4ng m\u00E0u")} desc={t("Shift palette in degrees.", "Xoay b\u1EA3ng m\u00E0u theo \u0111\u1ED9.")} value={Number(s.hueRotate)} min={0} max={360} step={5} decimals={0} suffix="deg" onChange={v => { settings.store.hueRotate = v;  }} />
+                <RangeCard label={t("Pre-Blur", "M\u1EDD n\u1EC1n (Pre-Blur)")} desc={t("Soften busy wallpaper details.", "L\u00E0m d\u1ECBu chi ti\u1EBFt n\u1EC1n g\u1ED1c.")} value={Number(s.blur)} min={0} max={24} step={0.5} decimals={1} suffix="px" onChange={v => { settings.store.blur = v;  }} />
+                <RangeCard label={t("Layer Opacity", "\u0110\u1ED9 hi\u1EC3n th\u1ECB n\u1EC1n")} desc={t("Master opacity of active wallpaper.", "\u0110\u1ED9 \u0111\u1EE5c hi\u1EC3n th\u1ECB h\u00ECnh n\u1EC1n.")} value={Number(s.videoOpacity)} min={0.1} max={1.0} step={0.05} onChange={v => { settings.store.videoOpacity = v;  }} />
+                <RangeCard label={t("Contrast Scrim", "M\u00E0n ph\u1EE7 t\u0103ng t\u01B0\u01A1ng ph\u1EA3n")} desc={t("Extra neutral scrim over wallpaper.", "L\u1EDBp ph\u1EE7 m\u1ECFng gi\u00FAp d\u1EC5 \u0111\u1ECDc h\u01A1n.")} value={Number(s.tintOpacity)} min={0} max={0.65} step={0.02} onChange={v => { settings.store.tintOpacity = v;  }} />
+                <RangeCard label={t("Edge Vignette", "T\u1ED1i vi\u1EC1n m\u00E0n h\u00ECnh")} desc={t("Frames server rail and member sidebar.", "L\u00E0m t\u1ED1i nh\u1EB9 vi\u1EC1n \u0111\u1EC3 thanh b\u00EAn n\u1ED5i b\u1EADt.")} value={Number(s.vignette)} min={0} max={0.7} step={0.02} onChange={v => { settings.store.vignette = v;  }} />
+                <RangeCard label={t("Playback Speed", "T\u1ED1c \u0111\u1ED9 ph\u00E1t")} desc={t("0.5x - 0.8x creates calm ambient motion.", "0.5x - 0.8x t\u1EA1o nh\u1ECBp chuy\u1EC3n \u0111\u1ED9ng \u00EAm.")} value={Number(s.playbackRate)} min={0.25} max={2.0} step={0.05} suffix="x" onChange={v => { settings.store.playbackRate = v;  }} />
+                <RangeCard label={t("Overscan Zoom", "Ph\u00F3ng to (Overscan)")} desc={t("Crop out corner watermarks or black bars.", "C\u1EAFt b\u1ECF vi\u1EC1n \u0111en ho\u1EB7c logo g\u00F3c.")} value={Number(s.scale)} min={1.0} max={1.35} step={0.01} suffix="x" onChange={v => { settings.store.scale = v;  }} />
                 <RangeCard label={t("Wallpaper Volume", "\u00C2m l\u01B0\u1EE3ng h\u00ECnh n\u1EC1n")} desc={t("Background audio volume (0 = muted).", "\u00C2m l\u01B0\u1EE3ng ph\u00E1t t\u1EEB h\u00ECnh n\u1EC1n (0 = t\u1EAFt).")} value={Number(s.wallpaperVolume) || 0} min={0} max={1.0} step={0.05} onChange={v => { settings.store.wallpaperVolume = v; updatePlaybackState(); }} />
                 <SelectCard
                     label={t("Focal Alignment", "Neo t\u00E2m khung h\u00ECnh")}
@@ -324,19 +333,19 @@ export function EngineSettingsTab({ t, s, snap }: { t: TranslateFn; s: any; snap
                         { label: t("Left", "Tr\u00E1i"), value: "left" },
                         { label: t("Right", "Ph\u1EA3i"), value: "right" }
                     ]}
-                    onChange={v => { settings.store.objectPosition = v; apply(); }}
+                    onChange={v => { settings.store.objectPosition = v;  }}
                 />
                 <ToggleCard
                     label={t("Horizontal Mirror", "L\u1EADt ngang h\u00ECnh")}
                     desc={t("Flip framing left/right around chat.", "L\u1EADt nh\u00E2n v\u1EADt sang b\u00EAn tho\u00E1ng m\u1EAFt h\u01A1n.")}
                     checked={Boolean(s.mirror)}
-                    onToggle={v => { settings.store.mirror = v; apply(); }}
+                    onToggle={v => { settings.store.mirror = v;  }}
                 />
                 <ToggleCard
                     label={t("Smooth Fade-In", "Hi\u1EC7n m\u01B0\u1EE3t khi t\u1EA3i")}
                     desc={t("Fade transition after switching wallpapers.", "Chuy\u1EC3n c\u1EA3nh m\u01B0\u1EE3t khi \u0111\u1ED5i h\u00ECnh n\u1EC1n.")}
                     checked={Boolean(s.fadeTransition)}
-                    onToggle={v => { settings.store.fadeTransition = v; apply(); }}
+                    onToggle={v => { settings.store.fadeTransition = v;  }}
                 />
             </div>
 
@@ -457,7 +466,7 @@ export function EngineSettingsTab({ t, s, snap }: { t: TranslateFn; s: any; snap
                     onChange={v => { settings.store.webglAntiAliasing = v; syncSceneFrameState(); }}
                 />
                 <ToggleCard label={t("UI Thread Stall Guard", "B\u1EA3o v\u1EC7 \u0111\u1ED9 m\u01B0\u1EE3t Discord")} desc={t("Briefly throttle WebGL while scrolling fast.", "T\u1EF1 gi\u1EA3m nh\u1ECBp WebGL l\u00FAc cu\u1ED9n chat nhanh.")} checked={Boolean(s.liveUiGuard)} onToggle={v => { settings.store.liveUiGuard = v; }} />
-                <ToggleCard label={t("Allow Scene / Web Wallpapers", "Cho ph\u00E9p Scene / Web WE")} desc={t("Enable full shader & HTML wallpaper playback.", "B\u1EADt h\u1ED7 tr\u1EE3 wallpaper Scene & Web g\u1ED1c.")} checked={Boolean(s.weAllowScenePreview)} onToggle={v => { settings.store.weAllowScenePreview = v; void reapplyCurrentWeWallpaper(true); }} />
+                <ToggleCard label={t("Allow Scene / Web Wallpapers", "Cho ph\u00E9p Scene / Web WE")} desc={t("Enable full shader & HTML wallpaper playback.", "B\u1EADt h\u1ED7 tr\u1EE3 wallpaper Scene & Web g\u1ED1c.")} checked={Boolean(s.weAllowScenePreview)} onToggle={v => { settings.store.weAllowScenePreview = v; }} />
                 <ToggleCard label={t("WASAPI Live Audio Sync", "\u0110\u1ED3ng b\u1ED9 nh\u1EA1c WASAPI")} desc={t("Stream real desktop audio spectrum to scenes.", "Truy\u1EC1n ph\u1ED5 \u00E2m thanh Windows v\u00E0o scene.")} checked={Boolean(s.weAudioSync)} onToggle={v => { settings.store.weAudioSync = v; void syncAudioSidecarState(true); }} />
                 <ToggleCard label={t("Now Playing Media Sync", "\u0110\u1ED3ng b\u1ED9 b\u00E0i h\u00E1t \u0111ang ph\u00E1t")} desc={t("Forward Spotify / SMTC track & album art.", "G\u1EEDi t\u00EAn b\u00E0i h\u00E1t & \u1EA3nh b\u00ECa v\u00E0o wallpaper.")} checked={Boolean(s.weMediaSync)} onToggle={v => { settings.store.weMediaSync = v; pushCurrentMediaSnapshot(true); }} />
                 <ToggleCard label={t("Pause When Unfocused", "T\u1EA1m d\u1EEBng khi \u1EA9n Discord")} desc={t("Save GPU when Discord loses window focus.", "Ti\u1EBFt ki\u1EC7m GPU khi b\u1EA1n \u0111ang d\u00F9ng app kh\u00E1c.")} checked={Boolean(s.pauseWhenUnfocused)} onToggle={v => { settings.store.pauseWhenUnfocused = v; updatePlaybackState(); }} />
@@ -613,16 +622,87 @@ export function EngineSettingsTab({ t, s, snap }: { t: TranslateFn; s: any; snap
     );
 }
 
+type WorkshopDownloadState = "busy" | "waiting" | "downloading";
+
+interface PreparedWorkshopItem {
+    item: SteamWorkshopItem;
+    searchText: string;
+    kind: string;
+    localFolderLower: string;
+    displaySize: string;
+}
+
+const WorkshopResultCard = React.memo(function WorkshopResultCard({
+    prepared,
+    state,
+    t,
+    onApply,
+    onDelete
+}: {
+    prepared: PreparedWorkshopItem;
+    state?: WorkshopDownloadState;
+    t: TranslateFn;
+    onApply: (item: SteamWorkshopItem) => void;
+    onDelete: (item: SteamWorkshopItem) => void;
+}) {
+    const { item } = prepared;
+    const isManagedLocal = Boolean(item.isInstalled && prepared.localFolderLower.includes("videowallpaper"));
+    const btnLabel = item.isInstalled
+        ? t("Apply", "\u00C1p d\u1EE5ng")
+        : state === "busy"
+            ? "..."
+            : state === "downloading"
+                ? t("Steam DL...", "Steam \u0111ang t\u1EA3i...")
+                : state === "waiting"
+                    ? t("Waiting Steam", "Ch\u1EDD Subscribe")
+                    : item.hasDirectFileUrl
+                        ? t("Download", "T\u1EA3i tr\u1EF1c ti\u1EBFp")
+                        : t("Get via Steam", "T\u1EA3i qua Steam");
+
+    return (
+        <div className="vc-vw-ws-card" data-installed={item.isInstalled}>
+            <div className="vc-vw-we-thumb-wrap">
+                {item.previewUrl && (
+                    <img className="vc-vw-we-thumb" src={item.previewUrl} alt="" loading="lazy" decoding="async" />
+                )}
+                <span className="vc-vw-we-kind" data-kind={prepared.kind}>
+                    {item.isInstalled ? t("SAVED", "\u0110\u00C3 C\u00D3") : item.weType.toUpperCase()}
+                </span>
+            </div>
+            <div className="vc-vw-ws-body">
+                <span className="vc-vw-lib-name" title={item.title}>{item.title}</span>
+                <span className="vc-vw-ws-sub">{prepared.displaySize}#{item.id}</span>
+                <div className="vc-vw-ws-actions">
+                    <Button
+                        variant={item.isInstalled ? "positive" : state ? "secondary" : "primary"}
+                        size="xs"
+                        onClick={() => onApply(item)}
+                    >
+                        {btnLabel}
+                    </Button>
+                    {isManagedLocal && (
+                        <Button variant="dangerSecondary" size="xs" onClick={() => onDelete(item)}>
+                            x
+                        </Button>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+});
+
 /** Online Steam Workshop browser and direct downloader / Steam auto-importer for Wallpaper Engine. */
 export function SteamWorkshopTab({
     t,
-    s,
+    s: _settingsSnapshot,
     onLibraryUpdated
 }: {
     t: TranslateFn;
-    s: any;
+    s: VwSettingsSnapshot;
     onLibraryUpdated: () => Promise<void>;
 }) {
+    const s = settings.use(["weCustomPath", "weMonitor"]);
+    void _settingsSnapshot;
     const [query, setQuery] = React.useState("");
     const [sort, setSort] = React.useState<SteamWorkshopSort>("trend");
     const [wsTag, setWsTag] = React.useState("");
@@ -633,8 +713,10 @@ export function SteamWorkshopTab({
     const [dlState, setDlState] = React.useState<Record<string, "busy" | "waiting" | "downloading">>({});
     const pollTimersRef = React.useRef<Record<string, number>>({});
     const loadedOnceRef = React.useRef(false);
+    const searchReqSeq = React.useRef(0);
 
     const runSearch = React.useCallback(async (targetPage = page, targetSort = sort, targetTag = wsTag) => {
+        const requestId = ++searchReqSeq.current;
         if (!Native?.browseSteamWorkshop) {
             setErrorMsg(t("Native bridge unavailable (rebuild Equicord Desktop).", "Native bridge kh\u00F4ng kh\u1EA3 d\u1EE5ng (c\u1EA7n build l\u1EA1i Equicord Desktop)."));
             return;
@@ -643,6 +725,7 @@ export function SteamWorkshopTab({
         setErrorMsg("");
         try {
             const res = await Native.browseSteamWorkshop(query, targetSort, targetPage, s.weCustomPath, targetTag);
+            if (requestId !== searchReqSeq.current) return;
             if (!res?.ok) {
                 setErrorMsg(res?.error || t("Failed to reach Steam Workshop.", "Kh\u00F4ng k\u1EBFt n\u1ED1i \u0111\u01B0\u1EE3c Steam Workshop."));
             } else {
@@ -650,9 +733,9 @@ export function SteamWorkshopTab({
                 setPage(res.page || targetPage);
             }
         } catch (err) {
-            setErrorMsg(String(err));
+            if (requestId === searchReqSeq.current) setErrorMsg(String(err));
         } finally {
-            setLoading(false);
+            if (requestId === searchReqSeq.current) setLoading(false);
         }
     }, [query, sort, wsTag, page, s.weCustomPath, t]);
 
@@ -662,6 +745,7 @@ export function SteamWorkshopTab({
             void runSearch(1, sort);
         }
         return () => {
+            searchReqSeq.current++;
             for (const tid of Object.values(pollTimersRef.current)) {
                 window.clearTimeout(tid);
             }
@@ -705,13 +789,13 @@ export function SteamWorkshopTab({
                 return;
             }
             if (st?.status === "downloading") {
-                setDlState(prev => ({ ...prev, [id]: "downloading" }));
+                setDlState(prev => prev[id] === "downloading" ? prev : { ...prev, [id]: "downloading" });
             }
             startWatchPoll(id, title, attempt + 1);
         }, 1500);
     }, [s.weCustomPath, applyInstalledFolder]);
 
-    const handleDownloadOrApply = async (item: SteamWorkshopItem) => {
+    const handleDownloadOrApply = React.useCallback(async (item: SteamWorkshopItem) => {
         if (item.isInstalled && item.localFolder) {
             await applyInstalledFolder(item.localFolder, item.title);
             return;
@@ -754,7 +838,27 @@ export function SteamWorkshopTab({
             });
             showToast({ text: String(err), variant: "critical" });
         }
-    };
+    }, [s.weCustomPath, applyInstalledFolder, startWatchPoll, t]);
+
+    const handleDelete = React.useCallback((item: SteamWorkshopItem) => {
+        if (!Native?.deleteDownloadedWorkshopItem) return;
+        void Native.deleteDownloadedWorkshopItem(item.id).then(r => {
+            if (r?.ok) {
+                setItems(prev => prev.map(x => (x.id === item.id ? { ...x, isInstalled: false, localFolder: undefined } : x)));
+                void onLibraryUpdated();
+            } else if (r?.error) {
+                showToast({ text: r.error, variant: "critical" });
+            }
+        });
+    }, [onLibraryUpdated]);
+
+    const preparedItems = React.useMemo(() => items.map(item => ({
+        item,
+        searchText: `${item.title} ${item.id}`.toLowerCase(),
+        kind: item.weType === "video" ? "video" : item.weType === "web" ? "web" : "image",
+        localFolderLower: item.localFolder?.toLowerCase() || "",
+        displaySize: item.fileSize > 0 ? `${formatBytes(item.fileSize)} | ` : ""
+    })), [items]);
 
     const lang = getUiLang();
 
@@ -840,67 +944,16 @@ export function SteamWorkshopTab({
 
             {items.length > 0 ? (
                 <div className="vc-vw-we-grid vc-vw-scroll">
-                    {items.map(item => {
-                        const state = dlState[item.id];
-                        const isManagedLocal = Boolean(item.isInstalled && item.localFolder?.toLowerCase().includes("videowallpaper"));
-                        const btnLabel = item.isInstalled
-                            ? t("Apply", "\u00C1p d\u1EE5ng")
-                            : state === "busy"
-                                ? "..."
-                                : state === "downloading"
-                                    ? t("Steam DL...", "Steam \u0111ang t\u1EA3i...")
-                                    : state === "waiting"
-                                        ? t("Waiting Steam", "Ch\u1EDD Subscribe")
-                                        : item.hasDirectFileUrl
-                                            ? t("Download", "T\u1EA3i tr\u1EF1c ti\u1EBFp")
-                                            : t("Get via Steam", "T\u1EA3i qua Steam");
-                        return (
-                            <div key={item.id} className="vc-vw-ws-card" data-installed={item.isInstalled}>
-                                <div className="vc-vw-we-thumb-wrap">
-                                    {item.previewUrl && (
-                                        <img className="vc-vw-we-thumb" src={item.previewUrl} alt="" loading="lazy" decoding="async" />
-                                    )}
-                                    <span className="vc-vw-we-kind" data-kind={item.weType === "video" ? "video" : item.weType === "web" ? "web" : "image"}>
-                                        {item.isInstalled ? t("SAVED", "\u0110\u00C3 C\u00D3") : item.weType.toUpperCase()}
-                                    </span>
-                                </div>
-                                <div className="vc-vw-ws-body">
-                                    <span className="vc-vw-lib-name" title={item.title}>{item.title}</span>
-                                    <span className="vc-vw-ws-sub">
-                                        {item.fileSize > 0 ? `${formatBytes(item.fileSize)} | ` : ""}#{item.id}
-                                    </span>
-                                    <div className="vc-vw-ws-actions">
-                                        <Button
-                                            variant={item.isInstalled ? "positive" : state ? "secondary" : "primary"}
-                                            size="xs"
-                                            onClick={() => void handleDownloadOrApply(item)}
-                                        >
-                                            {btnLabel}
-                                        </Button>
-                                        {isManagedLocal && (
-                                            <Button
-                                                variant="dangerSecondary"
-                                                size="xs"
-                                                onClick={() => {
-                                                    if (!Native?.deleteDownloadedWorkshopItem) return;
-                                                    void Native.deleteDownloadedWorkshopItem(item.id).then(r => {
-                                                        if (r?.ok) {
-                                                            setItems(prev => prev.map(x => (x.id === item.id ? { ...x, isInstalled: false, localFolder: undefined } : x)));
-                                                            void onLibraryUpdated();
-                                                        } else if (r?.error) {
-                                                            showToast({ text: r.error, variant: "critical" });
-                                                        }
-                                                    });
-                                                }}
-                                            >
-                                                x
-                                            </Button>
-                                        )}
-                                    </div>
-                                </div>
-                            </div>
-                        );
-                    })}
+                    {preparedItems.map(prepared => (
+                        <WorkshopResultCard
+                            key={prepared.item.id}
+                            prepared={prepared}
+                            state={dlState[prepared.item.id]}
+                            t={t}
+                            onApply={handleDownloadOrApply}
+                            onDelete={handleDelete}
+                        />
+                    ))}
                 </div>
             ) : (
                 !errorMsg && (

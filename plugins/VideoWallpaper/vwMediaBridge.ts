@@ -25,6 +25,8 @@ import {
     type NowPlayingMediaPayload
 } from "./vwTypes";
 
+let occlusionFrameId: number | null = null;
+
 export function shouldPause(): { paused: boolean; reason: string; } {
     if (settings.store.paused) {
         return { paused: true, reason: "Paused" };
@@ -96,14 +98,32 @@ export function getWebWallGlOptions() {
         && (vwState.isSoftwareWebgl || vwState.isUiPressureThrottled || vwState.scrollBusyTimer !== null);
     const fps = guardActive ? Math.min(baseFps, 15) : baseFps;
     const rawDpr = Number(settings.store.webglRenderScale) || 0;
-    const renderDpr = rawDpr > 0 ? rawDpr : Math.min(window.devicePixelRatio || 1, 1.0);
-    const videoTexScale = Number(settings.store.webglVideoTexScale) || 0;
-    const antiAliasing = (settings.store.webglAntiAliasing || "off") as "off" | "fxaa" | "msaa2";
-    const particles = (settings.store.webglParticles || "high") as "high" | "medium" | "low" | "off";
-    const postProcessing = (settings.store.webglPostProcessing || "high") as "high" | "medium" | "low" | "off";
+    let renderDpr = rawDpr > 0
+        ? Math.max(0.5, Math.min(2, rawDpr))
+        : Math.min(window.devicePixelRatio || 1, 1);
+    const rawVideoTexScale = Number(settings.store.webglVideoTexScale) || 0;
+    let videoTexScale = rawVideoTexScale > 0 ? Math.max(0.25, Math.min(1, rawVideoTexScale)) : 0;
+    const estimatedVideoTexScale = videoTexScale || 1;
+    const pixelScaleBudget = guardActive ? 0.9 : 2;
+    if (renderDpr * estimatedVideoTexScale > pixelScaleBudget) {
+        renderDpr = pixelScaleBudget / estimatedVideoTexScale;
+    }
+    let antiAliasing = (settings.store.webglAntiAliasing || "off") as "off" | "fxaa" | "msaa2";
+    let particles = (settings.store.webglParticles || "high") as "high" | "medium" | "low" | "off";
+    let postProcessing = (settings.store.webglPostProcessing || "high") as "high" | "medium" | "low" | "off";
+    if (guardActive) {
+        renderDpr = Math.min(renderDpr, 0.9);
+        if (videoTexScale > 0) videoTexScale = Math.min(videoTexScale, 0.75);
+        if (videoTexScale > 0 && renderDpr * videoTexScale > pixelScaleBudget) {
+            renderDpr = pixelScaleBudget / videoTexScale;
+        }
+        antiAliasing = "off";
+        particles = particles === "high" ? "medium" : particles === "medium" ? "low" : particles;
+        postProcessing = postProcessing === "high" ? "medium" : postProcessing === "medium" ? "low" : postProcessing;
+    }
     return {
-        fps,
-        renderDpr,
+        fps: Math.max(15, Math.min(120, fps)),
+        renderDpr: Math.max(0.5, Math.min(2, renderDpr)),
         videoTexScale,
         quality: { antiAliasing, particles, postProcessing }
     };
@@ -117,7 +137,7 @@ export function syncSceneFrameState(overridePause?: boolean) {
     const props = getEffectiveWeRawProperties();
 
     if (vwState.activeWeOverride?.isWebWallGl) {
-        postToWebFrame({
+        const payload = {
             type: "vw:state",
             paused,
             volume: vol,
@@ -128,16 +148,14 @@ export function syncSceneFrameState(overridePause?: boolean) {
             quality: opts.quality,
             audioUrl: vwState.currentAudioUrl,
             properties: props
-        });
+        };
+        postToWebFrame(payload);
         return;
     }
 
-    postToWebFrame({ __we: 1, op: "setPaused", v: paused });
-    postToWebFrame({ __we: 1, op: "setFps", n: opts.fps });
-    postToWebFrame({ __we: 1, op: "setVolume", v: vol });
-    if (props && Object.keys(props).length > 0) {
-        postToWebFrame({ __we: 1, op: "applyProps", props: toWireProps(props) });
-    }
+    const wireProps = props && Object.keys(props).length > 0 ? toWireProps(props) : undefined;
+    const payload = { __we: 1, op: "batch", paused, volume: vol, fps: opts.fps, props: wireProps };
+    postToWebFrame(payload);
 }
 
 export async function syncAudioSidecarState(pushToScene = true) {
@@ -286,29 +304,11 @@ export function pushCurrentMediaSnapshot(force = false) {
         return;
     }
 
-    if (force || nonTimelineSig !== vwState.lastWebNonTimelineSig) {
-        vwState.lastWebNonTimelineSig = nonTimelineSig;
-        postToWebFrame({ __we: 1, op: "media", ev: { op: "status", enabled: media.hasMedia } });
-        postToWebFrame({ __we: 1, op: "media", ev: { op: "playback", state: media.state } });
-        postToWebFrame({
-            __we: 1,
-            op: "media",
-            ev: {
-                op: "properties",
-                title: media.title,
-                artist: media.artist,
-                album: media.album,
-                albumArtist: media.albumArtist
-            }
-        });
-        if (media.thumbnail) {
-            postToWebFrame({ __we: 1, op: "media", ev: { op: "thumbnail", thumbnail: media.thumbnail } });
-        }
-    }
+    vwState.lastWebNonTimelineSig = nonTimelineSig;
     postToWebFrame({
         __we: 1,
         op: "media",
-        ev: { op: "timeline", position: media.position, duration: media.duration }
+        ev: { op: "snapshot", ...media }
     });
 }
 
@@ -352,7 +352,7 @@ export function syncSceneAudioFallback(paused: boolean) {
     }
 }
 
-export function pollOverlayOcclusion() {
+function pollOverlayOcclusionNow() {
     if (!vwState.isPluginRunning || vwState.currentActiveKind !== "web" || !vwState.activeWeOverride?.isWebWallGl || vwState.cachedPaused) {
         if (vwState.lastOcclusionActive) {
             vwState.lastOcclusionActive = false;
@@ -361,13 +361,6 @@ export function pollOverlayOcclusion() {
         return;
     }
     const selectors = '[class*="standardSidebarView_"], [class*="carouselModal_"], [class*="mediaModal_"]';
-    if (!document.querySelector(selectors)) {
-        if (vwState.lastOcclusionActive) {
-            vwState.lastOcclusionActive = false;
-            postToWebFrame({ type: "vw:occlusion", occlusion: null });
-        }
-        return;
-    }
     const vw = vwState.cachedVw || window.innerWidth || 1;
     const vh = vwState.cachedVh || window.innerHeight || 1;
     const areaThreshold = vw * vh * 0.72;
@@ -376,11 +369,11 @@ export function pollOverlayOcclusion() {
         const nodes = document.querySelectorAll(selectors);
         nodes.forEach(node => {
             if (!(node instanceof HTMLElement)) return;
-            if (node.querySelector(".vc-vw-panel")) return;
             const rect = node.getBoundingClientRect();
             if (rect.width * rect.height < areaThreshold) return;
             const style = window.getComputedStyle(node);
             if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity || "1") < 0.5) return;
+            if (node.querySelector(".vc-vw-panel")) return;
             occluders.push([
                 Math.max(0, Math.round(rect.left)),
                 Math.max(0, Math.round(rect.top)),
@@ -401,6 +394,14 @@ export function pollOverlayOcclusion() {
         vwState.lastOcclusionActive = false;
         postToWebFrame({ type: "vw:occlusion", occlusion: null });
     }
+}
+
+export function pollOverlayOcclusion() {
+    if (occlusionFrameId !== null) return;
+    occlusionFrameId = window.requestAnimationFrame(() => {
+        occlusionFrameId = null;
+        pollOverlayOcclusionNow();
+    });
 }
 
 export function dispatchMediaControlAction(action: string) {

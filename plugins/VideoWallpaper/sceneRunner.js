@@ -8,13 +8,24 @@
     const localAssetsMode = params.get("localAssets") === "1" ? "lazy" : "fonts";
     const initialFps = Math.max(15, Math.min(120, Number(params.get("fps")) || 60));
     const timeoutMs = Math.max(15000, Math.min(60000, Number(params.get("timeoutMs")) || 25000));
-    let currentDpr = Math.max(0, Math.min(2, Number(params.get("renderDpr")) || 0));
+    const initialDpr = Number(params.get("renderDpr")) || 0;
+    let currentDpr = initialDpr > 0
+        ? Math.max(0.5, Math.min(2, initialDpr))
+        : Math.min(window.devicePixelRatio || 1, 1);
+    let requestedDpr = currentDpr;
+    let requestedFps = initialFps;
+    let currentFps = initialFps;
+    let adaptiveLevel = 0;
+    let lowFpsSamples = 0;
+    let recoveryFpsSamples = 0;
 
     const normalizeFit = v => {
         if (v === "contain" || v === "stretch" || v === "cover") return v;
         if (v === "fill") return "stretch";
         return "cover";
     };
+
+    let currentFit = normalizeFit(params.get("fit"));
 
     const normalizeAa = v => (v === "fxaa" || v === "msaa2" || v === "msaa4" ? v : "off");
     const normalizeTier = v => (v === "low" || v === "medium" || v === "off" ? v : "high");
@@ -222,12 +233,14 @@
                     return;
                 }
                 const f32 = new Float32Array(buf, 0, 128);
-                audioLeft.set(f32.subarray(0, 64));
-                audioRight.set(f32.subarray(64, 128));
                 let peak = 0;
-                for (let i = 0; i < 128; i++) {
-                    const v = f32[i];
-                    if (v > peak) peak = v;
+                for (let i = 0; i < 64; i++) {
+                    const left = f32[i];
+                    const right = f32[i + 64];
+                    audioLeft[i] = left;
+                    audioRight[i] = right;
+                    if (left > peak) peak = left;
+                    if (right > peak) peak = right;
                 }
                 audioSilentTicks = peak > 0.002 ? 0 : Math.min(200, audioSilentTicks + 1);
                 audioFailCount = 0;
@@ -235,7 +248,7 @@
                     audioHealthy = true;
                     syncAudioBarsVisibility(true);
                 }
-                scheduleNextAudioPoll(audioSilentTicks >= 40 ? 160 : 25);
+                scheduleNextAudioPoll(audioSilentTicks >= 40 ? 160 : 40);
             })
             .catch(() => {
                 audioFailCount++;
@@ -267,11 +280,14 @@
         particles: normalizeTier(params.get("particles")),
         postProcessing: normalizeTier(params.get("post"))
     };
+    let requestedQuality = { ...currentQuality };
 
     let currentVideoTexScale = Math.max(0, Math.min(1, Number(params.get("videoTexScale")) || 0));
+    if (currentDpr > 0) currentDpr = Math.min(currentDpr, 2 / (currentVideoTexScale || 1));
+    requestedDpr = currentDpr;
 
     const scene = ww.createScene(host, {
-        fit: normalizeFit(params.get("fit")),
+        fit: currentFit,
         fps: initialFps,
         renderDpr: currentDpr,
         videoTexScale: currentVideoTexScale,
@@ -285,6 +301,51 @@
         mountTimeoutMs: timeoutMs,
         properties: initialProps
     });
+
+    const syncAdaptiveQuality = () => {
+        if (!settled) return;
+        const scaleFactor = adaptiveLevel >= 2 ? 0.7 : adaptiveLevel === 1 ? 0.85 : 1;
+        const automaticDpr = Math.min(window.devicePixelRatio || 1, 1);
+        const requestedScale = requestedDpr > 0 ? requestedDpr : automaticDpr;
+        const budgetScale = currentVideoTexScale > 0
+            ? Math.min(requestedScale, 2 / currentVideoTexScale)
+            : requestedScale;
+        const nextDpr = budgetScale > 0 ? Math.max(0.5, Math.min(2, budgetScale * scaleFactor)) : 0;
+        if (Math.abs(nextDpr - currentDpr) > 0.01) {
+            currentDpr = nextDpr;
+            scene.setRenderDpr(nextDpr);
+        }
+
+        const steps = adaptiveLevel >= 2 ? 2 : adaptiveLevel === 1 ? 1 : 0;
+        const downshift = value => {
+            const tiers = ["high", "medium", "low", "off"];
+            return tiers[Math.min(tiers.length - 1, Math.max(0, tiers.indexOf(value)) + steps)];
+        };
+        const nextQuality = {
+            antiAliasing: adaptiveLevel > 0 ? "off" : requestedQuality.antiAliasing,
+            particles: downshift(requestedQuality.particles),
+            postProcessing: downshift(requestedQuality.postProcessing)
+        };
+        if (
+            nextQuality.antiAliasing !== currentQuality.antiAliasing ||
+            nextQuality.particles !== currentQuality.particles ||
+            nextQuality.postProcessing !== currentQuality.postProcessing
+        ) {
+            currentQuality = nextQuality;
+            scene.setQuality(nextQuality);
+        }
+
+        const nextFps = Math.max(15, Math.min(requestedFps, adaptiveLevel >= 2 ? 30 : adaptiveLevel === 1 ? 45 : 120));
+        if (nextFps !== currentFps) {
+            currentFps = nextFps;
+            scene.setFps(nextFps);
+        }
+    };
+
+    let captureCanvas = null;
+    let captureContext = null;
+    let lastCaptureAt = 0;
+    const captureRgba64 = new Uint8Array(64 * 64 * 4);
 
     const stopWatchers = () => {
         if (pendingErrorWatchdog) {
@@ -324,6 +385,29 @@
             const running = st.running !== false;
             const fps = Math.round(Number(st.fps) || 0);
             postMsg({ type: "vw:stats", fps, running });
+            if (running && fps > 0) {
+                const lowThreshold = Math.max(20, Math.min(36, requestedFps * 0.7));
+                if (fps < lowThreshold) {
+                    lowFpsSamples++;
+                    recoveryFpsSamples = 0;
+                    if (lowFpsSamples >= 3 && adaptiveLevel < 2) {
+                        adaptiveLevel++;
+                        lowFpsSamples = 0;
+                        syncAdaptiveQuality();
+                    }
+                } else if (fps >= Math.min(requestedFps * 0.9, 48)) {
+                    recoveryFpsSamples++;
+                    lowFpsSamples = 0;
+                    if (recoveryFpsSamples >= 6 && adaptiveLevel > 0) {
+                        adaptiveLevel--;
+                        recoveryFpsSamples = 0;
+                        syncAdaptiveQuality();
+                    }
+                } else {
+                    lowFpsSamples = 0;
+                    recoveryFpsSamples = 0;
+                }
+            }
             if (!running) {
                 deadTicks++;
                 if (deadTicks >= 12) {
@@ -345,6 +429,7 @@
             pendingErrorWatchdog = null;
         }
         scene.setVolume(desiredPaused ? 0 : currentVolume);
+        syncAdaptiveQuality();
         if (initialProps) {
             try {
                 scene.setProperties(initialProps);
@@ -400,27 +485,31 @@
 
         if (data.type === "vw:capture") {
             try {
+                const now = Date.now();
+                if (now - lastCaptureAt < 1000) return;
+                lastCaptureAt = now;
                 const srcCanvas = scene && scene.canvas;
                 if (!srcCanvas || !srcCanvas.width || !srcCanvas.height) return;
                 const w = 320;
                 const h = Math.max(90, Math.round((srcCanvas.height / srcCanvas.width) * w));
-                const snapCvs = document.createElement("canvas");
-                snapCvs.width = w;
-                snapCvs.height = h;
-                const sctx = snapCvs.getContext("2d");
-                let dataUrl = "";
-                if (sctx) {
-                    sctx.drawImage(srcCanvas, 0, 0, w, h);
-                    dataUrl = snapCvs.toDataURL("image/jpeg", 0.82);
+                if (!captureCanvas) {
+                    captureCanvas = document.createElement("canvas");
+                    captureContext = captureCanvas.getContext("2d", { willReadFrequently: true });
                 }
-                const c64 = document.createElement("canvas");
-                c64.width = 64;
-                c64.height = 64;
-                const ctx64 = c64.getContext("2d");
+                if (!captureContext) return;
+                if (captureCanvas.width !== w) captureCanvas.width = w;
+                if (captureCanvas.height !== h) captureCanvas.height = h;
+                let dataUrl = "";
+                captureContext.drawImage(srcCanvas, 0, 0, w, h);
+                dataUrl = captureCanvas.toDataURL("image/jpeg", 0.82);
+                if (captureCanvas.width !== 64) captureCanvas.width = 64;
+                if (captureCanvas.height !== 64) captureCanvas.height = 64;
+                captureContext = captureCanvas.getContext("2d", { willReadFrequently: true });
                 let rgba64 = null;
-                if (ctx64) {
-                    ctx64.drawImage(srcCanvas, 0, 0, 64, 64);
-                    rgba64 = Array.from(ctx64.getImageData(0, 0, 64, 64).data);
+                if (captureContext) {
+                    captureContext.drawImage(srcCanvas, 0, 0, 64, 64);
+                    captureRgba64.set(captureContext.getImageData(0, 0, 64, 64).data);
+                    rgba64 = captureRgba64;
                 }
                 postMsg({ type: "vw:snapshot", loadId, dataUrl, rgba64 });
             } catch {
@@ -430,7 +519,7 @@
         }
 
         if (data.type === "vw:state") {
-            if (typeof data.paused === "boolean") {
+            if (typeof data.paused === "boolean" && data.paused !== desiredPaused) {
                 desiredPaused = data.paused;
                 if (settled) {
                     if (desiredPaused) scene.pause();
@@ -439,20 +528,31 @@
                 }
             }
             if (typeof data.volume === "number" && Number.isFinite(data.volume)) {
-                currentVolume = Math.max(0, Math.min(1, data.volume));
-                if (settled) scene.setVolume(desiredPaused ? 0 : currentVolume);
+                const nextVolume = Math.max(0, Math.min(1, data.volume));
+                if (nextVolume !== currentVolume) {
+                    currentVolume = nextVolume;
+                    if (settled) scene.setVolume(desiredPaused ? 0 : currentVolume);
+                }
             }
             if (typeof data.fit === "string") {
-                scene.setFit(normalizeFit(data.fit));
+                const nextFit = normalizeFit(data.fit);
+                if (nextFit !== currentFit) {
+                    currentFit = nextFit;
+                    scene.setFit(nextFit);
+                }
             }
             if (typeof data.fps === "number" && Number.isFinite(data.fps)) {
-                scene.setFps(Math.max(15, Math.min(120, data.fps)));
+                const nextFps = Math.max(15, Math.min(120, data.fps));
+                if (nextFps !== requestedFps) {
+                    requestedFps = nextFps;
+                    syncAdaptiveQuality();
+                }
             }
             if (typeof data.renderDpr === "number" && Number.isFinite(data.renderDpr)) {
                 const nextDpr = Math.max(0, Math.min(2, data.renderDpr));
-                if (Math.abs(nextDpr - currentDpr) > 0.01) {
-                    currentDpr = nextDpr;
-                    scene.setRenderDpr(nextDpr);
+                if (Math.abs(nextDpr - requestedDpr) > 0.01) {
+                    requestedDpr = nextDpr;
+                    syncAdaptiveQuality();
                 }
             }
             if (typeof data.videoTexScale === "number" && Number.isFinite(data.videoTexScale)) {
@@ -460,21 +560,22 @@
                 if (Math.abs(nextVts - currentVideoTexScale) > 0.01) {
                     currentVideoTexScale = nextVts;
                     if (typeof scene.setVideoTexScale === "function") scene.setVideoTexScale(nextVts);
+                    syncAdaptiveQuality();
                 }
             }
             if (data.quality && typeof data.quality === "object") {
                 const nextQ = {
-                    antiAliasing: normalizeAa(data.quality.antiAliasing ?? currentQuality.antiAliasing),
-                    particles: normalizeTier(data.quality.particles ?? currentQuality.particles),
-                    postProcessing: normalizeTier(data.quality.postProcessing ?? currentQuality.postProcessing)
+                    antiAliasing: normalizeAa(data.quality.antiAliasing ?? requestedQuality.antiAliasing),
+                    particles: normalizeTier(data.quality.particles ?? requestedQuality.particles),
+                    postProcessing: normalizeTier(data.quality.postProcessing ?? requestedQuality.postProcessing)
                 };
                 if (
-                    nextQ.antiAliasing !== currentQuality.antiAliasing ||
-                    nextQ.particles !== currentQuality.particles ||
-                    nextQ.postProcessing !== currentQuality.postProcessing
+                    nextQ.antiAliasing !== requestedQuality.antiAliasing ||
+                    nextQ.particles !== requestedQuality.particles ||
+                    nextQ.postProcessing !== requestedQuality.postProcessing
                 ) {
-                    currentQuality = nextQ;
-                    scene.setQuality(nextQ);
+                    requestedQuality = nextQ;
+                    syncAdaptiveQuality();
                 }
             }
             if (data.audioUrl !== undefined) {

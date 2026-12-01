@@ -15,6 +15,39 @@ type CondToken =
 type CondFn = (values: Record<string, unknown>) => unknown;
 
 const condCache = new Map<string, ((values: Record<string, unknown>) => boolean) | null>();
+const COND_CACHE_LIMIT = 512;
+
+function normalizeConditionKey(expr: string): string {
+    const trimmed = expr.trim();
+    let normalized = "";
+    let quote = "";
+    let pendingSpace = false;
+
+    for (let i = 0; i < trimmed.length; i++) {
+        const ch = trimmed[i];
+        if (quote) {
+            normalized += ch;
+            if (ch === quote) quote = "";
+            continue;
+        }
+        if (ch === "'" || ch === "\"") {
+            if (pendingSpace && normalized) normalized += " ";
+            pendingSpace = false;
+            quote = ch;
+            normalized += ch;
+            continue;
+        }
+        if (ch === " " || ch === "\t" || ch === "\n" || ch === "\r") {
+            pendingSpace = true;
+            continue;
+        }
+        if (pendingSpace && normalized) normalized += " ";
+        pendingSpace = false;
+        normalized += ch;
+    }
+
+    return normalized;
+}
 
 function tokenize(src: string): CondToken[] {
     const out: CondToken[] = [];
@@ -179,17 +212,24 @@ function parse(tokens: CondToken[]): CondFn {
 /** Evaluate a Wallpaper Engine property visibility expression safely (fail-open). */
 export function weEvalCondition(expr: string | undefined, values: Record<string, unknown>): boolean {
     if (!expr || !String(expr).trim()) return true;
-    const key = String(expr);
-    let compiled = condCache.get(key);
-    if (compiled === undefined) {
+    const key = normalizeConditionKey(String(expr));
+    let compiled: ((values: Record<string, unknown>) => boolean) | null | undefined;
+    if (condCache.has(key)) {
+        compiled = condCache.get(key);
+        condCache.delete(key);
+        condCache.set(key, compiled!);
+    } else {
         try {
             const ast = parse(tokenize(key));
             compiled = v => Boolean(ast(v));
         } catch {
             compiled = null;
         }
-        if (condCache.size >= 512) condCache.clear();
-        condCache.set(key, compiled);
+        if (condCache.size >= COND_CACHE_LIMIT) {
+            const oldestKey = condCache.keys().next().value;
+            if (oldestKey !== undefined) condCache.delete(oldestKey);
+        }
+        condCache.set(key, compiled!);
     }
     if (!compiled) return true;
     try {

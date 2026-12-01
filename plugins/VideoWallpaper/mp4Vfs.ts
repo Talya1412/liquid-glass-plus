@@ -1,6 +1,6 @@
 /*
  * Equicord UserPlugin: VideoWallpaper (Zero-Copy MP4 Faststart VFS)
- * Adapted from dsh-wallpaper-engine lib/mp4-vfs.js (MIT)
+ * Adapted from an upstream MP4 VFS implementation (MIT)
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
@@ -165,6 +165,24 @@ function pruneLayoutCache() {
     }
 }
 
+function getCachedLayout(cacheKey: string): Mp4VfsLayout | null {
+    const cached = layoutCache.get(cacheKey);
+    if (!cached) return null;
+    layoutCache.delete(cacheKey);
+    layoutCache.set(cacheKey, cached);
+    return cached;
+}
+
+function rememberLayout(cacheKey: string, layout: Mp4VfsLayout): Mp4VfsLayout {
+    const previous = layoutCache.get(cacheKey);
+    if (previous) cachedMoovBytes -= previous.moovBytes || 0;
+    layoutCache.delete(cacheKey);
+    layoutCache.set(cacheKey, layout);
+    cachedMoovBytes += layout.moovBytes || 0;
+    pruneLayoutCache();
+    return layout;
+}
+
 /** Analyze MP4 top boxes and synthesize a zero-disk faststart segment table if moov sits after mdat. */
 export function getMp4FaststartLayout(filePath: string, stat?: fs.Stats): Mp4VfsLayout {
     const ext = path.extname(filePath).toLowerCase();
@@ -173,52 +191,46 @@ export function getMp4FaststartLayout(filePath: string, stat?: fs.Stats): Mp4Vfs
     let fStat = stat;
     try {
         if (!fStat) fStat = fs.statSync(filePath);
-        if (!fStat.isFile() || fStat.size < HEADER_PROBE) return { kind: "none" };
     } catch {
         return { kind: "none" };
     }
 
     const cacheKey = `${filePath.toLowerCase()}|${fStat.size}|${Math.round(fStat.mtimeMs)}`;
-    const cached = layoutCache.get(cacheKey);
-    if (cached) {
-        layoutCache.delete(cacheKey);
-        layoutCache.set(cacheKey, cached);
-        return cached;
-    }
+    const cached = getCachedLayout(cacheKey);
+    if (cached) return cached;
+    if (!fStat.isFile() || fStat.size < HEADER_PROBE) return rememberLayout(cacheKey, { kind: "none" });
 
     let fd = -1;
     try {
         fd = fs.openSync(filePath, "r");
         const boxes = listTopBoxes(fd, fStat.size);
-        if (!boxes) return { kind: "none" };
+        if (!boxes) return rememberLayout(cacheKey, { kind: "none" });
 
         const moov = boxes.find(b => b.type === "moov");
         const mdats = boxes.filter(b => b.type === "mdat");
-        if (!moov || mdats.length !== 1) return { kind: "none" };
+        if (!moov || mdats.length !== 1) return rememberLayout(cacheKey, { kind: "none" });
 
         const mdat = mdats[0];
         if (moov.start < mdat.start) {
             const plain: Mp4VfsLayout = { kind: "plain" };
-            layoutCache.set(cacheKey, plain);
-            pruneLayoutCache();
-            return plain;
+            return rememberLayout(cacheKey, plain);
         }
-        if (moov.size > MP4_VFS_MAX_MOOV_BYTES) return { kind: "none" };
+        if (moov.size > MP4_VFS_MAX_MOOV_BYTES) return rememberLayout(cacheKey, { kind: "none" });
 
         const moovBuf = Buffer.alloc(moov.size);
-        if (fs.readSync(fd, moovBuf, 0, moov.size, moov.start) !== moov.size) return { kind: "none" };
+        if (fs.readSync(fd, moovBuf, 0, moov.size, moov.start) !== moov.size) return rememberLayout(cacheKey, { kind: "none" });
 
         const moovHead = boxAt(moovBuf, 0, moovBuf.length);
-        if (!moovHead || moovHead.type !== "moov" || moovHead.size !== moov.size) return { kind: "none" };
+        if (!moovHead || moovHead.type !== "moov" || moovHead.size !== moov.size) return rememberLayout(cacheKey, { kind: "none" });
         for (const marker of BAIL_MARKERS) {
-            if (moovBuf.includes(marker)) return { kind: "none" };
+            if (moovBuf.includes(marker)) return rememberLayout(cacheKey, { kind: "none" });
         }
 
         const tables = chunkOffsetTables(moovBuf);
-        if (!tables || !tables.length) return { kind: "none" };
+        if (!tables || !tables.length) return rememberLayout(cacheKey, { kind: "none" });
 
         const patchedMoov = patchMoov(moovBuf, tables, moov.size, mdat);
-        if (!patchedMoov) return { kind: "none" };
+        if (!patchedMoov) return rememberLayout(cacheKey, { kind: "none" });
 
         const segments: Mp4VfsSegment[] = [];
         let cursor = 0;
@@ -231,7 +243,7 @@ export function getMp4FaststartLayout(filePath: string, stat?: fs.Stats): Mp4Vfs
             segments.push({ vStart: cursor, len: box.size, srcStart: box.start, buf: null });
             cursor += box.size;
         }
-        if (cursor !== fStat.size) return { kind: "none" };
+        if (cursor !== fStat.size) return rememberLayout(cacheKey, { kind: "none" });
 
         const result: Mp4VfsLayout = {
             kind: "virtual",
@@ -239,15 +251,126 @@ export function getMp4FaststartLayout(filePath: string, stat?: fs.Stats): Mp4Vfs
             moovBytes: patchedMoov.length,
             segments
         };
-        layoutCache.set(cacheKey, result);
-        cachedMoovBytes += patchedMoov.length;
-        pruneLayoutCache();
-        return result;
+        return rememberLayout(cacheKey, result);
     } catch {
-        return { kind: "none" };
+        return rememberLayout(cacheKey, { kind: "none" });
     } finally {
         if (fd >= 0) {
             try { fs.closeSync(fd); } catch { /* ignore */ }
+        }
+    }
+}
+
+async function readAt(handle: fs.promises.FileHandle, buffer: Buffer, length: number, position: number): Promise<number> {
+    let bytesRead = 0;
+    while (bytesRead < length) {
+        const result = await handle.read(buffer, bytesRead, length - bytesRead, position + bytesRead);
+        if (result.bytesRead <= 0) break;
+        bytesRead += result.bytesRead;
+    }
+    return bytesRead;
+}
+
+async function listTopBoxesAsync(handle: fs.promises.FileHandle, fileSize: number): Promise<TopBox[] | null> {
+    const head = Buffer.allocUnsafe(HEADER_PROBE);
+    const out: TopBox[] = [];
+    let off = 0;
+    while (off < fileSize) {
+        const n = await readAt(handle, head, HEADER_PROBE, off);
+        if (n < 8) return null;
+        const size32 = head.readUInt32BE(0);
+        const type = head.toString("latin1", 4, 8);
+        let boxSize = size32;
+        let header = 8;
+        if (size32 === 1) {
+            if (n < 16) return null;
+            boxSize = Number(head.readBigUInt64BE(8));
+            header = 16;
+        } else if (size32 === 0) {
+            boxSize = fileSize - off;
+        }
+        if (!Number.isSafeInteger(boxSize) || boxSize < header || off + boxSize > fileSize) return null;
+        out.push({ start: off, size: boxSize, header, end: off + boxSize, type });
+        off += boxSize;
+        if (out.length > TOP_BOX_MAX) return null;
+    }
+    return off === fileSize ? out : null;
+}
+
+/** Analyze MP4 layout asynchronously for request paths that must not block on file I/O. */
+export async function getMp4FaststartLayoutAsync(filePath: string, stat?: fs.Stats): Promise<Mp4VfsLayout> {
+    const ext = path.extname(filePath).toLowerCase();
+    if (!VFS_EXTS.has(ext)) return { kind: "none" };
+
+    let fStat = stat;
+    try {
+        if (!fStat) fStat = await fs.promises.stat(filePath);
+    } catch {
+        return { kind: "none" };
+    }
+
+    const cacheKey = `${filePath.toLowerCase()}|${fStat.size}|${Math.round(fStat.mtimeMs)}`;
+    const cached = getCachedLayout(cacheKey);
+    if (cached) return cached;
+    if (!fStat.isFile() || fStat.size < HEADER_PROBE) return rememberLayout(cacheKey, { kind: "none" });
+
+    let handle: fs.promises.FileHandle | null = null;
+    try {
+        handle = await fs.promises.open(filePath, "r");
+        const boxes = await listTopBoxesAsync(handle, fStat.size);
+        if (!boxes) return rememberLayout(cacheKey, { kind: "none" });
+
+        const moov = boxes.find(b => b.type === "moov");
+        const mdats = boxes.filter(b => b.type === "mdat");
+        if (!moov || mdats.length !== 1) return rememberLayout(cacheKey, { kind: "none" });
+
+        const mdat = mdats[0];
+        if (moov.start < mdat.start) return rememberLayout(cacheKey, { kind: "plain" });
+        if (moov.size > MP4_VFS_MAX_MOOV_BYTES) return rememberLayout(cacheKey, { kind: "none" });
+
+        const moovBuf = Buffer.allocUnsafe(moov.size);
+        if (await readAt(handle, moovBuf, moov.size, moov.start) !== moov.size) {
+            return rememberLayout(cacheKey, { kind: "none" });
+        }
+
+        const moovHead = boxAt(moovBuf, 0, moovBuf.length);
+        if (!moovHead || moovHead.type !== "moov" || moovHead.size !== moov.size) {
+            return rememberLayout(cacheKey, { kind: "none" });
+        }
+        for (const marker of BAIL_MARKERS) {
+            if (moovBuf.includes(marker)) return rememberLayout(cacheKey, { kind: "none" });
+        }
+
+        const tables = chunkOffsetTables(moovBuf);
+        if (!tables || !tables.length) return rememberLayout(cacheKey, { kind: "none" });
+
+        const patchedMoov = patchMoov(moovBuf, tables, moov.size, mdat);
+        if (!patchedMoov) return rememberLayout(cacheKey, { kind: "none" });
+
+        const segments: Mp4VfsSegment[] = [];
+        let cursor = 0;
+        for (const box of boxes) {
+            if (box === moov) continue;
+            if (box === mdat) {
+                segments.push({ vStart: cursor, len: moov.size, srcStart: -1, buf: patchedMoov });
+                cursor += moov.size;
+            }
+            segments.push({ vStart: cursor, len: box.size, srcStart: box.start, buf: null });
+            cursor += box.size;
+        }
+        if (cursor !== fStat.size) return rememberLayout(cacheKey, { kind: "none" });
+
+        return rememberLayout(cacheKey, {
+            kind: "virtual",
+            size: fStat.size,
+            moovBytes: patchedMoov.length,
+            segments
+        });
+    } catch {
+        return rememberLayout(cacheKey, { kind: "none" });
+    } finally {
+        if (handle) {
+            try { await handle.close(); } catch { /* ignore */ }
         }
     }
 }

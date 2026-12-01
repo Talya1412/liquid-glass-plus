@@ -77,10 +77,10 @@
 - **Chuyển cảnh sạch, chống kẹt & bảo vệ WebGL phần mềm**: Cô lập tầng `#equicord-video-wallpaper-stage`, snapshot GPU tức thì khi khởi động lạnh, nâng tầng nội bộ động, watchdog co giãn theo dung lượng gói và tự hạ `15 FPS` nếu phát hiện WebGL phần mềm (`SwiftShader`).
 - **Scene Live WebGL, Video, GIF & Web**: chạy tương tác các hình nền Steam Wallpaper Engine `scene.pkg` / `scene.json` qua **WebWallGL v3.1.1**, giữ nguyên xung click (`>= 20ms`), cuộn chuột và cơ chế trả focus thông minh.
 - **Lõi Rust kết hợp**:
-  - [`texDecoder.wasm`](plugins/VideoWallpaper/rust-wasm/src/lib.rs) (`14.2 KB`, `#![no_std]`): tăng tốc `LZ4` + `DXT1`/`DXT3`/`DXT5`/`RGBA`/`RG88`/`R8`, thu nhỏ ảnh dạng box, trích màu chủ đạo 4096 bucket, độ sáng & góc sáng định hướng, tạo PNG thấu kính SDF squircle siêu elip $p=4$ liên tục $G^2$ và CRC32 cho PNG.
-  - [`vw-audio-sidecar.exe`](plugins/VideoWallpaper/rust-audio/src/main.rs): bắt âm thanh loopback `WASAPI` của máy + FFT Hann 1024 điểm (`bass`/`mid`/`treble`/`beat`) và điều khiển phím media phần cứng `VK_MEDIA_*`.
-- **Runtime ưu tiên GPU & điều khiển**: nền ambient `contain` kích thước `48x27` dùng `ctx.filter` ngoài màn hình (`filter: none` trong DOM), DPR WebGL Auto giới hạn `1.0x`, `liveUiGuard` theo LongTask, giảm tải khi có modal che, thuộc tính WE có điều kiện (`weCond.ts`) và lệnh `/wallpaper`.
-- **Kính độc lập (Standalone Glass Shell) & Hỗ trợ truy cập**: `VideoWallpaper` chạy được trên Discord/Equicord gốc, **không cần theme nào khác**. Khi không phát hiện theme kính bên ngoài (Dapple / LiquidGlass-Plus), plugin tự làm khung Discord trong suốt và thêm các panel kính mờ một lớp có ánh sáng định hướng `--lg-light-angle`, viền specular hai cực, làm mờ dần mép cuộn, giảm chói tự động cho chế độ `Clear` trên nền sáng và fallback cho `prefers-reduced-transparency` / `prefers-reduced-motion`. Setting `standaloneGlassShell`: `auto` (mặc định) / `on` / `off`.
+  - [`texDecoder.wasm`](plugins/VideoWallpaper/rust-wasm/src/lib.rs) (`17.4 KB`, `#![no_std]` + WASM `simd128`): tăng tốc giải mã `LZ4` theo khối + lõi `DXT1`/`DXT3`/`DXT5`/`RGBA`/`RG88`/`R8`, thu nhỏ SIMD128 2×, trích màu chủ đạo 4096 bucket + độ sáng + góc sáng, đạo hàm giải tích thấu kính SDF $p=4$ liên tục $G^2$ và CRC32.
+  - [`vw-audio-sidecar.exe`](plugins/VideoWallpaper/rust-audio/src/main.rs): bắt âm thanh loopback `WASAPI` theo sự kiện (`CreateEventW` + `SetEventHandle`), trả snapshot `try_lock` không chặn + FFT Hann 1024 điểm (`bass`/`mid`/`treble`/`beat`) và điều khiển `VK_MEDIA_*`.
+- **Runtime ưu tiên GPU & điều khiển**: nền ambient `contain` kích thước `48x27` ngoài màn hình (`filter: none` trong DOM), siết ngân sách WebGL Auto `DPR × TexScale`, `liveUiGuard` theo LongTask, giảm tải khi có modal che, chuyển video không reset kép, thuộc tính WE cache LRU (`weCond.ts`) và lệnh `/wallpaper`.
+- **Liquid Glass+ Độc Lập 100% & Hỗ trợ truy cập**: cả theme [`themes/LiquidGlass-Plus.theme.css`](themes/LiquidGlass-Plus.theme.css) (`@version 3.0.0`, không phụ thuộc bất kỳ theme ngoài nào) lẫn **Kính Độc Lập** tích hợp sẵn trong `VideoWallpaper` đều dùng hệ biến `--lg-*` (`--lg-accent`, `--lg-gap`, `--lg-corners`, `--lg-light-angle`), viền specular hai cực, làm mờ dần mép cuộn, tự giảm chói chế độ `Clear` và fallback cho `prefers-reduced-transparency` / `prefers-reduced-motion`. Setting `standaloneGlassShell`: `auto` (mặc định) / `on` / `off`.
 - **Hướng dẫn khi trỏ chuột & giao diện Tiếng Việt**: mọi nút, chế độ, look preset và mục trong Control Deck đều có tooltip giải thích. Đổi nhanh **EN / VI** ngay trên header Control Deck (setting `uiLanguage`: `auto` / `en` / `vi`). Mô tả các setting, Settings Studio, menu toolbox, lệnh `/wallpaper`, thông báo toast và trạng thái đều có Tiếng Việt.
 
     </td>
@@ -168,7 +168,7 @@ liquid-glass-plus/
 │       ├── vwSettings.ts / vwState.ts / vwPresets.ts / vwI18n.ts / vwTypes.ts
 │       ├── native.ts                  # Đầu mối IPC Electron ủy quyền cho các module native
 │       ├── texCodec.ts / pkgReader.ts / mediaServer.ts / weDiscovery.ts / smtcBridge.ts / audioSidecar.ts / nativeTypes.ts
-│       ├── texDecoder.wasm            # Module Rust #![no_std] WASM dựng sẵn (14.2 KB)
+│       ├── texDecoder.wasm            # Module Rust #![no_std] WASM dựng sẵn (17.4 KB, SIMD128)
 │       ├── rust-wasm/                 # Crate Rust wasm32-unknown-unknown
 │       ├── rust-audio/                # Sidecar Rust WASAPI loopback FFT + VK_MEDIA cho Windows
 │       ├── sceneLive.html             # Host scene WebWallGL trong sandbox

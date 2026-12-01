@@ -16,8 +16,8 @@ flowchart LR
     subgraph HOST["Equicord Main Process (native.ts)"]
         SRV["127.0.0.1 HTTP Loopback Server (pkgHeaderCache + webHtmlCache)"]
         VFS["mp4Vfs (Zero-Copy Faststart 206 Range)"]
-        WASM["texDecoder.wasm (Rust #![no_std] 14.2 KB)"]
-        AUDIO["vw-audio-sidecar.exe (Rust WASAPI + 1024-pt FFT)"]
+        WASM["texDecoder.wasm (Rust #![no_std] SIMD128, 17.4 KB)"]
+        AUDIO["vw-audio-sidecar.exe (Event-Driven WASAPI + 1024-pt FFT)"]
     end
 
     subgraph RENDER["Discord Renderer (index.tsx)"]
@@ -54,8 +54,8 @@ flowchart LR
 | --- | --- | --- |
 | `plugins/VideoWallpaper/index.tsx` + `vw*.ts(x)` | Modular renderer controller (`vwStage.ts`, `vwGlass.ts`, `vwMediaBridge.ts`, `vwInteraction.ts`, `vwWeManager.ts`, `vwControlDeck.tsx`, `vwStudioControls.tsx`, `vwSettings.ts`, `vwState.ts`, `vwI18n.ts`, `vwPresets.ts`, `vwTypes.ts`) registering unified **VideoWallpaper** Studio in `Equicord Settings`, Standalone Glass Shell, Steam Workshop browser UI, pointer-tracking Prism Rims, and `/wallpaper` commands | TypeScript + React |
 | `plugins/VideoWallpaper/native.ts` + native modules | Thin Electron IPC entrypoint delegating to `weDiscovery.ts`, `workshopBridge.ts` (Steam Workshop search, `GetPublishedFileDetails`, direct CDN download & live subscription watcher), `updaterBridge.ts` (GitHub Releases checker, theme/sidecar updater & detached Equicord rebuild + restart), `mediaServer.ts`, `pkgReader.ts`, `texCodec.ts`, `audioSidecar.ts`, `smtcBridge.ts`, and `nativeTypes.ts` | Node.js / Electron |
-| `plugins/VideoWallpaper/rust-wasm/` | `#![no_std]` `wasm32-unknown-unknown` LZ4 + DXT1/DXT3/DXT5/RGBA/RG88/R8 decoder, box downsample, 4096-bucket dominant color + luminance + directional light vector, G² $p=4$ squircle 2D SDF PNG generator, PNG CRC32 | Rust (`14.2 KB` `.wasm`) |
-| `plugins/VideoWallpaper/rust-audio/` | Ephemeral loopback HTTP server + Windows WASAPI loopback 1024-pt FFT (`bass`/`mid`/`treble`/`beat`) + hardware `VK_MEDIA` triggers | Rust + `ole32` / `user32` |
+| `plugins/VideoWallpaper/rust-wasm/` | `#![no_std]` `wasm32-unknown-unknown` + SIMD128 LZ4 bulk decompression, fast DXT1/DXT3/DXT5/RGBA/RG88/R8 decoders, SIMD 2× downsample, integer-tracked dominant color + luminance + light vector, analytical G² $p=4$ SDF PNG generator, PNG CRC32 | Rust (`17.4 KB` `.wasm`) |
+| `plugins/VideoWallpaper/rust-audio/` | Event-driven Windows WASAPI loopback (`CreateEventW` + `SetEventHandle`), non-blocking `try_lock` HTTP snapshots, 1024-pt FFT (`bass`/`mid`/`treble`/`beat`) + persistent `VK_MEDIA` runner | Rust + `ole32` / `user32` |
 | `plugins/VideoWallpaper/sceneRunner.js` | Adapter around WebWallGL v3.1.1 (audio silence-backoff polling, media, wheel, pointer, DPR/FPS quality guard, `Simple_Audio_Bars` auto-hide) | Vanilla JS |
 | `plugins/VideoWallpaper/weCond.ts` | Safe AST expression evaluator for Wallpaper Engine conditional properties | TypeScript |
 | `plugins/VideoWallpaper/mp4Vfs.ts` | Zero-copy virtual Range layout relocating MP4 `moov` atoms for faststart streaming | TypeScript |

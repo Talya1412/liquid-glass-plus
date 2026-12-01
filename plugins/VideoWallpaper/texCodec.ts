@@ -192,7 +192,7 @@ function encodeRgbaToPng(rgba: Buffer, width: number, height: number): Buffer {
     const raw = Buffer.allocUnsafe((stride + 1) * height);
     for (let y = 0; y < height; y++) {
         const dst = y * (stride + 1);
-        raw[dst] = 0;
+        raw.fill(0, dst, dst + 1);
         rgba.copy(raw, dst + 1, y * stride, (y + 1) * stride);
     }
     return assemblePngBuffer(width, height, zlib.deflateSync(raw, { level: 1 }));

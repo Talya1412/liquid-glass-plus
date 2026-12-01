@@ -3,19 +3,162 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { promisify } from "node:util";
 
-const execFileAsync = promisify(execFile);
 const AUDIO_TOKEN = randomBytes(16).toString("hex");
 let audioSidecarProc: ChildProcess | null = null;
 let audioSidecarPort = 0;
 let audioSyncDesired = false;
 let audioSidecarPromise: Promise<string | null> | null = null;
+let audioSidecarCancel: (() => void) | null = null;
 let audioShutdownHooked = false;
+let mediaControlShutdownHooked = false;
+let mediaControlProc: ChildProcess | null = null;
+let mediaControlReady = false;
+let mediaControlStartup: Promise<boolean> | null = null;
+let mediaControlStartupResolve: ((ready: boolean) => void) | null = null;
+let mediaControlPendingResolve: ((ok: boolean) => void) | null = null;
+let mediaControlTimer: ReturnType<typeof setTimeout> | null = null;
+let mediaControlLineBuffer = "";
+let mediaControlQueue: Promise<boolean> = Promise.resolve(false);
+
+const MEDIA_CONTROL_PS_SCRIPT = [
+    "[Console]::InputEncoding = [System.Text.Encoding]::UTF8",
+    "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8",
+    "$ws = New-Object -ComObject WScript.Shell",
+    "[Console]::Out.WriteLine('{\"ready\":true}'); [Console]::Out.Flush()",
+    "while (($line = [Console]::In.ReadLine()) -ne $null) {",
+    "  if ($line -eq 'quit') { break }",
+    "  try { $ws.SendKeys([char][int]$line); [Console]::Out.WriteLine('{\"ok\":true}') }",
+    "  catch { [Console]::Out.WriteLine('{\"ok\":false}') }",
+    "  [Console]::Out.Flush()",
+    "}"
+].join("\n");
+
+function settleMediaControlStartup(ready: boolean): void {
+    const resolve = mediaControlStartupResolve;
+    mediaControlStartupResolve = null;
+    mediaControlStartup = null;
+    resolve?.(ready);
+}
+
+function settleMediaControlRequest(ok: boolean): void {
+    if (mediaControlTimer) clearTimeout(mediaControlTimer);
+    mediaControlTimer = null;
+    const resolve = mediaControlPendingResolve;
+    mediaControlPendingResolve = null;
+    resolve?.(ok);
+}
+
+function stopMediaControlWorker(): void {
+    const proc = mediaControlProc;
+    mediaControlProc = null;
+    mediaControlReady = false;
+    mediaControlLineBuffer = "";
+    if (mediaControlTimer) clearTimeout(mediaControlTimer);
+    mediaControlTimer = null;
+    if (mediaControlStartupResolve) settleMediaControlStartup(false);
+    if (mediaControlPendingResolve) settleMediaControlRequest(false);
+    if (!proc) return;
+    try {
+        proc.stdin?.write("quit\n");
+        proc.stdin?.end();
+        proc.kill();
+    } catch {
+        // ignore closed process
+    }
+}
+
+function ensureMediaControlWorker(): Promise<boolean> {
+    if (mediaControlProc && mediaControlReady) return Promise.resolve(true);
+    if (mediaControlStartup) return mediaControlStartup;
+    if (process.platform !== "win32") return Promise.resolve(false);
+
+    const startup = new Promise<boolean>(resolve => {
+        mediaControlStartupResolve = resolve;
+    });
+    mediaControlStartup = startup;
+    try {
+        const encoded = Buffer.from(MEDIA_CONTROL_PS_SCRIPT, "utf16le").toString("base64");
+        const proc = spawn("powershell", ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], {
+            windowsHide: true,
+            stdio: ["pipe", "pipe", "ignore"]
+        });
+        mediaControlProc = proc;
+        mediaControlLineBuffer = "";
+        mediaControlTimer = setTimeout(() => stopMediaControlWorker(), 3000);
+        proc.stdout?.setEncoding("utf8");
+        proc.stdout?.on("data", chunk => {
+            if (mediaControlProc !== proc) return;
+            mediaControlLineBuffer += chunk;
+            let nl: number;
+            while ((nl = mediaControlLineBuffer.indexOf("\n")) !== -1) {
+                const line = mediaControlLineBuffer.slice(0, nl).trim();
+                mediaControlLineBuffer = mediaControlLineBuffer.slice(nl + 1);
+                if (!line) continue;
+                try {
+                    const parsed = JSON.parse(line) as { ready?: boolean; ok?: boolean; };
+                    if (!mediaControlReady && parsed.ready) {
+                        mediaControlReady = true;
+                        if (mediaControlTimer) clearTimeout(mediaControlTimer);
+                        mediaControlTimer = null;
+                        settleMediaControlStartup(true);
+                    } else if (mediaControlPendingResolve) {
+                        settleMediaControlRequest(Boolean(parsed.ok));
+                    }
+                } catch {
+                    if (mediaControlPendingResolve) settleMediaControlRequest(false);
+                }
+            }
+        });
+        const fail = () => {
+            if (mediaControlProc !== proc) return;
+            mediaControlProc = null;
+            mediaControlReady = false;
+            mediaControlLineBuffer = "";
+            if (mediaControlTimer) clearTimeout(mediaControlTimer);
+            mediaControlTimer = null;
+            if (mediaControlStartupResolve) settleMediaControlStartup(false);
+            if (mediaControlPendingResolve) settleMediaControlRequest(false);
+        };
+        proc.on("error", fail);
+        proc.on("exit", fail);
+        if (!mediaControlShutdownHooked) {
+            mediaControlShutdownHooked = true;
+            process.once("exit", () => {
+                stopAudioSidecar();
+                stopMediaControlWorker();
+            });
+        }
+    } catch {
+        settleMediaControlStartup(false);
+    }
+    return startup;
+}
+
+function sendMediaControlKey(keyCode: number): Promise<boolean> {
+    const job = mediaControlQueue.then(async () => {
+        if (!await ensureMediaControlWorker()) return false;
+        const proc = mediaControlProc;
+        if (!proc?.stdin || !mediaControlReady) return false;
+        return new Promise<boolean>(resolve => {
+            mediaControlPendingResolve = resolve;
+            mediaControlTimer = setTimeout(() => {
+                stopMediaControlWorker();
+            }, 2500);
+            try {
+                proc.stdin!.write(`${keyCode}\n`);
+            } catch {
+                settleMediaControlRequest(false);
+            }
+        });
+    }).catch(() => false);
+    mediaControlQueue = job;
+    return job;
+}
 
 /** Locate vw-audio-sidecar.exe on Windows. */
 export function resolveAudioSidecarPath(): string | null {
@@ -29,7 +172,7 @@ export function resolveAudioSidecarPath(): string | null {
     for (const cand of candidates) {
         if (!cand) continue;
         try {
-            if (fs.existsSync(cand) && fs.statSync(cand).isFile()) return cand;
+            if (fs.statSync(cand).isFile()) return cand;
         } catch {
             // ignore inaccessible path
         }
@@ -46,6 +189,9 @@ export function stopAudioSidecar() {
     audioSidecarPort = 0;
     const proc = audioSidecarProc;
     audioSidecarProc = null;
+    const cancel = audioSidecarCancel;
+    audioSidecarCancel = null;
+    cancel?.();
     if (!proc) return;
     try {
         proc.stdin?.end();
@@ -70,17 +216,26 @@ export async function ensureAudioSidecar(): Promise<string | null> {
 
     if (!audioShutdownHooked) {
         audioShutdownHooked = true;
-        process.once("exit", stopAudioSidecar);
+        process.once("exit", () => {
+            stopAudioSidecar();
+            stopMediaControlWorker();
+        });
     }
 
     audioSidecarPromise = new Promise<string | null>(resolve => {
         let settled = false;
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        let cancel = () => {};
         const done = (url: string | null) => {
             if (settled) return;
             settled = true;
+            if (timer) clearTimeout(timer);
+            if (audioSidecarCancel === cancel) audioSidecarCancel = null;
             audioSidecarPromise = null;
             resolve(url);
         };
+        cancel = () => done(null);
+        audioSidecarCancel = cancel;
 
         try {
             const proc = spawn(exe, ["--token", AUDIO_TOKEN], {
@@ -89,7 +244,7 @@ export async function ensureAudioSidecar(): Promise<string | null> {
             });
             audioSidecarProc = proc;
 
-            const timer = setTimeout(() => {
+            timer = setTimeout(() => {
                 if (!settled) {
                     stopAudioSidecar();
                     done(null);
@@ -106,19 +261,16 @@ export async function ensureAudioSidecar(): Promise<string | null> {
                 try {
                     const parsed = JSON.parse(firstLine) as { ok?: boolean; port?: number; };
                     if (parsed.ok && typeof parsed.port === "number" && parsed.port > 0) {
-                        clearTimeout(timer);
                         audioSidecarPort = parsed.port;
                         done(getCurrentAudioUrl());
                     }
                 } catch {
-                    clearTimeout(timer);
                     stopAudioSidecar();
                     done(null);
                 }
             });
 
             proc.on("exit", () => {
-                clearTimeout(timer);
                 if (audioSidecarProc === proc) {
                     audioSidecarProc = null;
                     audioSidecarPort = 0;
@@ -127,9 +279,8 @@ export async function ensureAudioSidecar(): Promise<string | null> {
             });
 
             proc.on("error", () => {
-                clearTimeout(timer);
-                stopAudioSidecar();
-                done(null);
+                if (audioSidecarProc === proc) stopAudioSidecar();
+                else done(null);
             });
         } catch {
             done(null);
@@ -179,12 +330,9 @@ export async function triggerMediaControl(action?: string): Promise<{ ok: boolea
         }
         if (process.platform === "win32") {
             const keyCode = clean === "skipNext" ? 176 : clean === "skipPrevious" ? 177 : clean === "stop" ? 178 : 179;
-            await execFileAsync(
-                "powershell",
-                ["-NoProfile", "-NonInteractive", "-Command", `(New-Object -ComObject WScript.Shell).SendKeys([char]${keyCode})`],
-                { windowsHide: true }
-            );
-            return { ok: true };
+            return await sendMediaControlKey(keyCode)
+                ? { ok: true }
+                : { ok: false, error: "Media key trigger unavailable" };
         }
         return { ok: false, error: "Media key trigger unavailable" };
     } catch (err) {

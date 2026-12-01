@@ -14,8 +14,8 @@ import { getStandaloneShellInfo, syncStandaloneShellState } from "./vwGlass";
 import { getUiLang, localizeRuntime, localizeStatusDetail, showToast, tr } from "./vwI18n";
 import { syncAudioSidecarState, syncSceneFrameState } from "./vwMediaBridge";
 import { getLocalizedLookCopy, LOOK_PRESETS } from "./vwPresets";
-import { settings } from "./vwSettings";
-import { apply, buildFilterCss, buildScrimStyle, buildTransformCss, resolveTargetMedia, scheduleWarmVideo } from "./vwStage";
+import { settings, type VwSettingsSnapshot } from "./vwSettings";
+import { buildFilterCss, buildScrimStyle, buildTransformCss, resolveTargetMedia, scheduleWarmVideo } from "./vwStage";
 import { applyFilterValues, formatBytes, getSnapshot, hexToRgbTriplet, notifyUi, rgbTripletToHex, statusListeners, vwState } from "./vwState";
 import { EngineSettingsTab, SteamWorkshopTab } from "./vwStudioControls";
 import { Native, PLUGIN_SOURCE_URL, REPO_URL, type FitMode, type FocalPosition, type StandaloneMode, type StatusSnapshot } from "./vwTypes";
@@ -43,6 +43,84 @@ import {
 import { weEvalCondition } from "./weCond";
 
 type TranslateFn = (en: string, vi: string) => string;
+
+interface PreparedWeLibraryItem {
+    item: WallpaperEngineItem;
+    titleLower: string;
+    idLower: string;
+    folderLower: string;
+    isNativeVideo: boolean;
+    isAnimated: boolean;
+    hasAudio: boolean;
+    badgeText: string;
+    badgeKind: string;
+    warmUrl: string;
+    thumbUrl?: string;
+    fileSizeLabel: string;
+}
+
+interface FilteredWeLibraryItem {
+    prepared: PreparedWeLibraryItem;
+    favorite: boolean;
+}
+
+const WeLibraryCard = React.memo(function WeLibraryCard({
+    prepared,
+    favorite,
+    selected,
+    t
+}: {
+    prepared: PreparedWeLibraryItem;
+    favorite: boolean;
+    selected: boolean;
+    t: TranslateFn;
+}) {
+    const { item } = prepared;
+    return (
+        <Tooltip text={`${item.title} [${prepared.badgeText}] - ${t("Click to apply immediately", "B\u1EA5m \u0111\u1EC3 \u00E1p d\u1EE5ng ngay")}`}>
+            {tooltipProps => (
+                <div {...tooltipProps} className="vc-vw-we-card" data-selected={selected}>
+                    <button
+                        type="button"
+                        className="vc-vw-we-star"
+                        data-fav={favorite}
+                        aria-label={favorite ? t("Remove favorite", "B\u1ECF y\u00EAu th\u00EDch") : t("Favorite", "Y\u00EAu th\u00EDch")}
+                        title={favorite ? t("Remove from favorites", "B\u1ECF kh\u1ECFi y\u00EAu th\u00EDch") : t("Pin to favorites", "Ghim v\u00E0o y\u00EAu th\u00EDch")}
+                        onClick={event => {
+                            event.stopPropagation();
+                            toggleWeFavorite(item.folderPath, item.title);
+                        }}
+                    >
+                        {favorite ? "\u2605" : "\u2606"}
+                    </button>
+                    <button
+                        type="button"
+                        className="vc-vw-we-card-main"
+                        onMouseEnter={() => { if (prepared.warmUrl) scheduleWarmVideo(prepared.warmUrl, 120); }}
+                        onPointerDown={() => { if (prepared.warmUrl) scheduleWarmVideo(prepared.warmUrl, 0); }}
+                        onClick={() => void applyWallpaperEngineItem(item, false)}
+                    >
+                        <div className="vc-vw-we-thumb-wrap">
+                            {prepared.thumbUrl && (
+                                <img className="vc-vw-we-thumb" src={prepared.thumbUrl} alt="" loading="lazy" decoding="async" />
+                            )}
+                            <span className="vc-vw-we-kind" data-kind={prepared.badgeKind}>
+                                {prepared.hasAudio ? `${prepared.badgeText} \u2022 AUDIO` : prepared.badgeText}
+                            </span>
+                        </div>
+                        <div className="vc-vw-we-card-meta">
+                            <span className="vc-vw-lib-name">{item.title}</span>
+                            <span className="vc-vw-lib-sub">
+                                {item.isActive ? t("Active - ", "\u0110ang d\u00F9ng - ") : ""}
+                                {prepared.fileSizeLabel}
+                            </span>
+                        </div>
+                    </button>
+                </div>
+            )}
+        </Tooltip>
+    );
+});
 
 function VwHintBadge({ text, label }: { text: string; label?: string; }) {
     return (
@@ -185,7 +263,11 @@ function WePropertyControl({
 function WeLibraryTab({
     t,
     snap,
-    s,
+    s: _settingsSnapshot,
+    favoriteKey,
+    weStatusKey,
+    weOverrideKey,
+    selectedFolderKey,
     weItems,
     weLoading,
     weFilter,
@@ -199,7 +281,11 @@ function WeLibraryTab({
 }: {
     t: TranslateFn;
     snap: StatusSnapshot;
-    s: any;
+    s: VwSettingsSnapshot;
+    favoriteKey: string;
+    weStatusKey: string;
+    weOverrideKey: string;
+    selectedFolderKey: string;
     weItems: WallpaperEngineItem[];
     weLoading: boolean;
     weFilter: "all" | "animated" | "video" | "audio" | "favorites";
@@ -211,41 +297,95 @@ function WeLibraryTab({
     loadWeLibrary: (silent?: boolean) => Promise<void>;
     sceneModeTooltips: Record<"webgl" | "living" | "animated" | "static", string>;
 }) {
+    const s = settings.use(["weAutoSync", "weAudioSync", "weSceneMode", "weMonitor", "weCustomPath"]);
+    void _settingsSnapshot;
+    const [visibleCount, setVisibleCount] = React.useState(60);
+    const visibleCountRef = React.useRef(visibleCount);
+    const gridLoadPendingRef = React.useRef(false);
+    visibleCountRef.current = visibleCount;
+    const preparedItems = React.useMemo(() => weItems.map(item => {
+        const isNativeVideo = item.weType === "video" || item.hasEmbeddedMp4 || item.mediaKind === "web" || Boolean(item.sceneLiveUrl);
+        const isAnimated = isNativeVideo || item.hasAnimatedPreview;
+        const badgeText = item.weType === "video"
+            ? "VIDEO"
+            : item.weType === "web"
+                ? "WEB LIVE"
+                : item.hasEmbeddedMp4
+                    ? "SCENE MP4"
+                    : item.sceneLiveUrl
+                        ? "WEBGL"
+                        : item.hasAnimatedPreview
+                            ? "GIF"
+                            : "SCENE";
+        return {
+            item,
+            titleLower: item.title.toLowerCase(),
+            idLower: item.id.toLowerCase(),
+            folderLower: item.folderPath.toLowerCase(),
+            isNativeVideo,
+            isAnimated,
+            hasAudio: Boolean(item.supportsAudio),
+            badgeText,
+            badgeKind: (item.weType === "video" || item.hasEmbeddedMp4)
+                ? "video"
+                : (item.weType === "web" || item.sceneLiveUrl)
+                    ? "web"
+                    : item.hasAnimatedPreview
+                        ? "gif"
+                        : "image",
+            warmUrl: (item.weType === "video" ? item.streamUrl : item.hasEmbeddedMp4 ? item.sceneFullUrl : "") || "",
+            thumbUrl: item.previewUrl,
+            fileSizeLabel: formatBytes(item.fileSize)
+        };
+    }), [weItems]);
     const { filteredWeItems, weVideoCount, weAnimCount, weAudioCount, weFavCount, topTags } = React.useMemo(() => {
         const q = weSearch.trim().toLowerCase();
-        const filtered: WallpaperEngineItem[] = [];
+        const filtered: FilteredWeLibraryItem[] = [];
         const tagCounts = new Map<string, number>();
         let videoCount = 0;
         let animCount = 0;
         let audioCount = 0;
         let favCount = 0;
-        for (const item of weItems) {
+        for (const prepared of preparedItems) {
+            const { item } = prepared;
             if (Array.isArray(item.tags)) {
                 for (const tg of item.tags) tagCounts.set(tg, (tagCounts.get(tg) || 0) + 1);
             }
-            const isNative60 = item.weType === "video" || item.hasEmbeddedMp4 || item.mediaKind === "web" || Boolean(item.sceneLiveUrl);
-            const isAnyAnimated = isNative60 || item.hasAnimatedPreview;
-            const hasAudio = Boolean(item.supportsAudio);
             const fav = isWeFavorite(item.folderPath);
-            if (isNative60) videoCount++;
-            if (isAnyAnimated) animCount++;
-            if (hasAudio) audioCount++;
+            if (prepared.isNativeVideo) videoCount++;
+            if (prepared.isAnimated) animCount++;
+            if (prepared.hasAudio) audioCount++;
             if (fav) favCount++;
             if (weFilter === "favorites" && !fav) continue;
-            if (weFilter === "audio" && !hasAudio) continue;
-            if (weFilter === "video" && !isNative60) continue;
-            if (weFilter === "animated" && !isAnyAnimated) continue;
+            if (weFilter === "audio" && !prepared.hasAudio) continue;
+            if (weFilter === "video" && !prepared.isNativeVideo) continue;
+            if (weFilter === "animated" && !prepared.isAnimated) continue;
             if (weTag && (!item.tags || !item.tags.includes(weTag))) continue;
-            if (q && !item.title.toLowerCase().includes(q) && !item.id.includes(q)) continue;
-            filtered.push(item);
+            if (q && !prepared.titleLower.includes(q) && !prepared.idLower.includes(q)) continue;
+            filtered.push({ prepared, favorite: fav });
         }
-        filtered.sort((a, b) => Number(isWeFavorite(b.folderPath)) - Number(isWeFavorite(a.folderPath)));
+        filtered.sort((a, b) => Number(b.favorite) - Number(a.favorite));
         const sortedTags = Array.from(tagCounts.entries())
             .sort((a, b) => b[1] - a[1])
             .slice(0, 12)
             .map(([tag]) => tag);
         return { filteredWeItems: filtered, weVideoCount: videoCount, weAnimCount: animCount, weAudioCount: audioCount, weFavCount: favCount, topTags: sortedTags };
-    }, [weItems, weFilter, weTag, weSearch, vwState.weFavorites.size]);
+    }, [preparedItems, weFilter, weTag, weSearch, favoriteKey]);
+    React.useEffect(() => {
+        visibleCountRef.current = 60;
+        setVisibleCount(60);
+    }, [weItems, weFilter, weTag, weSearch]);
+    const handleGridScroll = React.useCallback((event: React.UIEvent<HTMLDivElement>) => {
+        const element = event.currentTarget;
+        if (
+            gridLoadPendingRef.current
+            || visibleCountRef.current >= filteredWeItems.length
+            || element.scrollHeight - element.scrollTop - element.clientHeight > 240
+        ) return;
+        gridLoadPendingRef.current = true;
+        setVisibleCount(count => Math.min(filteredWeItems.length, count + 48));
+        window.requestAnimationFrame(() => { gridLoadPendingRef.current = false; });
+    }, [filteredWeItems.length]);
 
     const hasNative = Boolean(vwState) && (typeof VencordNative !== "undefined" && Boolean((VencordNative as any)?.pluginHelpers?.VideoWallpaper?.getActiveWallpaperEngine));
 
@@ -479,85 +619,26 @@ function WeLibraryTab({
             )}
 
             {weItems.length > 0 ? (
-                <div className="vc-vw-we-grid vc-vw-scroll">
-                    {filteredWeItems.map(item => {
-                        const badgeText = item.weType === "video"
-                            ? "VIDEO"
-                            : item.weType === "web"
-                                ? "WEB LIVE"
-                                : item.hasEmbeddedMp4
-                                    ? "SCENE MP4"
-                                    : item.sceneLiveUrl
-                                        ? "WEBGL"
-                                        : item.hasAnimatedPreview
-                                            ? "GIF"
-                                            : "SCENE";
-                        const badgeKind = (item.weType === "video" || item.hasEmbeddedMp4)
-                            ? "video"
-                            : (item.weType === "web" || item.sceneLiveUrl)
-                                ? "web"
-                                : item.hasAnimatedPreview
-                                    ? "gif"
-                                    : "image";
-                        const warmUrl = item.weType === "video"
-                            ? item.streamUrl
-                            : item.hasEmbeddedMp4
-                                ? item.sceneFullUrl
-                                : "";
-                        const fav = isWeFavorite(item.folderPath);
-                        return (
-                            <Tooltip
-                                key={item.folderPath}
-                                text={`${item.title} [${badgeText}] - ${t("Click to apply immediately", "B\u1EA5m \u0111\u1EC3 \u00E1p d\u1EE5ng ngay")}`}
-                            >
-                                {tooltipProps => (
-                                    <div
-                                        {...tooltipProps}
-                                        className="vc-vw-we-card"
-                                        data-selected={snap.weOverride?.folderPath?.toLowerCase() === item.folderPath.toLowerCase()}
-                                    >
-                                        <button
-                                            type="button"
-                                            className="vc-vw-we-star"
-                                            data-fav={fav}
-                                            aria-label={fav ? t("Remove favorite", "B\u1ECF y\u00EAu th\u00EDch") : t("Favorite", "Y\u00EAu th\u00EDch")}
-                                            title={fav ? t("Remove from favorites", "B\u1ECF kh\u1ECFi y\u00EAu th\u00EDch") : t("Pin to favorites", "Ghim v\u00E0o y\u00EAu th\u00EDch")}
-                                            onClick={e => {
-                                                e.stopPropagation();
-                                                toggleWeFavorite(item.folderPath, item.title);
-                                            }}
-                                        >
-                                            {fav ? "\u2605" : "\u2606"}
-                                        </button>
-                                        <button
-                                            type="button"
-                                            className="vc-vw-we-card-main"
-                                            onMouseEnter={() => { if (warmUrl) scheduleWarmVideo(warmUrl, 120); }}
-                                            onPointerDown={() => { if (warmUrl) scheduleWarmVideo(warmUrl, 0); }}
-                                            onClick={() => void applyWallpaperEngineItem(item, false)}
-                                        >
-                                            <div className="vc-vw-we-thumb-wrap">
-                                                {(item.previewUrl || item.sceneFullUrl) && (
-                                                    <img className="vc-vw-we-thumb" src={item.previewUrl || item.sceneFullUrl} alt="" loading="lazy" decoding="async" />
-                                                )}
-                                                <span className="vc-vw-we-kind" data-kind={badgeKind}>
-                                                    {item.supportsAudio ? `${badgeText} \u2022 AUDIO` : badgeText}
-                                                </span>
-                                            </div>
-                                            <div className="vc-vw-we-card-meta">
-                                                <span className="vc-vw-lib-name">{item.title}</span>
-                                                <span className="vc-vw-lib-sub">
-                                                    {item.isActive ? t("Active - ", "\u0110ang d\u00F9ng - ") : ""}
-                                                    {formatBytes(item.fileSize)}
-                                                </span>
-                                            </div>
-                                        </button>
-                                    </div>
-                                )}
-                            </Tooltip>
-                        );
-                    })}
-                </div>
+                <>
+                    <div className="vc-vw-we-grid vc-vw-scroll" onScroll={handleGridScroll}>
+                        {filteredWeItems.slice(0, visibleCount).map(({ prepared, favorite }) => (
+                            <WeLibraryCard
+                                key={prepared.item.folderPath}
+                                prepared={prepared}
+                                favorite={favorite}
+                                selected={selectedFolderKey === prepared.folderLower}
+                                t={t}
+                            />
+                        ))}
+                    </div>
+                    {filteredWeItems.length > visibleCount && (
+                        <div className="vc-vw-actions">
+                            <Button variant="secondary" size="xs" onClick={() => setVisibleCount(count => Math.min(filteredWeItems.length, count + 48))}>
+                                {t(`Load More (${visibleCount} of ${filteredWeItems.length})`, `T\u1EA3i Th\u00EAm (${visibleCount}/${filteredWeItems.length})`)}
+                            </Button>
+                        </div>
+                    )}
+                </>
             ) : (
                 <div className="vc-vw-empty-box">
                     <span>
@@ -575,6 +656,27 @@ function WeLibraryTab({
         </div>
     );
 }
+
+const MemoWeLibraryTab = React.memo(WeLibraryTab, (prev, next) =>
+    prev.t === next.t
+    && prev.weItems === next.weItems
+    && prev.weLoading === next.weLoading
+    && prev.weFilter === next.weFilter
+    && prev.weTag === next.weTag
+    && prev.weSearch === next.weSearch
+    && prev.setWeFilter === next.setWeFilter
+    && prev.setWeTag === next.setWeTag
+    && prev.setWeSearch === next.setWeSearch
+    && prev.loadWeLibrary === next.loadWeLibrary
+    && prev.sceneModeTooltips === next.sceneModeTooltips
+    && prev.favoriteKey === next.favoriteKey
+    && prev.weStatusKey === next.weStatusKey
+    && prev.weOverrideKey === next.weOverrideKey
+    && prev.selectedFolderKey === next.selectedFolderKey
+    && prev.snap.activeAccentColor === next.snap.activeAccentColor
+    && prev.snap.audioSyncAvailable === next.snap.audioSyncAvailable
+    && prev.snap.audioSyncRunning === next.snap.audioSyncRunning
+);
 
 function WePropertiesTab({
     t,
@@ -670,19 +772,21 @@ function WePropertiesTab({
 
 function LooksLibraryTab({
     t,
-    s,
+    s: _settingsSnapshot,
     snap,
     presetName,
     setPresetName,
     importInputRef
 }: {
     t: TranslateFn;
-    s: any;
+    s: VwSettingsSnapshot;
     snap: StatusSnapshot;
     presetName: string;
     setPresetName: (v: string) => void;
     importInputRef: React.RefObject<HTMLInputElement | null>;
 }) {
+    const s = settings.use(["webglFps", "webglRenderScale"]);
+    void _settingsSnapshot;
     const lookCopy = getLocalizedLookCopy(t);
     return (
         <div className="vc-vw-surface">
@@ -707,7 +811,6 @@ function LooksLibraryTab({
                                 className="vc-vw-look-btn"
                                 onClick={() => {
                                     applyFilterValues(preset.filters);
-                                    apply();
                                     const title = lookCopy.titles[preset.id] || preset.label;
                                     showToast({ text: `${t("Applied look", "\u0110\u00E3 \u00E1p d\u1EE5ng")}: ${title}`, variant: "success" });
                                 }}
@@ -878,59 +981,18 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
     const [modalLinksEl, setModalLinksEl] = React.useState<HTMLElement | null>(null);
     const panelRef = React.useRef<HTMLDivElement | null>(null);
     const [, forceRender] = React.useReducer(x => x + 1, 0);
-
+    const snapshotRef = React.useRef(getSnapshot());
+    const refreshSnapshot = React.useCallback(() => {
+        const next = getSnapshot();
+        if (next !== snapshotRef.current) {
+            snapshotRef.current = next;
+            forceRender();
+        }
+    }, []);
     const s = settings.use([
-        "videoUrl",
-        "lightVideoUrl",
-        "brightness",
-        "contrast",
-        "saturate",
-        "blur",
-        "tintOpacity",
-        "vignette",
-        "hueRotate",
-        "videoOpacity",
-        "playbackRate",
-        "wallpaperVolume",
-        "scale",
-        "mirror",
-        "fitMode",
-        "objectPosition",
-        "fadeTransition",
-        "pauseWhenUnfocused",
-        "pauseDuringFullscreen",
-        "pauseDuringStreamerMode",
-        "respectReducedMotion",
-        "paused",
-        "weAutoSync",
-        "weAllowScenePreview",
-        "weSceneMode",
-        "webglFps",
-        "webglRenderScale",
-        "webglVideoTexScale",
-        "webglParticles",
-        "webglPostProcessing",
-        "webglAntiAliasing",
-        "weSyncAccentColor",
-        "weAudioSync",
-        "weMediaSync",
-        "weRotationMinutes",
-        "weRotationShuffle",
-        "weRotationFavoritesOnly",
-        "parallaxDepth",
-        "cursorFx",
-        "liveUiGuard",
-        "dominantAccentFallback",
-        "glassMaterial",
-        "enableSdfRefraction",
-        "enableClickRipple",
-        "weMonitor",
-        "weCustomPath",
-        "standaloneGlassShell",
-        "uiLanguage",
-        "autoCheckUpdates",
-        "autoInstallUpdates",
-        "equicordDir"
+        "videoUrl", "lightVideoUrl", "brightness", "contrast", "saturate", "blur", "tintOpacity", "vignette",
+        "hueRotate", "videoOpacity", "playbackRate", "scale", "mirror", "fitMode", "objectPosition", "paused",
+        "standaloneGlassShell", "uiLanguage"
     ]);
     const lang = getUiLang();
     const t = React.useCallback((en: string, vi: string) => tr(lang, en, vi), [lang]);
@@ -938,7 +1000,7 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
     const { fitTooltips, sceneModeTooltips } = getLocalizedLookCopy(t);
 
     React.useEffect(() => {
-        statusListeners.add(forceRender);
+        statusListeners.add(refreshSnapshot);
         const findModalLinks = () => {
             const modalRoot = panelRef.current?.closest('[role="dialog"], [class*="modal"]');
             const target = modalRoot?.querySelector(".vc-plugin-modal-links") as HTMLElement | null;
@@ -950,13 +1012,28 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
         const raf = requestAnimationFrame(findModalLinks);
         const timer = window.setTimeout(findModalLinks, 120);
         return () => {
-            statusListeners.delete(forceRender);
+            statusListeners.delete(refreshSnapshot);
             cancelAnimationFrame(raf);
             window.clearTimeout(timer);
         };
-    }, []);
+    }, [refreshSnapshot]);
 
-    const snap = getSnapshot();
+    const latestSnapshot = getSnapshot();
+    if (latestSnapshot !== snapshotRef.current) snapshotRef.current = latestSnapshot;
+    const snap = snapshotRef.current;
+    const favoriteKey = Array.from(vwState.weFavorites).sort().join("\u0000");
+    const weStatusKey = [
+        snap.weStatus.found,
+        snap.weStatus.monitor,
+        snap.weStatus.monitors.join("\u0000"),
+        snap.weStatus.activeTitle,
+        snap.weStatus.activeType,
+        snap.weStatus.error || ""
+    ].join("\u0001");
+    const weOverrideKey = snap.weOverride
+        ? [snap.weOverride.itemId, snap.weOverride.title, snap.weOverride.folderPath, snap.weOverride.mediaPath].join("\u0001")
+        : "";
+    const selectedFolderKey = snap.weOverride?.folderPath?.toLowerCase() || "";
     const previewTarget = resolveTargetMedia();
     const previewSrc = snap.activeSource || previewTarget.url;
     const previewKind = snap.activeSource ? snap.activeMediaKind : previewTarget.kind;
@@ -977,7 +1054,7 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
         }
         setWeLoading(true);
         try {
-            const res = await nativeApi.listWallpaperEngineLibrary(s.weCustomPath, s.weMonitor);
+            const res = await nativeApi.listWallpaperEngineLibrary(settings.store.weCustomPath, settings.store.weMonitor);
             setWeScannedOnce(true);
             if (res.ok && res.found) {
                 vwState.weLibraryCache = res.items;
@@ -991,7 +1068,10 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
         } finally {
             setWeLoading(false);
         }
-    }, [s.weCustomPath, s.weMonitor, t]);
+    }, [t]);
+    const handleLibraryUpdated = React.useCallback(async () => {
+        await loadWeLibrary(true);
+    }, [loadWeLibrary]);
 
     React.useEffect(() => {
         const nativeApi = typeof VencordNative !== "undefined" ? (VencordNative?.pluginHelpers?.VideoWallpaper as any) : undefined;
@@ -1072,8 +1152,8 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
 
     const shellBadgeTooltip = shellInfo.externalTheme
         ? t(
-            "External Liquid Glass theme detected (Dapple / LiquidGlass-Plus). Built-in Standalone Glass Shell stays on standby automatically. Click to switch mode.",
-            "\u0110\u00E3 ph\u00E1t hi\u1EC7n theme k\u00EDnh b\u00EAn ngo\u00E0i (Dapple / LiquidGlass-Plus). L\u1EDBp K\u00EDnh \u0110\u1ED9c L\u1EADp t\u1EF1 \u0111\u1ED9ng nh\u01B0\u1EDDng quy\u1EC1n cho theme. B\u1EA5m \u0111\u1EC3 \u0111\u1ED5i ch\u1EBF \u0111\u1ED9."
+            "External Liquid Glass+ theme detected. Built-in Standalone Glass Shell stays on standby automatically. Click to switch mode.",
+            "\u0110\u00E3 ph\u00E1t hi\u1EC7n theme k\u00EDnh b\u00EAn ngo\u00E0i. L\u1EDBp K\u00EDnh \u0110\u1ED9c L\u1EADp t\u1EF1 \u0111\u1ED9ng nh\u01B0\u1EDDng quy\u1EC1n cho theme. B\u1EA5m \u0111\u1EC3 \u0111\u1ED5i ch\u1EBF \u0111\u1ED9."
         )
         : shellInfo.active
             ? t(
@@ -1297,21 +1377,18 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
                             )
                         )}
                         {previewSrc && previewKind === "image" && (
-                            <>
-                                {s.fitMode === "contain" && <img className="vc-vw-preview-bg" src={previewSrc} alt="" />}
-                                <img
-                                    className="vc-vw-preview-video"
-                                    src={previewSrc}
-                                    alt=""
-                                    style={{
-                                        objectFit: s.fitMode as FitMode,
-                                        objectPosition: s.objectPosition as FocalPosition,
-                                        opacity: s.videoOpacity,
-                                        filter: buildFilterCss(),
-                                        transform: buildTransformCss()
-                                    }}
-                                />
-                            </>
+                            <img
+                                className="vc-vw-preview-video"
+                                src={previewSrc}
+                                alt=""
+                                style={{
+                                    objectFit: s.fitMode as FitMode,
+                                    objectPosition: s.objectPosition as FocalPosition,
+                                    opacity: s.videoOpacity,
+                                    filter: buildFilterCss(),
+                                    transform: buildTransformCss()
+                                }}
+                            />
                         )}
                         <div className="vc-vw-preview-scrim" style={{ background: buildScrimStyle() }} />
                         {isDragging && (
@@ -1351,7 +1428,6 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
                             size="xs"
                             onClick={() => {
                                 settings.store.paused = !settings.store.paused;
-                                apply();
                             }}
                         >
                             {s.paused ? t("Resume", "Ti\u1EBFp t\u1EE5c") : t("Pause", "T\u1EA1m d\u1EEBng")}
@@ -1375,7 +1451,6 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
                                     data-active={s.fitMode === mode}
                                     onClick={() => {
                                         settings.store.fitMode = mode;
-                                        apply();
                                     }}
                                 >
                                     {mode === "cover" ? t("Cover", "Ph\u1EE7 k\u00EDn") : mode === "contain" ? t("Contain", "V\u1EEBa khung") : t("Stretch", "K\u00E9o gi\u00E3n")}
@@ -1428,10 +1503,14 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
             </div>
 
             {activeTab === "we" && (
-                <WeLibraryTab
+                <MemoWeLibraryTab
                     t={t}
                     snap={snap}
-                    s={s}
+                    s={settings.store}
+                    favoriteKey={favoriteKey}
+                    weStatusKey={weStatusKey}
+                    weOverrideKey={weOverrideKey}
+                    selectedFolderKey={selectedFolderKey}
                     weItems={weItems}
                     weLoading={weLoading}
                     weFilter={weFilter}
@@ -1448,8 +1527,8 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
             {activeTab === "workshop" && (
                 <SteamWorkshopTab
                     t={t}
-                    s={s}
-                    onLibraryUpdated={async () => { await loadWeLibrary(true); }}
+                    s={settings.store}
+                    onLibraryUpdated={handleLibraryUpdated}
                 />
             )}
 
@@ -1469,7 +1548,7 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
             {activeTab === "looks" && (
                 <LooksLibraryTab
                     t={t}
-                    s={s}
+                    s={settings.store}
                     snap={snap}
                     presetName={presetName}
                     setPresetName={setPresetName}
@@ -1478,7 +1557,7 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
             )}
 
             {activeTab === "engine" && (
-                <EngineSettingsTab t={t} s={s} snap={snap} />
+                <EngineSettingsTab t={t} s={settings.store} snap={snap} />
             )}
 
             <div className="vc-vw-footer">

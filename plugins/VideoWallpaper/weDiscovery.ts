@@ -8,14 +8,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import {
-    adoptWeAssetsFromInstallDir,
+    adoptWeAssetsFromInstallDirAsync,
     buildPkgAudioStreamUrl,
     buildPkgStreamUrl,
     buildSceneLiveUrl,
     buildStreamUrl,
     buildWebEntryUrl,
     ensureStreamServer,
-    isAllowedMediaFile,
     registerAllowedRoots
 } from "./mediaServer";
 import {
@@ -41,6 +40,14 @@ const discoveryInFlight = new Map<string, Promise<DiscoveredPaths | null>>();
 const projectJsonCache = new Map<string, { mtimeMs: number; proj: Record<string, any>; }>();
 const weConfigCache = new Map<string, { mtimeMs: number; parsed: ParsedWeConfig; }>();
 const weResolvedItemCache = new Map<string, { sig: string; baseItem: WallpaperEngineItem; proj: Record<string, any>; }>();
+
+async function statMaybe(filePath: string): Promise<fs.Stats | null> {
+    try {
+        return await fs.promises.stat(filePath);
+    } catch {
+        return null;
+    }
+}
 
 function normalizeWinPath(p: string): string {
     return path.resolve(p.replace(/\\\\/g, "\\"));
@@ -68,18 +75,18 @@ async function querySteamPathFromRegistry(): Promise<string[]> {
     return settled.filter((p): p is string => Boolean(p));
 }
 
-function collectSteamLibraries(steamRoots: string[]): string[] {
+async function collectSteamLibraries(steamRoots: string[]): Promise<string[]> {
     const libs = new Set<string>();
     for (const root of steamRoots) {
-        if (!root || !fs.existsSync(root)) continue;
+        if (!root || !await statMaybe(root)) continue;
         libs.add(normalizeWinPath(root));
         const vdfPath = path.join(root, "steamapps", "libraryfolders.vdf");
-        if (!fs.existsSync(vdfPath)) continue;
         try {
-            const text = fs.readFileSync(vdfPath, "utf8");
-            for (const m of text.matchAll(/"path"\s+"([^"]+)"/gi)) {
-                const candidate = normalizeWinPath(m[1]);
-                if (fs.existsSync(candidate)) libs.add(candidate);
+            const text = await fs.promises.readFile(vdfPath, "utf8");
+            const candidates = [...text.matchAll(/"path"\s+"([^"]+)"/gi)].map(m => normalizeWinPath(m[1]));
+            const exists = await Promise.all(candidates.map(async candidate => ({ candidate, stat: await statMaybe(candidate) })));
+            for (const { candidate, stat } of exists) {
+                if (stat) libs.add(candidate);
             }
         } catch {
             // ignore malformed vdf
@@ -95,7 +102,7 @@ export async function discoverPaths(customPath?: string): Promise<DiscoveredPath
         cachedDiscovery
         && cachedDiscovery.key === cacheKey
         && Date.now() - cachedDiscovery.at < 120_000
-        && (!cachedDiscovery.paths?.configPath || fs.existsSync(cachedDiscovery.paths.configPath))
+        && (!cachedDiscovery.paths?.configPath || await statMaybe(cachedDiscovery.paths.configPath))
     ) {
         return cachedDiscovery.paths;
     }
@@ -124,13 +131,13 @@ export async function discoverPaths(customPath?: string): Promise<DiscoveredPath
 
         if (cleanCustom) {
             const resolved = path.resolve(cleanCustom);
-            if (fs.existsSync(resolved)) {
-                const stat = fs.statSync(resolved);
+            const stat = await statMaybe(resolved);
+            if (stat) {
                 if (stat.isFile() && path.basename(resolved).toLowerCase() === "config.json") {
                     configPath = resolved;
                     installDir = path.dirname(resolved);
                 } else if (stat.isDirectory()) {
-                    if (fs.existsSync(path.join(resolved, "config.json"))) {
+                    if (await statMaybe(path.join(resolved, "config.json"))) {
                         installDir = resolved;
                         configPath = path.join(resolved, "config.json");
                     } else {
@@ -140,31 +147,31 @@ export async function discoverPaths(customPath?: string): Promise<DiscoveredPath
             }
         }
 
-        const fastLibs = collectSteamLibraries(staticFallbacks);
-        const scanLibs = (libs: string[]) => {
+        const fastLibs = await collectSteamLibraries(staticFallbacks);
+        const scanLibs = async (libs: string[]) => {
             for (const lib of libs) {
                 if (!installDir) {
                     const candidateWe = path.join(lib, "steamapps", "common", "wallpaper_engine");
                     const candidateCfg = path.join(candidateWe, "config.json");
-                    if (fs.existsSync(candidateCfg)) {
+                    if (await statMaybe(candidateCfg)) {
                         installDir = candidateWe;
                         configPath = candidateCfg;
                     }
                 }
                 if (!workshopDir) {
                     const candidateWs = path.join(lib, "steamapps", "workshop", "content", "431960");
-                    if (fs.existsSync(candidateWs)) {
+                    if (await statMaybe(candidateWs)) {
                         workshopDir = candidateWs;
                     }
                 }
             }
         };
 
-        scanLibs(fastLibs);
+        await scanLibs(fastLibs);
         if (!installDir || !workshopDir) {
             const regPaths = await querySteamPathFromRegistry();
             if (regPaths.length > 0) {
-                scanLibs(collectSteamLibraries(regPaths));
+                await scanLibs(await collectSteamLibraries(regPaths));
             }
         }
 
@@ -174,22 +181,22 @@ export async function discoverPaths(customPath?: string): Promise<DiscoveredPath
         }
 
         const projectDirs: string[] = [];
-        if (workshopDir && fs.existsSync(workshopDir)) projectDirs.push(workshopDir);
+        if (workshopDir && await statMaybe(workshopDir)) projectDirs.push(workshopDir);
         const managedWsDir = path.join(process.env.APPDATA || process.env.HOME || "", "Equicord", "VideoWallpaper", "workshop");
-        if (managedWsDir && fs.existsSync(managedWsDir) && !projectDirs.includes(managedWsDir)) {
+        if (managedWsDir && await statMaybe(managedWsDir) && !projectDirs.includes(managedWsDir)) {
             projectDirs.push(managedWsDir);
         }
         if (installDir) {
             for (const sub of ["projects/myprojects", "projects/defaultprojects"]) {
                 const p = path.join(installDir, sub);
-                if (fs.existsSync(p)) projectDirs.push(p);
+                if (await statMaybe(p)) projectDirs.push(p);
             }
         }
 
         const allowedRoots = [...projectDirs];
         if (installDir) {
             allowedRoots.push(installDir);
-            adoptWeAssetsFromInstallDir(installDir);
+            await adoptWeAssetsFromInstallDirAsync(installDir);
         }
         if (workshopDir) allowedRoots.push(workshopDir);
         registerAllowedRoots(allowedRoots);
@@ -209,11 +216,12 @@ export async function discoverPaths(customPath?: string): Promise<DiscoveredPath
 
 export function readWeConfig(configPath: string): ParsedWeConfig {
     const cacheKey = configPath.toLowerCase();
-    let mtimeMs = 0;
+    let mtimeMs: number | undefined;
     try {
-        mtimeMs = fs.statSync(configPath).mtimeMs;
+        const stat = fs.statSync(configPath);
+        if (Number.isFinite(stat.mtimeMs)) mtimeMs = stat.mtimeMs;
         const cached = weConfigCache.get(cacheKey);
-        if (cached && Math.abs(cached.mtimeMs - mtimeMs) < 1) {
+        if (mtimeMs !== undefined && cached && cached.mtimeMs === mtimeMs) {
             return cached.parsed;
         }
     } catch {
@@ -244,15 +252,56 @@ export function readWeConfig(configPath: string): ParsedWeConfig {
     if (rawProps && typeof rawProps === "object") {
         for (const [fileKey, byMon] of Object.entries<any>(rawProps)) {
             if (!byMon || typeof byMon !== "object") continue;
-            const normDir = path.resolve(
-                fs.existsSync(fileKey) && fs.statSync(fileKey).isDirectory() ? fileKey : path.dirname(fileKey)
-            ).toLowerCase();
+            let isDirectory = false;
+            try { isDirectory = fs.statSync(fileKey).isDirectory(); } catch {}
+            const normDir = path.resolve(isDirectory ? fileKey : path.dirname(fileKey)).toLowerCase();
             wproperties[normDir] = byMon;
         }
     }
 
     const parsed: ParsedWeConfig = { monitors: Object.keys(selected), selected, wproperties };
-    setBoundedCache(weConfigCache, cacheKey, { mtimeMs, parsed }, 8);
+    if (mtimeMs !== undefined) setBoundedCache(weConfigCache, cacheKey, { mtimeMs, parsed }, 8);
+    return parsed;
+}
+
+export async function readWeConfigAsync(configPath: string): Promise<ParsedWeConfig> {
+    const cacheKey = configPath.toLowerCase();
+    const stat = await statMaybe(configPath);
+    const mtimeMs = stat?.mtimeMs ?? Number.NaN;
+    const cached = weConfigCache.get(cacheKey);
+    if (Number.isFinite(mtimeMs) && cached && cached.mtimeMs === mtimeMs) return cached.parsed;
+
+    const raw = await fs.promises.readFile(configPath, "utf8");
+    const cfg = JSON.parse(raw) as Record<string, any>;
+    const envUser = process.env.USERNAME || process.env.USER || "";
+    const userKey = (envUser && cfg[envUser]?.general ? envUser : null)
+        || Object.keys(cfg).find(k => !k.startsWith("?") && cfg[k]?.general);
+
+    if (!userKey) return { monitors: [], selected: {}, wproperties: {} };
+
+    const selectedObj = cfg[userKey]?.general?.wallpaperconfig?.selectedwallpapers;
+    const selected: Record<string, string> = {};
+    if (selectedObj && typeof selectedObj === "object") {
+        for (const [mon, entry] of Object.entries<any>(selectedObj)) {
+            const file = entry?.file;
+            if (typeof file === "string" && file.trim()) selected[mon] = path.resolve(file.trim());
+        }
+    }
+
+    const wproperties: Record<string, Record<string, Record<string, any>>> = {};
+    const rawProps = cfg[userKey]?.wproperties;
+    if (rawProps && typeof rawProps === "object") {
+        const entries = Object.entries<any>(rawProps).filter(([, byMon]) => byMon && typeof byMon === "object");
+        const resolvedEntries = await Promise.all(entries.map(async ([fileKey, byMon]) => {
+            const fileStat = await statMaybe(fileKey);
+            const dir = fileStat?.isDirectory() ? fileKey : path.dirname(fileKey);
+            return [path.resolve(dir).toLowerCase(), byMon] as const;
+        }));
+        for (const [normDir, byMon] of resolvedEntries) wproperties[normDir] = byMon;
+    }
+
+    const parsed: ParsedWeConfig = { monitors: Object.keys(selected), selected, wproperties };
+    if (Number.isFinite(mtimeMs)) setBoundedCache(weConfigCache, cacheKey, { mtimeMs, parsed }, 8);
     return parsed;
 }
 
@@ -428,34 +477,49 @@ function extractImportedWeSettings(
     return out;
 }
 
-function findPreviewFile(itemDir: string, explicitPreview?: string): string {
+async function findPreviewFile(
+    itemDir: string,
+    explicitPreview: string | undefined,
+    getStat: (filePath: string) => Promise<fs.Stats | null>
+): Promise<string> {
     const candidates: string[] = [];
     if (explicitPreview) candidates.push(path.resolve(itemDir, explicitPreview));
     for (const fallback of ["preview.gif", "preview.webp", "preview.jpg", "preview.png", "preview.jpeg"]) {
         candidates.push(path.join(itemDir, fallback));
     }
     for (const c of candidates) {
-        if (fs.existsSync(c)) {
-            const ext = path.extname(c).toLowerCase();
-            if (IMAGE_EXTS.has(ext) && fs.statSync(c).isFile()) return c;
-        }
+        const ext = path.extname(c).toLowerCase();
+        if (IMAGE_EXTS.has(ext) && (await getStat(c))?.isFile()) return c;
     }
     return "";
 }
 
-function resolveWallpaperItem(
+async function resolveWallpaperItem(
     port: number,
     entryOrDirPath: string,
     activeDirSet: Set<string>,
     wpropertiesMap: Record<string, Record<string, Record<string, any>>>,
     monitor: string,
     explicitId?: string
-): WallpaperEngineItem | null {
-    if (!entryOrDirPath || !fs.existsSync(entryOrDirPath)) return null;
+): Promise<WallpaperEngineItem | null> {
+    if (!entryOrDirPath) return null;
+
+    const statCache = new Map<string, Promise<fs.Stats | null>>();
+    const getStat = (filePath: string): Promise<fs.Stats | null> => {
+        const resolved = path.resolve(filePath);
+        const key = resolved.toLowerCase();
+        let pending = statCache.get(key);
+        if (!pending) {
+            pending = statMaybe(resolved);
+            statCache.set(key, pending);
+        }
+        return pending;
+    };
 
     let itemDir = entryOrDirPath;
     let directFile = "";
-    const stat = fs.statSync(entryOrDirPath);
+    const stat = await getStat(entryOrDirPath);
+    if (!stat) return null;
     if (stat.isFile()) {
         itemDir = path.dirname(entryOrDirPath);
         directFile = entryOrDirPath;
@@ -463,12 +527,16 @@ function resolveWallpaperItem(
 
     const projectJsonPath = path.join(itemDir, "project.json");
     const pkgPathCheck = path.join(itemDir, "scene.pkg");
+    const sceneJsonPathCheck = path.join(itemDir, "scene.json");
     const normItemDir = path.resolve(itemDir).toLowerCase();
-    let projMtime = 0;
-    try { projMtime = fs.statSync(projectJsonPath).mtimeMs; } catch {}
-    let pkgMtime = 0;
-    try { pkgMtime = fs.statSync(pkgPathCheck).mtimeMs; } catch {}
-    const cacheSig = !directFile ? `${port}:${projMtime}:${pkgMtime}` : "";
+    const [projectStat, pkgStat, looseSceneStat] = await Promise.all([
+        getStat(projectJsonPath),
+        getStat(pkgPathCheck),
+        getStat(sceneJsonPathCheck)
+    ]);
+    const mtimeKey = (fileStat: fs.Stats | null) =>
+        fileStat && Number.isFinite(fileStat.mtimeMs) ? String(fileStat.mtimeMs) : "missing";
+    const cacheSig = !directFile ? `${port}:${mtimeKey(projectStat)}:${mtimeKey(pkgStat)}` : "";
     if (cacheSig) {
         const hit = weResolvedItemCache.get(normItemDir);
         if (hit && hit.sig === cacheSig) {
@@ -488,14 +556,14 @@ function resolveWallpaperItem(
     }
 
     let proj: Record<string, any> = {};
-    if (projMtime > 0) {
+    if (projectStat?.isFile() && Number.isFinite(projectStat.mtimeMs)) {
         try {
             const cachedProj = projectJsonCache.get(normItemDir);
-            if (cachedProj && Math.abs(cachedProj.mtimeMs - projMtime) < 1) {
+            if (cachedProj && cachedProj.mtimeMs === projectStat.mtimeMs) {
                 proj = cachedProj.proj;
             } else {
-                proj = JSON.parse(fs.readFileSync(projectJsonPath, "utf8")) as Record<string, any>;
-                setBoundedCache(projectJsonCache, normItemDir, { mtimeMs: projMtime, proj }, 512);
+                proj = JSON.parse(await fs.promises.readFile(projectJsonPath, "utf8")) as Record<string, any>;
+                setBoundedCache(projectJsonCache, normItemDir, { mtimeMs: projectStat.mtimeMs, proj }, 1024);
             }
         } catch {
             // fallback to folder metadata
@@ -513,8 +581,8 @@ function resolveWallpaperItem(
         } else if (
             projFileExt === ".json"
             || projFileExt === ".pkg"
-            || fs.existsSync(path.join(itemDir, "scene.pkg"))
-            || fs.existsSync(path.join(itemDir, "scene.json"))
+            || pkgStat?.isFile()
+            || looseSceneStat?.isFile()
         ) {
             weType = "scene";
         } else {
@@ -525,19 +593,19 @@ function resolveWallpaperItem(
     const tags = Array.isArray(proj.tags)
         ? proj.tags.filter((x: unknown): x is string => typeof x === "string" && x.trim().length > 0).map(x => x.trim())
         : undefined;
-    const previewPath = findPreviewFile(itemDir, typeof proj.preview === "string" ? proj.preview : undefined);
+    const previewPath = await findPreviewFile(itemDir, typeof proj.preview === "string" ? proj.preview : undefined, getStat);
     const hasAnimatedPreview = checkAnimatedGif(previewPath);
     const importedSettings = extractImportedWeSettings(proj, wpropertiesMap[normItemDir], monitor);
 
     let videoPath = "";
     if (weType === "video") {
         const candidateFromProj = typeof proj.file === "string" ? path.resolve(itemDir, proj.file) : "";
-        if (candidateFromProj && fs.existsSync(candidateFromProj) && VIDEO_EXTS.has(path.extname(candidateFromProj).toLowerCase())) {
+        if (candidateFromProj && VIDEO_EXTS.has(path.extname(candidateFromProj).toLowerCase()) && (await getStat(candidateFromProj))?.isFile()) {
             videoPath = candidateFromProj;
         } else if (directFile && VIDEO_EXTS.has(path.extname(directFile).toLowerCase())) {
             videoPath = directFile;
         } else {
-            for (const fname of fs.readdirSync(itemDir)) {
+            for (const fname of await fs.promises.readdir(itemDir)) {
                 if (VIDEO_EXTS.has(path.extname(fname).toLowerCase())) {
                     videoPath = path.join(itemDir, fname);
                     break;
@@ -552,7 +620,7 @@ function resolveWallpaperItem(
             ? proj.file
             : "index.html";
         const htmlFull = path.resolve(itemDir, htmlRel);
-        if (fs.existsSync(htmlFull) && fs.statSync(htmlFull).isFile()) {
+        if ((await getStat(htmlFull))?.isFile()) {
             webUrl = buildWebEntryUrl(port, itemDir, htmlRel, importedSettings.rawProperties);
         }
     }
@@ -561,14 +629,15 @@ function resolveWallpaperItem(
     let mediaPath = "";
     let fileSize = 0;
 
-    if (videoPath && fs.existsSync(videoPath)) {
+    const videoStat = videoPath ? await getStat(videoPath) : null;
+    if (videoStat?.isFile()) {
         mediaKind = "video";
         mediaPath = videoPath;
-        fileSize = fs.statSync(videoPath).size;
+        fileSize = videoStat.size;
     } else if (webUrl) {
         mediaKind = "web";
         mediaPath = path.resolve(itemDir, typeof proj.file === "string" ? proj.file : "index.html");
-        fileSize = fs.statSync(mediaPath).size;
+        fileSize = (await getStat(mediaPath))?.size || 0;
     }
 
     let slides: string[] | undefined;
@@ -588,12 +657,12 @@ function resolveWallpaperItem(
 
         if (customDir) {
             const targetDir = path.resolve(itemDir, customDir);
-            if ((targetDir === rootBase || isInsideItem(targetDir)) && fs.existsSync(targetDir) && fs.statSync(targetDir).isDirectory()) {
-                const walkSlides = (cur: string, depth: number) => {
+            if ((targetDir === rootBase || isInsideItem(targetDir)) && (await getStat(targetDir))?.isDirectory()) {
+                const walkSlides = async (cur: string, depth: number): Promise<void> => {
                     if (collected.length >= 500 || depth > 3) return;
                     let entries: fs.Dirent[];
                     try {
-                        entries = fs.readdirSync(cur, { withFileTypes: true });
+                        entries = await fs.promises.readdir(cur, { withFileTypes: true });
                     } catch {
                         return;
                     }
@@ -602,20 +671,20 @@ function resolveWallpaperItem(
                         if (ent.name.startsWith(".")) continue;
                         const full = path.join(cur, ent.name);
                         if (ent.isDirectory()) {
-                            walkSlides(full, depth + 1);
+                            await walkSlides(full, depth + 1);
                         } else if (ent.isFile() && IMAGE_EXTS.has(path.extname(ent.name).toLowerCase())) {
                             collected.push(full);
                         }
                     }
                 };
-                walkSlides(targetDir, 0);
+                await walkSlides(targetDir, 0);
                 collected.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
             }
         } else {
             const candidate = singlePreset || (typeof proj.file === "string" ? proj.file.trim() : "") || directFile;
             if (candidate) {
                 const abs = path.resolve(itemDir, candidate);
-                if (isInsideItem(abs) && fs.existsSync(abs) && fs.statSync(abs).isFile() && IMAGE_EXTS.has(path.extname(abs).toLowerCase())) {
+                if (isInsideItem(abs) && IMAGE_EXTS.has(path.extname(abs).toLowerCase()) && (await getStat(abs))?.isFile()) {
                     collected.push(abs);
                 }
             }
@@ -629,16 +698,17 @@ function resolveWallpaperItem(
             if (mediaKind === "unsupported") {
                 mediaKind = "image";
                 mediaPath = collected[0];
-                fileSize = fs.statSync(collected[0]).size;
+                fileSize = (await getStat(collected[0]))?.size || 0;
                 weType = "image";
             }
         }
     }
 
-    if (mediaKind === "unsupported" && previewPath && fs.existsSync(previewPath)) {
+    const previewStat = previewPath ? await getStat(previewPath) : null;
+    if (mediaKind === "unsupported" && previewStat?.isFile()) {
         mediaKind = "image";
         mediaPath = previewPath;
-        fileSize = fs.statSync(previewPath).size;
+        fileSize = previewStat.size;
     }
 
     let sceneLiveUrl: string | undefined;
@@ -654,8 +724,8 @@ function resolveWallpaperItem(
             ? proj.file
             : "scene.json";
         const sceneJsonPath = path.resolve(itemDir, sceneJsonRel);
-        const hasPkg = fs.existsSync(pkgPath);
-        const hasLooseScene = fs.existsSync(sceneJsonPath) && fs.statSync(sceneJsonPath).isFile();
+        const hasPkg = Boolean(pkgStat?.isFile());
+        const hasLooseScene = (await getStat(sceneJsonPath))?.isFile() || false;
 
         if (hasPkg || hasLooseScene) {
             registerAllowedRoots([itemDir]);
@@ -663,7 +733,7 @@ function resolveWallpaperItem(
             if (mediaKind === "unsupported") {
                 mediaKind = "web";
                 mediaPath = hasPkg ? pkgPath : sceneJsonPath;
-                if (fs.existsSync(mediaPath)) fileSize = fs.statSync(mediaPath).size;
+                fileSize = (await getStat(mediaPath))?.size || 0;
             }
         }
 
@@ -732,38 +802,33 @@ function resolveWallpaperItem(
         importedSettings
     };
     if (cacheSig) {
-        setBoundedCache(weResolvedItemCache, normItemDir, { sig: cacheSig, baseItem: builtItem, proj }, 512);
+        setBoundedCache(weResolvedItemCache, normItemDir, { sig: cacheSig, baseItem: builtItem, proj }, 1024);
     }
     return builtItem;
 }
 
-function resolveActiveDirs(selected: Record<string, string>): Set<string> {
-    const dirs = new Set<string>();
-    for (const f of Object.values(selected)) {
-        try {
-            const isDir = fs.existsSync(f) && fs.statSync(f).isDirectory();
-            dirs.add(path.resolve(isDir ? f : path.dirname(f)).toLowerCase());
-        } catch {
-            dirs.add(path.resolve(path.dirname(f)).toLowerCase());
-        }
-    }
-    return dirs;
+async function resolveActiveDirs(selected: Record<string, string>): Promise<Set<string>> {
+    const dirs = await Promise.all(Object.values(selected).map(async filePath => {
+        const stat = await statMaybe(filePath);
+        return path.resolve(stat?.isDirectory() ? filePath : path.dirname(filePath)).toLowerCase();
+    }));
+    return new Set(dirs);
 }
 
-function pickMonitorConfig(
+async function pickMonitorConfig(
     configPath: string | undefined,
     preferredMonitor?: string
-): { monitors: string[]; selected: Record<string, string>; wproperties: Record<string, Record<string, Record<string, any>>>; chosenMonitor: string; activeDirs: Set<string>; } {
+): Promise<{ monitors: string[]; selected: Record<string, string>; wproperties: Record<string, Record<string, Record<string, any>>>; chosenMonitor: string; activeDirs: Set<string>; }> {
     let monitors: string[] = [];
     let selected: Record<string, string> = {};
     let wproperties: Record<string, Record<string, Record<string, any>>> = {};
-    if (configPath && fs.existsSync(configPath)) {
-        ({ monitors, selected, wproperties } = readWeConfig(configPath));
+    if (configPath && (await statMaybe(configPath))?.isFile()) {
+        ({ monitors, selected, wproperties } = await readWeConfigAsync(configPath));
     }
     const chosenMonitor = preferredMonitor && preferredMonitor !== "auto" && selected[preferredMonitor]
         ? preferredMonitor
         : monitors[0] || "";
-    const activeDirs = resolveActiveDirs(selected);
+    const activeDirs = await resolveActiveDirs(selected);
     return { monitors, selected, wproperties, chosenMonitor, activeDirs };
 }
 
@@ -774,12 +839,15 @@ export async function queryActiveWallpaperEngine(
 ): Promise<WallpaperEngineActiveResult> {
     try {
         const discovered = await discoverPaths(customPath);
-        if (!discovered || !discovered.configPath || !fs.existsSync(discovered.configPath)) {
+        if (!discovered?.configPath || !(await statMaybe(discovered.configPath))?.isFile()) {
             return { ok: true, found: false, error: "Wallpaper Engine installation or config.json not found." };
         }
 
-        const stat = fs.statSync(discovered.configPath);
-        if (typeof lastMtime === "number" && lastMtime > 0 && Math.abs(stat.mtimeMs - lastMtime) < 1) {
+        const stat = await statMaybe(discovered.configPath);
+        if (!stat || !Number.isFinite(stat.mtimeMs)) {
+            return { ok: true, found: false, error: "Wallpaper Engine installation or config.json not found." };
+        }
+        if (typeof lastMtime === "number" && Number.isFinite(lastMtime) && lastMtime > 0 && stat.mtimeMs === lastMtime) {
             return {
                 ok: true,
                 found: true,
@@ -790,10 +858,10 @@ export async function queryActiveWallpaperEngine(
         }
 
         const port = await ensureStreamServer();
-        const { monitors, selected, wproperties, chosenMonitor, activeDirs } = pickMonitorConfig(discovered.configPath, preferredMonitor);
+        const { monitors, selected, wproperties, chosenMonitor, activeDirs } = await pickMonitorConfig(discovered.configPath, preferredMonitor);
         const activeEntry = chosenMonitor ? selected[chosenMonitor] : "";
         const item = activeEntry
-            ? resolveWallpaperItem(port, activeEntry, activeDirs, wproperties, chosenMonitor)
+            ? await resolveWallpaperItem(port, activeEntry, activeDirs, wproperties, chosenMonitor)
             : null;
 
         return {
@@ -828,14 +896,19 @@ export async function queryWallpaperEngineLibrary(
         }
 
         const port = await ensureStreamServer();
-        const { monitors, wproperties, chosenMonitor, activeDirs } = pickMonitorConfig(discovered.configPath, preferredMonitor);
+        const { monitors, wproperties, chosenMonitor, activeDirs } = await pickMonitorConfig(discovered.configPath, preferredMonitor);
 
         const seenFolders = new Set<string>();
         const candidateFolders: Array<{ folder: string; id: string; }> = [];
 
         for (const root of discovered.projectDirs) {
-            if (!fs.existsSync(root)) continue;
-            const entries = await fs.promises.readdir(root, { withFileTypes: true });
+            if (!(await statMaybe(root))?.isDirectory()) continue;
+            let entries: fs.Dirent[];
+            try {
+                entries = await fs.promises.readdir(root, { withFileTypes: true });
+            } catch {
+                continue;
+            }
             for (const entry of entries) {
                 if (!entry.isDirectory()) continue;
                 const folder = path.join(root, entry.name);
@@ -846,10 +919,16 @@ export async function queryWallpaperEngineLibrary(
             }
         }
 
-        const resolved = await Promise.all(
-            candidateFolders.map(async ({ folder, id }) => resolveWallpaperItem(port, folder, activeDirs, wproperties, chosenMonitor, id))
-        );
-        const items = resolved.filter((item): item is WallpaperEngineItem => Boolean(item && item.mediaKind !== "unsupported"));
+        const items: WallpaperEngineItem[] = [];
+        let nextCandidate = 0;
+        const workerCount = Math.min(16, candidateFolders.length);
+        await Promise.all(Array.from({ length: workerCount }, async () => {
+            while (nextCandidate < candidateFolders.length) {
+                const candidate = candidateFolders[nextCandidate++];
+                const item = await resolveWallpaperItem(port, candidate.folder, activeDirs, wproperties, chosenMonitor, candidate.id);
+                if (item && item.mediaKind !== "unsupported") items.push(item);
+            }
+        }));
 
         items.sort((a, b) => {
             if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
@@ -901,19 +980,20 @@ export async function resolveWeMediaByPath(
 ): Promise<{ ok: boolean; item?: WallpaperEngineItem | null; streamUrl?: string; error?: string; }> {
     try {
         const discovered = await discoverPaths(customPath);
-        if (!filePath || !fs.existsSync(filePath)) {
+        const stat = filePath ? await statMaybe(filePath) : null;
+        if (!stat) {
             return { ok: false, error: "Synced Wallpaper Engine folder/file no longer exists on disk." };
         }
         const port = await ensureStreamServer();
-        const stat = fs.statSync(filePath);
         if (stat.isDirectory()) {
-            const { wproperties, chosenMonitor, activeDirs } = pickMonitorConfig(discovered?.configPath, preferredMonitor);
-            const item = resolveWallpaperItem(port, filePath, activeDirs, wproperties, chosenMonitor);
+            const { wproperties, chosenMonitor, activeDirs } = await pickMonitorConfig(discovered?.configPath, preferredMonitor);
+            const item = await resolveWallpaperItem(port, filePath, activeDirs, wproperties, chosenMonitor);
             return { ok: Boolean(item), item, streamUrl: item?.sceneFullUrl || item?.streamUrl };
         }
 
         registerAllowedRoots([path.dirname(filePath)]);
-        if (!isAllowedMediaFile(filePath)) {
+        const ext = path.extname(filePath).toLowerCase();
+        if (!stat.isFile() || (!VIDEO_EXTS.has(ext) && !IMAGE_EXTS.has(ext))) {
             return { ok: false, error: "File is not an allowed Wallpaper Engine video or image asset." };
         }
         return { ok: true, streamUrl: buildStreamUrl(port, path.resolve(filePath)) };
@@ -923,7 +1003,7 @@ export async function resolveWeMediaByPath(
 }
 
 async function resolveAllowedWeFolder(folderPath: string, customPath?: string) {
-    if (!folderPath || !fs.existsSync(folderPath)) {
+    if (!folderPath || !await statMaybe(folderPath)) {
         return { ok: false as const, error: "Wallpaper folder not found." };
     }
     const resolved = path.resolve(folderPath);
@@ -951,15 +1031,17 @@ export async function applyToDesktopWallpaperEngine(folderPath: string, customPa
 
         const exe64 = path.join(discovered.installDir, "wallpaper64.exe");
         const exe32 = path.join(discovered.installDir, "wallpaper32.exe");
-        const exePath = fs.existsSync(exe64) ? exe64 : (fs.existsSync(exe32) ? exe32 : "");
+        const exePath = (await statMaybe(exe64))?.isFile()
+            ? exe64
+            : (await statMaybe(exe32))?.isFile() ? exe32 : "";
         if (!exePath) {
             return { ok: false, error: "wallpaper64.exe / wallpaper32.exe not found." };
         }
 
         const projectJson = path.join(resolved, "project.json");
-        let targetFile = fs.existsSync(projectJson) ? projectJson : "";
+        let targetFile = (await statMaybe(projectJson))?.isFile() ? projectJson : "";
         if (!targetFile) {
-            for (const f of fs.readdirSync(resolved)) {
+            for (const f of await fs.promises.readdir(resolved)) {
                 const ext = path.extname(f).toLowerCase();
                 if (VIDEO_EXTS.has(ext) || IMAGE_EXTS.has(ext) || f.toLowerCase() === "index.html") {
                     targetFile = path.join(resolved, f);
