@@ -11,6 +11,9 @@ import {
     ApplicationCommandOptionType,
     findOption
 } from "@api/Commands";
+import { ImageIcon } from "@components/Icons";
+import SettingsPlugin from "@plugins/_core/settings";
+import { removeFromArray } from "@utils/misc";
 import definePlugin from "@utils/types";
 import {
     AccessibilityStore,
@@ -22,7 +25,7 @@ import {
     ThemeStore,
     WindowStore
 } from "@webpack/common";
-import { VideoWallpaperControlDeck } from "./vwControlDeck";
+import { VideoWallpaperControlDeck, WallpaperEngineSettingsPage } from "./vwControlDeck";
 import {
     ensureSdfSvgLenses,
     removeSdfSvgLenses,
@@ -133,6 +136,7 @@ function cleanup() {
     vwState.reducedMotionQuery?.removeEventListener("change", updatePlaybackState);
     vwState.reducedMotionQuery = null;
 
+    removeFromArray(SettingsPlugin.customEntries, e => e.key === "equicord_wallpaper_engine");
     resetStageStateAndDom();
 }
 
@@ -277,6 +281,14 @@ export default definePlugin({
 
     start() {
         vwState.isPluginRunning = true;
+        removeFromArray(SettingsPlugin.customEntries, e => e.key === "equicord_wallpaper_engine");
+        SettingsPlugin.customEntries.push({
+            key: "equicord_wallpaper_engine",
+            title: "Wallpaper Engine",
+            panelTitle: "Wallpaper Engine & Liquid Glass+",
+            Component: WallpaperEngineSettingsPage,
+            Icon: ImageIcon
+        });
         vwState.reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
         vwState.reducedMotionQuery.addEventListener("change", updatePlaybackState);
 

@@ -2,14 +2,21 @@
 
 [English](CHANGELOG.md) • **Tiếng Việt**
 
-## Chưa phát hành — Tái cấu trúc Module, Squircle SDF & Nâng cấp Apple HIG
+## v2.11.0 — Studio Wallpaper Engine trong Equicord Settings, Quang học Prism, Tái cấu trúc Module & Tự Restart
+- **Tích hợp thẳng vào Equicord Settings (`plugins/VideoWallpaper/index.tsx`, `vwControlDeck.tsx`, `vwStudioControls.tsx`)**:
+  - Đăng ký tab **Wallpaper Engine** chuyên biệt ngay dưới mục **Equicord Settings** (`SettingsPlugin.customEntries`) với Studio 4 tab hoàn chỉnh (Workshop + lọc thẻ tag + nút mở thư mục, `Thuộc tính`, `Bộ lọc & Thư viện`, và tab `Cấu hình & Quang học` chỉnh trực tiếp mọi thông số trong Discord).
+  - Trích xuất tag Wallpaper Engine (`weDiscovery.ts`, `nativeTypes.ts`) và bổ sung nút mở thư mục an toàn (`openWallpaperEngineFolder`).
+- **Nâng cấp quang học & Spring Physics học từ Obsidian-Prism (`LiquidGlass-Plus.theme.css`, `QuickCSS-Snippet.css`, `vwGlass.ts`, `vwInteraction.ts`, `styles.css`)**:
+  - Bổ sung ánh sáng định hướng `172deg` (`--lg-sheen`), viền khắc đáy `1px` (`--lg-edge-bottom`), rãnh lõm (`--lg-sunken-inset`), viền tán sắc Prism bám chuột (`--vw-px` / `--vw-py`, mask `1px`) trên khung soạn chat & thẻ Studio kèm fallback `prefers-reduced-motion`, cùng đường cong spring `--lg-spring-indicator`.
+- **Tự động restart sau khi build (`scripts/install-plugin.ps1`)**:
+  - Cập nhật `install-plugin.ps1` chạy `pnpm --config.verify-deps-before-run=false build` ổn định và tự động restart Discord / Equicord qua `Update.exe` sau khi build xong (có cờ `-SkipRestart`).
 - **Tái cấu trúc module plugin (`plugins/VideoWallpaper/`)**:
-  - Tách `index.tsx` (5,654 dòng -> 338 dòng) thành các module chuyên trách (`vwTypes.ts`, `vwPresets.ts`, `vwI18n.ts`, `vwSettings.ts`, `vwState.ts`, `vwGlass.ts`, `vwMediaBridge.ts`, `vwInteraction.ts`, `vwStage.ts`, `vwWeManager.ts`, `vwControlDeck.tsx`).
-  - Tách `native.ts` (3,234 dòng -> 139 dòng) thành các module native chuyên biệt (`nativeTypes.ts`, `texCodec.ts`, `pkgReader.ts`, `mediaServer.ts`, `audioSidecar.ts`, `weDiscovery.ts`, `smtcBridge.ts`), gộp logic trùng lặp khi parse HTTP `Range` & đóng gói PNG, đồng thời xử lý race condition khi khởi động SMTC worker đồng thời.
+  - Tách `index.tsx` (5,654 dòng -> 350 dòng) thành các module chuyên trách (`vwTypes.ts`, `vwPresets.ts`, `vwI18n.ts`, `vwSettings.ts`, `vwState.ts`, `vwGlass.ts`, `vwMediaBridge.ts`, `vwInteraction.ts`, `vwStage.ts`, `vwWeManager.ts`, `vwControlDeck.tsx`, `vwStudioControls.tsx`).
+  - Tách `native.ts` (3,234 dòng -> 147 dòng) thành các module native chuyên biệt (`nativeTypes.ts`, `texCodec.ts`, `pkgReader.ts`, `mediaServer.ts`, `audioSidecar.ts`, `weDiscovery.ts`, `smtcBridge.ts`), gộp logic trùng lặp khi parse HTTP `Range` & đóng gói PNG, đồng thời xử lý race condition khi khởi động SMTC worker đồng thời.
 - **Nâng cấp quang học Liquid Glass & chuẩn Apple HIG**:
   - Nâng cấp `wasm_generate_sdf_lens_rgba` (`plugins/VideoWallpaper/rust-wasm/src/lib.rs`) sang SDF squircle siêu elip $p=4$ liên tục $G^2$ (`sdf_squircle_box`) và dựng lại `texDecoder.wasm` (`14.2 KB`).
   - Bổ sung giảm chói thích ứng cho chế độ `Clear` trên nền sáng (`0.26` thay vì `0.14`) trong `vwGlass.ts`.
-  - Nâng cấp Standalone Glass Shell với ánh sáng định hướng `--lg-light-angle`, viền specular hai cực, mặt nạ mờ mép cuộn và fallback đầy đủ cho `prefers-reduced-transparency` / `prefers-reduced-motion` trong `vwGlass.ts`, `styles.css`, `LiquidGlass-Plus.theme.css` và `QuickCSS-Snippet.css`.
+  - Nâng cấp Standalone Glass Shell với ánh sáng định hướng `--lg-light-angle`, viền specular hai cực, mặt nạ mờ mép cuộn và fallback đầy đủ cho `prefers-reduced-transparency` / `prefers-reduced-motion`.
 - **Dọn dẹp phát hành & tài liệu**: Gỡ `VideoWallpaper-ControlDeck-Demo.mp4` khỏi release `v2.10.1` và cập nhật `README.md`, `README.vi.md`, `docs/ARCHITECTURE.md`, `docs/ARCHITECTURE.vi.md`.
 
 ## v2.10.1 — Việt hóa toàn bộ Setting, Thông báo & Tài liệu Tiếng Việt

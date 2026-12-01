@@ -28,6 +28,7 @@ import {
 } from "./texCodec";
 import {
     discoverPaths,
+    openWeItemFolder,
     queryActiveWallpaperEngine,
     queryWallpaperEngineLibrary,
     readWeConfig,
@@ -135,4 +136,12 @@ export async function generateSdfLensDataUri(
     gravStrength = 0.75
 ): Promise<string | null> {
     return generateSdfLensPngDataUri(width, height, radius, bevel, gravStrength);
+}
+
+export async function openWallpaperEngineFolder(
+    _: IpcMainInvokeEvent,
+    folderPath: string,
+    customPath?: string
+): Promise<{ ok: boolean; error?: string; }> {
+    return openWeItemFolder(folderPath, customPath);
 }

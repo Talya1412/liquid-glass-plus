@@ -52,7 +52,7 @@ flowchart LR
 
 | Component | Role | Tech |
 | --- | --- | --- |
-| `plugins/VideoWallpaper/index.tsx` + `vw*.ts(x)` | Modular renderer controller (`vwStage.ts`, `vwGlass.ts`, `vwMediaBridge.ts`, `vwInteraction.ts`, `vwWeManager.ts`, `vwControlDeck.tsx`, `vwSettings.ts`, `vwState.ts`, `vwI18n.ts`, `vwPresets.ts`, `vwTypes.ts`) handling stage layers, Standalone Glass Shell, Control Deck, ambient canvas, and `/wallpaper` commands | TypeScript + React |
+| `plugins/VideoWallpaper/index.tsx` + `vw*.ts(x)` | Modular renderer controller (`vwStage.ts`, `vwGlass.ts`, `vwMediaBridge.ts`, `vwInteraction.ts`, `vwWeManager.ts`, `vwControlDeck.tsx`, `vwStudioControls.tsx`, `vwSettings.ts`, `vwState.ts`, `vwI18n.ts`, `vwPresets.ts`, `vwTypes.ts`) registering `Wallpaper Engine` directly in `Equicord Settings`, Standalone Glass Shell, Control Deck, pointer-tracking Prism Rims, and `/wallpaper` commands | TypeScript + React |
 | `plugins/VideoWallpaper/native.ts` + native modules | Thin Electron IPC entrypoint delegating to `weDiscovery.ts`, `mediaServer.ts`, `pkgReader.ts`, `texCodec.ts`, `audioSidecar.ts`, `smtcBridge.ts`, and `nativeTypes.ts` | Node.js / Electron |
 | `plugins/VideoWallpaper/rust-wasm/` | `#![no_std]` `wasm32-unknown-unknown` LZ4 + DXT1/DXT3/DXT5/RGBA/RG88/R8 decoder, box downsample, 4096-bucket dominant color + luminance + directional light vector, G² $p=4$ squircle 2D SDF PNG generator, PNG CRC32 | Rust (`14.2 KB` `.wasm`) |
 | `plugins/VideoWallpaper/rust-audio/` | Ephemeral loopback HTTP server + Windows WASAPI loopback 1024-pt FFT (`bass`/`mid`/`treble`/`beat`) + hardware `VK_MEDIA` triggers | Rust + `ole32` / `user32` |

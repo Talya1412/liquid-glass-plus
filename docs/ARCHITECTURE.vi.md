@@ -52,7 +52,7 @@ flowchart LR
 
 | Thành phần | Vai trò | Công nghệ |
 | --- | --- | --- |
-| `plugins/VideoWallpaper/index.tsx` + `vw*.ts(x)` | Bộ điều khiển renderer dạng module (`vwStage.ts`, `vwGlass.ts`, `vwMediaBridge.ts`, `vwInteraction.ts`, `vwWeManager.ts`, `vwControlDeck.tsx`, `vwSettings.ts`, `vwState.ts`, `vwI18n.ts`, `vwPresets.ts`, `vwTypes.ts`) phụ trách lớp phát, **Standalone Glass Shell**, Control Deck, canvas ambient và lệnh `/wallpaper` | TypeScript + React |
+| `plugins/VideoWallpaper/index.tsx` + `vw*.ts(x)` | Bộ điều khiển renderer dạng module (`vwStage.ts`, `vwGlass.ts`, `vwMediaBridge.ts`, `vwInteraction.ts`, `vwWeManager.ts`, `vwControlDeck.tsx`, `vwStudioControls.tsx`, `vwSettings.ts`, `vwState.ts`, `vwI18n.ts`, `vwPresets.ts`, `vwTypes.ts`) gắn tab **Wallpaper Engine** thẳng vào **Equicord Settings**, Kính độc lập, Control Deck, viền Prism bám chuột và lệnh `/wallpaper` | TypeScript + React |
 | `plugins/VideoWallpaper/native.ts` + các module native | Điểm vào Electron IPC gọn nhẹ ủy quyền cho `weDiscovery.ts`, `mediaServer.ts`, `pkgReader.ts`, `texCodec.ts`, `audioSidecar.ts`, `smtcBridge.ts` và `nativeTypes.ts` | Node.js / Electron |
 | `plugins/VideoWallpaper/rust-wasm/` | Bộ giải mã `#![no_std]` `wasm32-unknown-unknown` cho LZ4 + DXT1/DXT3/DXT5/RGBA/RG88/R8, thu nhỏ box, màu chủ đạo 4096 bucket + độ sáng + vector ánh sáng định hướng, tạo PNG SDF squircle $p=4$ liên tục $G^2$, CRC32 PNG | Rust (`.wasm` `14.2 KB`) |
 | `plugins/VideoWallpaper/rust-audio/` | Máy chủ HTTP loopback tạm thời + FFT 1024 điểm từ WASAPI loopback của Windows (`bass`/`mid`/`treble`/`beat`) + điều khiển `VK_MEDIA` phần cứng | Rust + `ole32` / `user32` |

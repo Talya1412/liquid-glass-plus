@@ -7,16 +7,26 @@
 
 .PARAMETER SkipBuild
     Copy plugin files without running `pnpm build`.
+
+.PARAMETER SkipRestart
+    Skip automatically restarting Discord / Equicord after `pnpm build`.
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
     [string]$EquicordDir,
 
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+
+    [switch]$SkipRestart
 )
 
 $ErrorActionPreference = 'Stop'
+
+$rustupCargoBin = Join-Path $env:USERPROFILE '.cargo\bin'
+if ((Test-Path $rustupCargoBin) -and -not ($env:PATH -split ';' | Where-Object { $_ -eq $rustupCargoBin })) {
+    $env:PATH = "$rustupCargoBin;$env:PATH"
+}
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $srcPluginDir = Join-Path $repoRoot 'plugins\VideoWallpaper'
@@ -119,7 +129,7 @@ if (-not $SkipBuild) {
 
     Push-Location $EquicordDir
     try {
-        & $pnpmCmd.Source build
+        & $pnpmCmd.Source --config.verify-deps-before-run=false build
         if ($LASTEXITCODE -ne 0) {
             throw "pnpm build failed with exit code $LASTEXITCODE"
         }
@@ -127,5 +137,52 @@ if (-not $SkipBuild) {
         Pop-Location
     }
 
-    Write-Host 'Equicord build completed cleanly. Restart Discord / Equicord and enable VideoWallpaper in Plugins.' -ForegroundColor Cyan
+    Write-Host 'Equicord build completed cleanly.' -ForegroundColor Cyan
+
+    if (-not $SkipRestart) {
+        $targets = @('Discord', 'DiscordPTB', 'DiscordCanary', 'Equibop')
+        $relaunchList = @()
+
+        foreach ($procName in $targets) {
+            $procs = Get-Process -Name $procName -ErrorAction SilentlyContinue
+            if ($procs) {
+                $exePath = $procs | Where-Object { $_.Path } | Select-Object -First 1 -ExpandProperty Path
+                $relaunchList += [PSCustomObject]@{ Name = $procName; Path = $exePath }
+                $procs | Stop-Process -Force -ErrorAction SilentlyContinue
+            }
+        }
+
+        if ($relaunchList.Count -gt 0) {
+            Start-Sleep -Milliseconds 900
+            $launched = @{}
+            foreach ($item in $relaunchList) {
+                if ($item.Name -like 'Discord*') {
+                    $rootDir = Join-Path $env:LOCALAPPDATA $item.Name
+                    $updateExe = Join-Path $rootDir 'Update.exe'
+                    $exeArg = "$($item.Name).exe"
+                    if ((Test-Path $updateExe) -and -not $launched.ContainsKey($exeArg)) {
+                        Start-Process -FilePath $updateExe -ArgumentList @('--processStart', $exeArg)
+                        $launched[$exeArg] = $true
+                        Write-Host "Restarted $($item.Name) via Update.exe" -ForegroundColor Green
+                    } elseif ($item.Path -and (Test-Path $item.Path) -and -not $launched.ContainsKey($item.Path)) {
+                        Start-Process -FilePath $item.Path
+                        $launched[$item.Path] = $true
+                        Write-Host "Restarted $($item.Name)" -ForegroundColor Green
+                    }
+                } elseif ($item.Path -and (Test-Path $item.Path) -and -not $launched.ContainsKey($item.Path)) {
+                    Start-Process -FilePath $item.Path
+                    $launched[$item.Path] = $true
+                    Write-Host "Restarted $($item.Name)" -ForegroundColor Green
+                }
+            }
+        } else {
+            $defaultUpdateExe = Join-Path $env:LOCALAPPDATA 'Discord\Update.exe'
+            if (Test-Path $defaultUpdateExe) {
+                Start-Process -FilePath $defaultUpdateExe -ArgumentList @('--processStart', 'Discord.exe')
+                Write-Host 'Launched Discord.exe via Update.exe' -ForegroundColor Green
+            } else {
+                Write-Host 'Restart Discord / Equicord manually (no running client detected).' -ForegroundColor Yellow
+            }
+        }
+    }
 }

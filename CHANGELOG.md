@@ -1,13 +1,20 @@
 # Changelog
 
-## Unreleased — Modular Refactor, Squircle SDF & Liquid Glass HIG Upgrades
+## v2.11.0 — Full Equicord Wallpaper Engine Studio, Obsidian-Prism Optics, Modular Refactor & Auto-Restart
+- **Native Equicord Settings Integration (`plugins/VideoWallpaper/index.tsx`, `vwControlDeck.tsx`, `vwStudioControls.tsx`)**:
+  - Registered a dedicated **Wallpaper Engine** tab directly inside **Equicord Settings** (`SettingsPlugin.customEntries`) hosting the full 4-tab Studio (`Wallpaper Engine` Workshop + tag chips + folder open action, `Properties`, `Looks & Library`, and inline `Engine & Optics` studio settings).
+  - Extracted Wallpaper Engine tags (`weDiscovery.ts`, `nativeTypes.ts`) and added safe Explorer folder opening (`openWallpaperEngineFolder`).
+- **Obsidian-Prism Optical & Spring Physics Upgrades (`LiquidGlass-Plus.theme.css`, `QuickCSS-Snippet.css`, `vwGlass.ts`, `vwInteraction.ts`, `styles.css`)**:
+  - Added directional `172deg` top-edge sheen (`--lg-sheen`), `1px` bottom inner etch (`--lg-edge-bottom`), sunken wells (`--lg-sunken-inset`), pointer-tracking `1px` XOR-masked Spectral Prism Rims (`--vw-px` / `--vw-py`) on Discord composer & Studio cards with full `prefers-reduced-motion` fallback, and spring indicator curves (`--lg-spring-indicator`).
+- **Build & Auto-Restart Pipeline (`scripts/install-plugin.ps1`)**:
+  - Updated `install-plugin.ps1` to pass `--config.verify-deps-before-run=false` cleanly to `pnpm build` and automatically restart running Discord / Equicord processes via `Update.exe` (with optional `-SkipRestart`).
 - **Modular Plugin Refactor (`plugins/VideoWallpaper/`)**:
-  - Split `index.tsx` (5,654 lines -> 338 lines) into focused renderer modules (`vwTypes.ts`, `vwPresets.ts`, `vwI18n.ts`, `vwSettings.ts`, `vwState.ts`, `vwGlass.ts`, `vwMediaBridge.ts`, `vwInteraction.ts`, `vwStage.ts`, `vwWeManager.ts`, `vwControlDeck.tsx`).
-  - Split `native.ts` (3,234 lines -> 139 lines) into focused Electron/Node modules (`nativeTypes.ts`, `texCodec.ts`, `pkgReader.ts`, `mediaServer.ts`, `audioSidecar.ts`, `weDiscovery.ts`, `smtcBridge.ts`), consolidating duplicated HTTP `Range` parsing & PNG chunk assembly and fixing concurrent SMTC worker boot races.
+  - Split `index.tsx` (5,654 lines -> 350 lines) into focused renderer modules (`vwTypes.ts`, `vwPresets.ts`, `vwI18n.ts`, `vwSettings.ts`, `vwState.ts`, `vwGlass.ts`, `vwMediaBridge.ts`, `vwInteraction.ts`, `vwStage.ts`, `vwWeManager.ts`, `vwControlDeck.tsx`, `vwStudioControls.tsx`).
+  - Split `native.ts` (3,234 lines -> 147 lines) into focused Electron/Node modules (`nativeTypes.ts`, `texCodec.ts`, `pkgReader.ts`, `mediaServer.ts`, `audioSidecar.ts`, `weDiscovery.ts`, `smtcBridge.ts`), consolidating duplicated HTTP `Range` parsing & PNG chunk assembly and fixing concurrent SMTC worker boot races.
 - **Liquid Glass Optical & Apple HIG Upgrades**:
   - Upgraded Rust WASM `wasm_generate_sdf_lens_rgba` (`plugins/VideoWallpaper/rust-wasm/src/lib.rs`) to a G²-continuous $p=4$ superellipse squircle SDF (`sdf_squircle_box`) and rebuilt `texDecoder.wasm` (`14.2 KB`).
   - Added Clear-mode bright-backdrop adaptive dimming (`0.26` over bright scenes vs `0.14`) in `vwGlass.ts`.
-  - Upgraded Standalone Glass Shell with directional `--lg-light-angle` sheen, dual-lobe specular bevels, scroll-edge feathering masks, and full `prefers-reduced-transparency` / `prefers-reduced-motion` fallbacks across `vwGlass.ts`, `styles.css`, `LiquidGlass-Plus.theme.css`, and `QuickCSS-Snippet.css`.
+  - Upgraded Standalone Glass Shell with directional `--lg-light-angle` sheen, dual-lobe specular bevels, scroll-edge feathering masks, and full `prefers-reduced-transparency` / `prefers-reduced-motion` fallbacks.
 - **Release & Docs Cleanup**: Removed `VideoWallpaper-ControlDeck-Demo.mp4` from `v2.10.1` release assets and updated `README.md`, `README.vi.md`, `docs/ARCHITECTURE.md`, and `docs/ARCHITECTURE.vi.md`.
 
 ## v2.10.1 — Full Vietnamese Localization & Vietnamese Documentation

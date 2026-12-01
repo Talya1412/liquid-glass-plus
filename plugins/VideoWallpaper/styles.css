@@ -1047,8 +1047,144 @@ html.theme-light .vc-vw-hint-inline {
     .vc-vw-preset-card,
     .vc-vw-we-card,
     .vc-vw-shell-pill,
-    .vc-vw-hint-badge {
+    .vc-vw-hint-badge,
+    .vc-vw-setting-card,
+    .vc-vw-prism-rim::before {
         animation: none !important;
         transition-duration: 0.01ms !important;
     }
+    .vc-vw-prism-rim::before {
+        background: linear-gradient(135deg, rgba(76, 141, 246, 0.45), rgba(155, 114, 203, 0.35), rgba(217, 101, 112, 0.25), transparent 65%);
+    }
+}
+
+/* Pointer-tracking Obsidian-Prism specular rim */
+.vc-vw-prism-rim {
+    position: relative;
+}
+
+.vc-vw-prism-rim::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    pointer-events: none;
+    z-index: 5;
+    opacity: 0;
+    background: radial-gradient(
+        220px circle at var(--vw-px, 50%) var(--vw-py, 50%),
+        rgba(255, 255, 255, 0.90) 0%,
+        color-mix(in srgb, var(--dapple-accent, #4c8df6) 80%, #4c8df6) 26%,
+        #9b72cb 54%,
+        #d96570 78%,
+        rgba(242, 184, 75, 0.70) 94%,
+        transparent 100%
+    );
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    mask-composite: exclude;
+    transition: opacity 200ms cubic-bezier(0.22, 1.25, 0.36, 1);
+}
+
+.vc-vw-prism-rim:hover::before,
+.vc-vw-prism-rim:focus-within::before {
+    opacity: 0.72;
+}
+
+/* Equicord Settings Full Wallpaper Engine Studio */
+.vc-vw-studio-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding-bottom: 28px;
+}
+
+.vc-vw-studio-wrap .vc-vw-panel {
+    padding: 18px;
+    gap: 14px;
+}
+
+.vc-vw-studio-wrap .vc-vw-preview-box {
+    max-height: 280px;
+}
+
+.vc-vw-studio-wrap .vc-vw-we-grid {
+    grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+    max-height: 520px;
+    gap: 12px;
+}
+
+.vc-vw-studio-quickbar {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 10px;
+}
+
+.vc-vw-setting-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 11px 13px;
+    border-radius: 13px;
+    corner-shape: squircle;
+    background: var(--lg-card-bg, rgba(255, 255, 255, 0.04));
+    border: 1px solid var(--dp-hairline, rgba(255, 255, 255, 0.11));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 -1px 0 rgba(0, 0, 0, 0.24);
+    transition: border-color 180ms cubic-bezier(0.22, 1.25, 0.36, 1), transform 180ms cubic-bezier(0.22, 1.25, 0.36, 1);
+}
+
+.vc-vw-setting-card:hover {
+    border-color: color-mix(in srgb, var(--dapple-accent, #0a84ff) 48%, rgba(255, 255, 255, 0.2));
+}
+
+.vc-vw-setting-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.vc-vw-setting-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--header-primary);
+}
+
+.vc-vw-setting-desc {
+    font-size: 11px;
+    line-height: 1.35;
+    color: var(--text-muted);
+}
+
+.vc-vw-settings-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(245px, 1fr));
+    gap: 10px;
+}
+
+.vc-vw-tag-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.vc-vw-tag-chip {
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    border: 1px solid var(--dp-hairline, rgba(255, 255, 255, 0.14));
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--text-normal);
+    cursor: pointer;
+    transition: all 160ms cubic-bezier(0.22, 1.25, 0.36, 1);
+}
+
+.vc-vw-tag-chip[data-active="true"] {
+    background: color-mix(in srgb, var(--dapple-accent, #0a84ff) 24%, transparent);
+    border-color: color-mix(in srgb, var(--dapple-accent, #0a84ff) 75%, #fff 20%);
+    color: #fff;
 }

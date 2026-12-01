@@ -79,6 +79,7 @@ export interface WallpaperEngineItem {
     slideIntervalMs?: number | null;
     fileSize: number;
     folderPath: string;
+    tags?: string[];
     isActive: boolean;
     importedSettings: WallpaperEngineImportedSettings;
 }

@@ -200,8 +200,30 @@ export function startLongTaskGuard() {
     }
 }
 
+let lastPrismEl: HTMLElement | null = null;
+let prismLastAt = 0;
+
+function updatePrismRimFromPointer(e: MouseEvent) {
+    const target = e.target;
+    if (!(target instanceof Element)) return;
+    const hit = target.closest('form.form [class*="channelTextArea_"], .vc-vw-prism-rim') as HTMLElement | null;
+    if (!hit) {
+        if (lastPrismEl) lastPrismEl = null;
+        return;
+    }
+    const now = performance.now();
+    if (hit === lastPrismEl && now - prismLastAt < 16) return;
+    lastPrismEl = hit;
+    prismLastAt = now;
+    const rect = hit.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    hit.style.setProperty("--vw-px", `${Math.round(e.clientX - rect.left)}px`);
+    hit.style.setProperty("--vw-py", `${Math.round(e.clientY - rect.top)}px`);
+}
+
 export function handlePointerMoveForScene(e: MouseEvent, overrideButtons?: number) {
     if (!vwState.isPluginRunning || vwState.cachedPaused) return;
+    if (overrideButtons === undefined) updatePrismRimFromPointer(e);
     const parallaxDepth = Number(settings.store.parallaxDepth) || 0;
     const fxMode = (settings.store.cursorFx || "ripple") as string;
     const wantTrail = fxMode === "trail" || fxMode === "both";

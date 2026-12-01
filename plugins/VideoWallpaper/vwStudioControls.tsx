@@ -1,0 +1,479 @@
+/*
+ * Equicord UserPlugin: VideoWallpaper (Inline Settings & Optics Studio Controls)
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+import { Button } from "@components/Button";
+import { React } from "@webpack/common";
+import {
+    ensureSdfSvgLenses,
+    removeSdfSvgLenses,
+    syncDynamicAccent,
+    syncGlassMaterialVars,
+    syncStandaloneShellState
+} from "./vwGlass";
+import { pushCurrentMediaSnapshot, syncAudioSidecarState, syncSceneFrameState } from "./vwMediaBridge";
+import { settings } from "./vwSettings";
+import { kickParallaxLoop, clearFxVisuals } from "./vwInteraction";
+import { apply, updatePlaybackState } from "./vwStage";
+import type { StatusSnapshot } from "./vwTypes";
+import {
+    reapplyCurrentWeWallpaper,
+    resetVisualFilters,
+    syncFromWallpaperEngine,
+    syncWeAutoWatcher,
+    syncWeRotationTimer
+} from "./vwWeManager";
+
+type TranslateFn = (en: string, vi: string) => string;
+
+interface RangeCardProps {
+    label: string;
+    desc: string;
+    value: number;
+    min: number;
+    max: number;
+    step: number;
+    decimals?: number;
+    suffix?: string;
+    onChange: (v: number) => void;
+}
+
+function RangeCard({ label, desc, value, min, max, step, decimals = 2, suffix = "", onChange }: RangeCardProps) {
+    const safeVal = Number.isFinite(value) ? value : min;
+    return (
+        <div className="vc-vw-setting-card vc-vw-prism-rim">
+            <div className="vc-vw-setting-head">
+                <span className="vc-vw-setting-title">{label}</span>
+                <span className="vc-vw-prop-val">{safeVal.toFixed(decimals)}{suffix}</span>
+            </div>
+            <input
+                className="vc-vw-prop-range"
+                type="range"
+                min={min}
+                max={max}
+                step={step}
+                value={safeVal}
+                onChange={e => onChange(Number(e.target.value))}
+            />
+            <span className="vc-vw-setting-desc">{desc}</span>
+        </div>
+    );
+}
+
+interface ToggleCardProps {
+    label: string;
+    desc: string;
+    checked: boolean;
+    onToggle: (next: boolean) => void;
+}
+
+function ToggleCard({ label, desc, checked, onToggle }: ToggleCardProps) {
+    return (
+        <div className="vc-vw-setting-card vc-vw-prism-rim">
+            <div className="vc-vw-setting-head">
+                <span className="vc-vw-setting-title">{label}</span>
+                <button
+                    type="button"
+                    className="vc-vw-prop-switch"
+                    data-checked={checked}
+                    aria-pressed={checked}
+                    aria-label={label}
+                    onClick={() => onToggle(!checked)}
+                />
+            </div>
+            <span className="vc-vw-setting-desc">{desc}</span>
+        </div>
+    );
+}
+
+interface SelectOption<T extends string | number> {
+    label: string;
+    value: T;
+}
+
+function SelectCard<T extends string | number>({
+    label,
+    desc,
+    value,
+    options,
+    onChange
+}: {
+    label: string;
+    desc: string;
+    value: T;
+    options: ReadonlyArray<SelectOption<T>>;
+    onChange: (v: T) => void;
+}) {
+    const idx = Math.max(0, options.findIndex(o => o.value === value || String(o.value) === String(value)));
+    return (
+        <label className="vc-vw-setting-card vc-vw-prism-rim">
+            <div className="vc-vw-setting-head">
+                <span className="vc-vw-setting-title">{label}</span>
+            </div>
+            <select
+                className="vc-vw-prop-select"
+                value={String(idx)}
+                onChange={e => {
+                    const opt = options[Number(e.target.value)];
+                    if (opt) onChange(opt.value);
+                }}
+            >
+                {options.map((opt, i) => (
+                    <option key={`${label}:${i}`} value={String(i)}>{opt.label}</option>
+                ))}
+            </select>
+            <span className="vc-vw-setting-desc">{desc}</span>
+        </label>
+    );
+}
+
+function TextCard({
+    label,
+    desc,
+    value,
+    placeholder,
+    onChange
+}: {
+    label: string;
+    desc: string;
+    value: string;
+    placeholder: string;
+    onChange: (v: string) => void;
+}) {
+    return (
+        <label className="vc-vw-setting-card vc-vw-prism-rim">
+            <span className="vc-vw-setting-title">{label}</span>
+            <input
+                className="vc-vw-prop-input"
+                type="text"
+                placeholder={placeholder}
+                value={value}
+                onChange={e => onChange(e.target.value)}
+            />
+            <span className="vc-vw-setting-desc">{desc}</span>
+        </label>
+    );
+}
+
+/** Full inline Wallpaper Engine & Liquid Glass+ settings studio rendered inside Equicord Settings. */
+export function EngineSettingsTab({ t, s, snap }: { t: TranslateFn; s: any; snap: StatusSnapshot; }) {
+    const monitors = snap.weStatus.monitors || [];
+    const monitorOptions: Array<SelectOption<string>> = [
+        { label: t("Auto (Primary Monitor)", "T\u1EF1 \u0111\u1ED9ng (M\u00E0n ch\u00EDnh)"), value: "auto" },
+        ...monitors.map(m => ({ label: m, value: m }))
+    ];
+
+    return (
+        <div className="vc-vw-surface">
+            <div className="vc-vw-section-header">
+                <span className="vc-vw-section-label">
+                    {t("Liquid Glass+ Material & Obsidian-Prism Optics", "V\u1EADt li\u1EC7u Liquid Glass+ & Quang h\u1ECDc Prism")}
+                </span>
+                <Button variant="secondary" size="xs" onClick={resetVisualFilters}>
+                    {t("Reset Optical Filters", "\u0110\u1EB7t l\u1EA1i b\u1ED9 l\u1ECDc")}
+                </Button>
+            </div>
+
+            <div className="vc-vw-settings-grid">
+                <SelectCard
+                    label={t("Glass Material", "Ch\u1EA5t li\u1EC7u K\u00EDnh")}
+                    desc={t("Regular balances chat legibility; Clear boosts transparency with bright-backdrop protection.", "Regular \u01B0u ti\u00EAn d\u1EC5 \u0111\u1ECDc; Clear t\u0103ng \u0111\u1ED9 trong su\u1ED1t v\u1EDBi l\u1EDBp b\u1EA3o v\u1EC7 n\u1EC1n s\u00E1ng.")}
+                    value={s.glassMaterial || "regular"}
+                    options={[
+                        { label: t("Regular - Balanced Frosted Lens", "Regular - K\u00EDnh m\u1EDD c\u00E2n b\u1EB1ng"), value: "regular" },
+                        { label: t("Clear - High Transparency Media", "Clear - Trong su\u1ED1t cao"), value: "clear" }
+                    ]}
+                    onChange={v => {
+                        settings.store.glassMaterial = v;
+                        syncGlassMaterialVars();
+                    }}
+                />
+                <SelectCard
+                    label={t("Standalone Glass Shell", "K\u00EDnh \u0110\u1ED9c L\u1EADp")}
+                    desc={t("Automatically adds translucent glass panels when no external theme (Dapple / LiquidGlass+) is enabled.", "T\u1EF1 b\u1EADt k\u00EDnh m\u1EDD t\u00EDch h\u1EE3p n\u1EBFu ch\u01B0a b\u1EADt theme k\u00EDnh ngo\u00E0i.")}
+                    value={s.standaloneGlassShell || "auto"}
+                    options={[
+                        { label: t("Auto (Recommended)", "T\u1EF1 \u0111\u1ED9ng (Khuy\u00EAn d\u00F9ng)"), value: "auto" },
+                        { label: t("Force On", "Lu\u00F4n B\u1EADt"), value: "on" },
+                        { label: t("Off (Theme Only)", "T\u1EAFt (Ch\u1EC9 d\u00F9ng theme)"), value: "off" }
+                    ]}
+                    onChange={v => {
+                        settings.store.standaloneGlassShell = v;
+                        syncStandaloneShellState();
+                    }}
+                />
+                <ToggleCard
+                    label={t("Rust WASM SDF Refraction", "Kh\u00FAc x\u1EA1 vi\u1EC1n SDF (Rust)")}
+                    desc={t("Squircle edge refraction lenses on pills & menus (off saves GPU on light rigs).", "Th\u1EA5u k\u00EDnh kh\u00FAc x\u1EA1 vi\u1EC1n cong tr\u00EAn pill & menu.")}
+                    checked={Boolean(s.enableSdfRefraction)}
+                    onToggle={v => {
+                        settings.store.enableSdfRefraction = v;
+                        if (v) void ensureSdfSvgLenses();
+                        else removeSdfSvgLenses();
+                    }}
+                />
+                <ToggleCard
+                    label={t("Dynamic Scheme Accent Sync", "\u0110\u1ED3ng b\u1ED9 m\u00E0u nh\u1EA5n")}
+                    desc={t("Adapts Discord --dapple-accent from Wallpaper Engine color or frame luminance.", "T\u1EF1 l\u1EA5y m\u00E0u nh\u1EA5n t\u1EEB Wallpaper Engine ho\u1EB7c khung h\u00ECnh.")}
+                    checked={Boolean(s.weSyncAccentColor)}
+                    onToggle={v => {
+                        settings.store.weSyncAccentColor = v;
+                        syncDynamicAccent();
+                    }}
+                />
+                <ToggleCard
+                    label={t("Rust Dominant Accent Fallback", "T\u00E1ch m\u00E0u ch\u1EE7 \u0111\u1EA1o b\u1EB1ng Rust")}
+                    desc={t("Uses SIMD Rust color clustering when a wallpaper has no explicit schemecolor.", "D\u00F9ng Rust WASM t\u00E1ch m\u00E0u ch\u1EE7 \u0111\u1EA1o n\u1EBFu scene kh\u00F4ng ghi s\u1EB5n m\u00E0u.")}
+                    checked={Boolean(s.dominantAccentFallback)}
+                    onToggle={v => {
+                        settings.store.dominantAccentFallback = v;
+                        syncDynamicAccent();
+                    }}
+                />
+                <SelectCard
+                    label={t("Cursor Optical FX", "Hi\u1EC7u \u1EE9ng chu\u1ED9t quang h\u1ECDc")}
+                    desc={t("Choose tactile click shockwaves, luminous comet trails, both, or off.", "Ch\u1ECDn s\u00F3ng g\u1EE3n khi click, v\u1EC7t s\u00E1ng \u0111u\u00F4i chu\u1ED9t ho\u1EB7c t\u1EAFt.")}
+                    value={s.cursorFx || "ripple"}
+                    options={[
+                        { label: t("Optical Click Ripple", "S\u00F3ng g\u1EE3n Click"), value: "ripple" },
+                        { label: t("Luminous Comet Trail", "V\u1EC7t sao ch\u1ED5i"), value: "trail" },
+                        { label: t("Ripple + Trail", "C\u1EA3 hai"), value: "both" },
+                        { label: t("Off", "T\u1EAFt"), value: "off" }
+                    ]}
+                    onChange={v => {
+                        settings.store.cursorFx = v;
+                        if (v !== "trail" && v !== "both") clearFxVisuals();
+                    }}
+                />
+                <RangeCard
+                    label={t("3D Parallax Depth", "Chi\u1EC1u s\u00E2u Parallax 3D")}
+                    desc={t("Subtle pointer-driven depth shift (0 = off for best performance).", "D\u1ECBch chuy\u1EC3n chi\u1EC1u s\u00E2u theo chu\u1ED9t (0 = t\u1EAFt).")}
+                    value={Number(s.parallaxDepth) || 0}
+                    min={0}
+                    max={3.5}
+                    step={0.1}
+                    decimals={1}
+                    suffix="x"
+                    onChange={v => {
+                        settings.store.parallaxDepth = v;
+                        if (v <= 0) kickParallaxLoop(0, 0);
+                        apply();
+                    }}
+                />
+                <ToggleCard
+                    label={t("Tactile Click Shockwave", "S\u00F3ng lan khi b\u1EA5m n\u00FAt")}
+                    desc={t("Chromatic glass shockwave ripple on UI buttons & cards.", "S\u00F3ng t\u00E1n s\u1EAFc k\u00EDnh khi b\u1EA5m v\u00E0o n\u00FAt ho\u1EB7c th\u1EBB.")}
+                    checked={Boolean(s.enableClickRipple)}
+                    onToggle={v => { settings.store.enableClickRipple = v; }}
+                />
+            </div>
+
+            <div className="vc-vw-section-header">
+                <span className="vc-vw-section-label">
+                    {t("Backdrop Optics, Framing & Audio", "B\u1ED9 l\u1ECDc n\u1EC1n, Khung h\u00ECnh & \u00C2m thanh")}
+                </span>
+            </div>
+
+            <div className="vc-vw-settings-grid">
+                <RangeCard label={t("Brightness", "\u0110\u1ED9 s\u00E1ng")} desc={t("Lower keeps text crisp over glass.", "Gi\u1EA3m \u0111\u1EC3 ch\u1EEF chat n\u1ED5i b\u1EADt h\u01A1n.")} value={Number(s.brightness)} min={0.2} max={1.3} step={0.05} onChange={v => { settings.store.brightness = v; apply(); }} />
+                <RangeCard label={t("Contrast", "T\u01B0\u01A1ng ph\u1EA3n")} desc={t("Video / backdrop contrast.", "T\u01B0\u01A1ng ph\u1EA3n h\u00ECnh n\u1EC1n.")} value={Number(s.contrast)} min={0.7} max={1.5} step={0.05} onChange={v => { settings.store.contrast = v; apply(); }} />
+                <RangeCard label={t("Saturation", "\u0110\u1ED9 b\u00E3o h\u00F2a m\u00E0u")} desc={t("Color vibrancy (0 = grayscale).", "\u0110\u1ED9 r\u1EF1c m\u00E0u (0 = \u0111en tr\u1EAFng).")} value={Number(s.saturate)} min={0} max={1.8} step={0.05} onChange={v => { settings.store.saturate = v; apply(); }} />
+                <RangeCard label={t("Hue Shift", "Xoay t\u00F4ng m\u00E0u")} desc={t("Shift palette in degrees.", "Xoay b\u1EA3ng m\u00E0u theo \u0111\u1ED9.")} value={Number(s.hueRotate)} min={0} max={360} step={5} decimals={0} suffix="deg" onChange={v => { settings.store.hueRotate = v; apply(); }} />
+                <RangeCard label={t("Pre-Blur", "M\u1EDD n\u1EC1n (Pre-Blur)")} desc={t("Soften busy wallpaper details.", "L\u00E0m d\u1ECBu chi ti\u1EBFt n\u1EC1n g\u1ED1c.")} value={Number(s.blur)} min={0} max={24} step={0.5} decimals={1} suffix="px" onChange={v => { settings.store.blur = v; apply(); }} />
+                <RangeCard label={t("Layer Opacity", "\u0110\u1ED9 hi\u1EC3n th\u1ECB n\u1EC1n")} desc={t("Master opacity of active wallpaper.", "\u0110\u1ED9 \u0111\u1EE5c hi\u1EC3n th\u1ECB h\u00ECnh n\u1EC1n.")} value={Number(s.videoOpacity)} min={0.1} max={1.0} step={0.05} onChange={v => { settings.store.videoOpacity = v; apply(); }} />
+                <RangeCard label={t("Contrast Scrim", "M\u00E0n ph\u1EE7 t\u0103ng t\u01B0\u01A1ng ph\u1EA3n")} desc={t("Extra neutral scrim over wallpaper.", "L\u1EDBp ph\u1EE7 m\u1ECFng gi\u00FAp d\u1EC5 \u0111\u1ECDc h\u01A1n.")} value={Number(s.tintOpacity)} min={0} max={0.65} step={0.02} onChange={v => { settings.store.tintOpacity = v; apply(); }} />
+                <RangeCard label={t("Edge Vignette", "T\u1ED1i vi\u1EC1n m\u00E0n h\u00ECnh")} desc={t("Frames server rail and member sidebar.", "L\u00E0m t\u1ED1i nh\u1EB9 vi\u1EC1n \u0111\u1EC3 thanh b\u00EAn n\u1ED5i b\u1EADt.")} value={Number(s.vignette)} min={0} max={0.7} step={0.02} onChange={v => { settings.store.vignette = v; apply(); }} />
+                <RangeCard label={t("Playback Speed", "T\u1ED1c \u0111\u1ED9 ph\u00E1t")} desc={t("0.5x - 0.8x creates calm ambient motion.", "0.5x - 0.8x t\u1EA1o nh\u1ECBp chuy\u1EC3n \u0111\u1ED9ng \u00EAm.")} value={Number(s.playbackRate)} min={0.25} max={2.0} step={0.05} suffix="x" onChange={v => { settings.store.playbackRate = v; apply(); }} />
+                <RangeCard label={t("Overscan Zoom", "Ph\u00F3ng to (Overscan)")} desc={t("Crop out corner watermarks or black bars.", "C\u1EAFt b\u1ECF vi\u1EC1n \u0111en ho\u1EB7c logo g\u00F3c.")} value={Number(s.scale)} min={1.0} max={1.35} step={0.01} suffix="x" onChange={v => { settings.store.scale = v; apply(); }} />
+                <RangeCard label={t("Wallpaper Volume", "\u00C2m l\u01B0\u1EE3ng h\u00ECnh n\u1EC1n")} desc={t("Background audio volume (0 = muted).", "\u00C2m l\u01B0\u1EE3ng ph\u00E1t t\u1EEB h\u00ECnh n\u1EC1n (0 = t\u1EAFt).")} value={Number(s.wallpaperVolume) || 0} min={0} max={1.0} step={0.05} onChange={v => { settings.store.wallpaperVolume = v; updatePlaybackState(); }} />
+                <SelectCard
+                    label={t("Focal Alignment", "Neo t\u00E2m khung h\u00ECnh")}
+                    desc={t("Which region stays anchored in Cover mode.", "V\u00F9ng h\u00ECnh \u0111\u01B0\u1EE3c gi\u1EEF khi c\u1EAFt Cover.")}
+                    value={s.objectPosition || "center"}
+                    options={[
+                        { label: t("Center", "Gi\u1EEFa"), value: "center" },
+                        { label: t("Top", "Tr\u00EAn"), value: "top" },
+                        { label: t("Bottom", "D\u01B0\u1EDBi"), value: "bottom" },
+                        { label: t("Left", "Tr\u00E1i"), value: "left" },
+                        { label: t("Right", "Ph\u1EA3i"), value: "right" }
+                    ]}
+                    onChange={v => { settings.store.objectPosition = v; apply(); }}
+                />
+                <ToggleCard
+                    label={t("Horizontal Mirror", "L\u1EADt ngang h\u00ECnh")}
+                    desc={t("Flip framing left/right around chat.", "L\u1EADt nh\u00E2n v\u1EADt sang b\u00EAn tho\u00E1ng m\u1EAFt h\u01A1n.")}
+                    checked={Boolean(s.mirror)}
+                    onToggle={v => { settings.store.mirror = v; apply(); }}
+                />
+                <ToggleCard
+                    label={t("Smooth Fade-In", "Hi\u1EC7n m\u01B0\u1EE3t khi t\u1EA3i")}
+                    desc={t("Fade transition after switching wallpapers.", "Chuy\u1EC3n c\u1EA3nh m\u01B0\u1EE3t khi \u0111\u1ED5i h\u00ECnh n\u1EC1n.")}
+                    checked={Boolean(s.fadeTransition)}
+                    onToggle={v => { settings.store.fadeTransition = v; apply(); }}
+                />
+            </div>
+
+            <div className="vc-vw-section-header">
+                <span className="vc-vw-section-label">
+                    {t("WebWallGL Quality, Monitor & Smart Auto-Pause", "Ch\u1EA5t l\u01B0\u1EE3ng WebGL, M\u00E0n h\u00ECnh & T\u1EF1 t\u1EA1m d\u1EEBng")}
+                </span>
+            </div>
+
+            <div className="vc-vw-settings-grid">
+                <SelectCard
+                    label={t("Target WE Monitor", "M\u00E0n h\u00ECnh \u0111\u1ED3ng b\u1ED9 WE")}
+                    desc={t("Choose which monitor config.json reads active wallpapers from.", "Ch\u1ECDn m\u00E0n h\u00ECnh Wallpaper Engine \u0111\u1EC3 \u0111\u1ED3ng b\u1ED9.")}
+                    value={s.weMonitor || "auto"}
+                    options={monitorOptions}
+                    onChange={v => {
+                        settings.store.weMonitor = v;
+                        void syncFromWallpaperEngine({ silent: false, forceRefresh: true });
+                    }}
+                />
+                <SelectCard
+                    label={t("Auto-Rotate Library Timer", "T\u1EF1 xoay v\u00F2ng h\u00ECnh n\u1EC1n")}
+                    desc={t("Cycle through scanned Wallpaper Engine items on a schedule.", "T\u1EF1 \u0111\u1ED5i h\u00ECnh n\u1EC1n trong th\u01B0 vi\u1EC7n WE theo chu k\u1EF3.")}
+                    value={Number(s.weRotationMinutes) || 0}
+                    options={[
+                        { label: t("Off (Manual)", "T\u1EAFt (Th\u1EE7 c\u00F4ng)"), value: 0 },
+                        { label: t("Every 15 Minutes", "M\u1ED7i 15 ph\u00FAt"), value: 15 },
+                        { label: t("Every 30 Minutes", "M\u1ED7i 30 ph\u00FAt"), value: 30 },
+                        { label: t("Every 1 Hour", "M\u1ED7i 1 gi\u1EDD"), value: 60 },
+                        { label: t("Every 3 Hours", "M\u1ED7i 3 gi\u1EDD"), value: 180 }
+                    ]}
+                    onChange={v => {
+                        settings.store.weRotationMinutes = Number(v);
+                        syncWeRotationTimer();
+                    }}
+                />
+                <ToggleCard
+                    label={t("Shuffle Rotation", "X\u00E1o tr\u1ED9n khi \u0111\u1ED5i")}
+                    desc={t("Pick random non-repeating wallpapers during auto-rotation.", "Ch\u1ECDn ng\u1EABu nhi\u00EAn kh\u00F4ng l\u1EB7p khi t\u1EF1 \u0111\u1ED5i.")}
+                    checked={Boolean(s.weRotationShuffle)}
+                    onToggle={v => { settings.store.weRotationShuffle = v; }}
+                />
+                <SelectCard
+                    label={t("WebGL Frame Rate", "Gi\u1EDBi h\u1EA1n FPS WebGL")}
+                    desc={t("Frame rate cap for interactive scenes.", "Gi\u1EDBi h\u1EA1n FPS cho scene WebGL t\u01B0\u01A1ng t\u00E1c.")}
+                    value={Number(s.webglFps) || 60}
+                    options={[
+                        { label: t("60 FPS (Smooth)", "60 FPS (M\u01B0\u1EE3t)"), value: 60 },
+                        { label: t("30 FPS (Balanced)", "30 FPS (C\u00E2n b\u1EB1ng)"), value: 30 },
+                        { label: t("15 FPS (Power Saver)", "15 FPS (Ti\u1EBFt ki\u1EC7m pin)"), value: 15 }
+                    ]}
+                    onChange={v => { settings.store.webglFps = Number(v); syncSceneFrameState(); }}
+                />
+                <SelectCard
+                    label={t("WebGL Render Scale", "T\u1EF7 l\u1EC7 Render WebGL")}
+                    desc={t("Internal canvas resolution multiplier.", "\u0110\u1ED9 ph\u00E2n gi\u1EA3i n\u1ED9i b\u1ED9 c\u1EE7a scene WebGL.")}
+                    value={Number(s.webglRenderScale) || 0}
+                    options={[
+                        { label: t("Auto (Display DPR)", "T\u1EF1 \u0111\u1ED9ng (Theo m\u00E0n h\u00ECnh)"), value: 0 },
+                        { label: "0.75x (Eco)", value: 0.75 },
+                        { label: "1.0x (Standard HD)", value: 1 },
+                        { label: "1.5x (Sharp HiDPI)", value: 1.5 },
+                        { label: "2.0x (Ultra)", value: 2 }
+                    ]}
+                    onChange={v => { settings.store.webglRenderScale = Number(v); syncSceneFrameState(); }}
+                />
+                <SelectCard
+                    label={t("Video Texture Scale", "T\u1EF7 l\u1EC7 texture video")}
+                    desc={t("Resolution scale for video layers inside scenes.", "\u0110\u1ED9 ph\u00E2n gi\u1EA3i texture video b\u00EAn trong scene.")}
+                    value={Number(s.webglVideoTexScale) || 0}
+                    options={[
+                        { label: t("Auto (Adaptive)", "T\u1EF1 \u0111\u1ED9ng"), value: 0 },
+                        { label: "1.0x", value: 1 },
+                        { label: "0.75x", value: 0.75 },
+                        { label: "0.5x", value: 0.5 }
+                    ]}
+                    onChange={v => { settings.store.webglVideoTexScale = Number(v); syncSceneFrameState(); }}
+                />
+                <SelectCard
+                    label={t("Particle Density", "M\u1EADt \u0111\u1ED9 h\u1EA1t hi\u1EC7u \u1EE9ng")}
+                    desc={t("Snow, embers, dust, and bokeh density.", "M\u1EADt \u0111\u1ED9 tuy\u1EBFt, t\u00E0n l\u1EEDa v\u00E0 bokeh.")}
+                    value={s.webglParticles || "high"}
+                    options={[
+                        { label: t("High", "Cao"), value: "high" },
+                        { label: t("Medium", "Trung b\u00ECnh"), value: "medium" },
+                        { label: t("Low", "Th\u1EA5p"), value: "low" },
+                        { label: t("Off", "T\u1EAFt"), value: "off" }
+                    ]}
+                    onChange={v => { settings.store.webglParticles = v; syncSceneFrameState(); }}
+                />
+                <SelectCard
+                    label={t("Post-Processing & Bloom", "H\u1EADu k\u1EF3 & Bloom")}
+                    desc={t("Shader glow and bloom pass quality.", "Ch\u1EA5t l\u01B0\u1EE3ng \u00E1nh s\u00E1ng bloom shader.")}
+                    value={s.webglPostProcessing || "high"}
+                    options={[
+                        { label: t("High", "Cao"), value: "high" },
+                        { label: t("Medium", "Trung b\u00ECnh"), value: "medium" },
+                        { label: t("Low", "Th\u1EA5p"), value: "low" },
+                        { label: t("Off", "T\u1EAFt"), value: "off" }
+                    ]}
+                    onChange={v => { settings.store.webglPostProcessing = v; syncSceneFrameState(); }}
+                />
+                <SelectCard
+                    label={t("Anti-Aliasing", "Kh\u1EED r\u0103ng c\u01B0a")}
+                    desc={t("Edge smoothing for 3D scene layers.", "L\u00E0m m\u1ECBn c\u1EA1nh trong scene WebGL.")}
+                    value={s.webglAntiAliasing || "off"}
+                    options={[
+                        { label: t("Off (Fastest)", "T\u1EAFt (Nhanh nh\u1EA5t)"), value: "off" },
+                        { label: "FXAA", value: "fxaa" },
+                        { label: "MSAA 2x", value: "msaa2" }
+                    ]}
+                    onChange={v => { settings.store.webglAntiAliasing = v; syncSceneFrameState(); }}
+                />
+                <ToggleCard label={t("UI Thread Stall Guard", "B\u1EA3o v\u1EC7 \u0111\u1ED9 m\u01B0\u1EE3t Discord")} desc={t("Briefly throttle WebGL while scrolling fast.", "T\u1EF1 gi\u1EA3m nh\u1ECBp WebGL l\u00FAc cu\u1ED9n chat nhanh.")} checked={Boolean(s.liveUiGuard)} onToggle={v => { settings.store.liveUiGuard = v; }} />
+                <ToggleCard label={t("Allow Scene / Web Wallpapers", "Cho ph\u00E9p Scene / Web WE")} desc={t("Enable full shader & HTML wallpaper playback.", "B\u1EADt h\u1ED7 tr\u1EE3 wallpaper Scene & Web g\u1ED1c.")} checked={Boolean(s.weAllowScenePreview)} onToggle={v => { settings.store.weAllowScenePreview = v; void reapplyCurrentWeWallpaper(true); }} />
+                <ToggleCard label={t("WASAPI Live Audio Sync", "\u0110\u1ED3ng b\u1ED9 nh\u1EA1c WASAPI")} desc={t("Stream real desktop audio spectrum to scenes.", "Truy\u1EC1n ph\u1ED5 \u00E2m thanh Windows v\u00E0o scene.")} checked={Boolean(s.weAudioSync)} onToggle={v => { settings.store.weAudioSync = v; void syncAudioSidecarState(true); }} />
+                <ToggleCard label={t("Now Playing Media Sync", "\u0110\u1ED3ng b\u1ED9 b\u00E0i h\u00E1t \u0111ang ph\u00E1t")} desc={t("Forward Spotify / SMTC track & album art.", "G\u1EEDi t\u00EAn b\u00E0i h\u00E1t & \u1EA3nh b\u00ECa v\u00E0o wallpaper.")} checked={Boolean(s.weMediaSync)} onToggle={v => { settings.store.weMediaSync = v; pushCurrentMediaSnapshot(true); }} />
+                <ToggleCard label={t("Pause When Unfocused", "T\u1EA1m d\u1EEBng khi \u1EA9n Discord")} desc={t("Save GPU when Discord loses window focus.", "Ti\u1EBFt ki\u1EC7m GPU khi b\u1EA1n \u0111ang d\u00F9ng app kh\u00E1c.")} checked={Boolean(s.pauseWhenUnfocused)} onToggle={v => { settings.store.pauseWhenUnfocused = v; updatePlaybackState(); }} />
+                <ToggleCard label={t("Pause In Fullscreen", "T\u1EA1m d\u1EEBng khi Fullscreen")} desc={t("Pause wallpaper during fullscreen streams.", "T\u1EA1m d\u1EEBng khi xem stream ho\u1EB7c video to\u00E0n m\u00E0n.")} checked={Boolean(s.pauseDuringFullscreen)} onToggle={v => { settings.store.pauseDuringFullscreen = v; updatePlaybackState(); }} />
+                <ToggleCard label={t("Pause In Streamer Mode", "T\u1EA1m d\u1EEBng khi Streamer Mode")} desc={t("Hide/pause animated backdrop while streaming.", "T\u1EA1m d\u1EEBng n\u1EC1n \u0111\u1ED9ng khi b\u1EADt ch\u1EBF \u0111\u1ED9 Streamer.")} checked={Boolean(s.pauseDuringStreamerMode)} onToggle={v => { settings.store.pauseDuringStreamerMode = v; updatePlaybackState(); }} />
+                <ToggleCard label={t("Respect Reduce Motion", "Tu\u00E2n th\u1EE7 Gi\u1EA3m chuy\u1EC3n \u0111\u1ED9ng")} desc={t("Follow Windows / Discord Reduce Motion setting.", "T\u1EA1m d\u1EEBng n\u1EBFu h\u1EC7 th\u1ED1ng b\u1EADt Gi\u1EA3m chuy\u1EC3n \u0111\u1ED9ng.")} checked={Boolean(s.respectReducedMotion)} onToggle={v => { settings.store.respectReducedMotion = v; updatePlaybackState(); }} />
+                <SelectCard
+                    label={t("Interface Language", "Ng\u00F4n ng\u1EEF giao di\u1EC7n")}
+                    desc={t("Follow Discord locale or lock English / Ti\u1EBFng Vi\u1EC7t.", "Theo ng\u00F4n ng\u1EEF Discord ho\u1EB7c ch\u1ECDn c\u1ED1 \u0111\u1ECBnh Anh / Vi\u1EC7t.")}
+                    value={s.uiLanguage || "auto"}
+                    options={[
+                        { label: t("Auto (Discord Locale)", "T\u1EF1 \u0111\u1ED9ng (Theo Discord)"), value: "auto" },
+                        { label: "English", value: "en" },
+                        { label: "Ti\u1EBFng Vi\u1EC7t", value: "vi" }
+                    ]}
+                    onChange={v => { settings.store.uiLanguage = v; }}
+                />
+            </div>
+
+            <div className="vc-vw-section-header">
+                <span className="vc-vw-section-label">
+                    {t("Custom URLs & Paths", "URL T\u00F9y ch\u1EC9nh & \u0110\u01B0\u1EDDng d\u1EABn")}
+                </span>
+            </div>
+
+            <div className="vc-vw-settings-grid">
+                <TextCard
+                    label={t("Dark / Fallback Video URL", "URL Video T\u1ED1i / M\u1EB7c \u0111\u1ECBnh")}
+                    desc={t("Used when not overriding via local file or Wallpaper Engine.", "D\u00F9ng khi kh\u00F4ng b\u1EADt video n\u1ED9i b\u1ED9 ho\u1EB7c Wallpaper Engine.")}
+                    value={s.videoUrl || ""}
+                    placeholder="https://.../wallpaper.mp4"
+                    onChange={v => { settings.store.videoUrl = v; }}
+                />
+                <TextCard
+                    label={t("Light Theme Video URL", "URL Video Giao di\u1EC7n S\u00E1ng")}
+                    desc={t("Optional separate video URL when Discord uses Light mode.", "T\u00F9y ch\u1ECDn URL ri\u00EAng khi Discord d\u00F9ng ch\u1EBF \u0111\u1ED9 S\u00E1ng.")}
+                    value={s.lightVideoUrl || ""}
+                    placeholder={t("Leave blank to reuse main URL", "\u0110\u1EC3 tr\u1ED1ng n\u1EBFu d\u00F9ng chung")}
+                    onChange={v => { settings.store.lightVideoUrl = v; }}
+                />
+                <TextCard
+                    label={t("Custom Wallpaper Engine Path", "\u0110\u01B0\u1EDDng d\u1EABn Wallpaper Engine ri\u00EAng")}
+                    desc={t("Path to wallpaper_engine folder or config.json (blank = Steam auto-detect).", "Tr\u1ECF t\u1EDBi th\u01B0 m\u1EE5c wallpaper_engine ho\u1EB7c config.json.")}
+                    value={s.weCustomPath || ""}
+                    placeholder="C:\\Program Files (x86)\\Steam\\steamapps\\common\\wallpaper_engine"
+                    onChange={v => { settings.store.weCustomPath = v; syncWeAutoWatcher(); }}
+                />
+            </div>
+        </div>
+    );
+}

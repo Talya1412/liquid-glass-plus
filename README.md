@@ -63,7 +63,7 @@
     <td width="50%" valign="top">
 
 ### Liquid Glass+ Theme (`themes/`)
-- **Directional Fresnel Rims & Single-Pass Optics**: Curved `1px` `padding-box`/`border-box` diagonal crystal rims (`--lg-fresnel-edge`) tracking `--lg-light-angle`, dual-lobe specular bevels, streamlined `blur() saturate()` tokens, floating chat jump/unread capsules, and pure CSS `drop-shadow` hover highlights.
+- **Directional Fresnel Rims, Sheen & Pointer-Tracking Prism Rim**: Curved `1px` `padding-box`/`border-box` diagonal crystal rims (`--lg-fresnel-edge`), `172deg` directional light sheen (`--lg-sheen`), bottom inner etch (`--lg-edge-bottom`), zero-layout-recalc pointer-tracking Spectral Prism Rim (`--vw-px` / `--vw-py`) on composer & studio cards, plus spring indicator curves (`--lg-spring-indicator`).
 - **Regular & Clear Materials (`glassMaterial`)**: Balanced `Regular` frosted lens vs high-transparency `Clear` media glass with Rust WASM frame luminance hysteresis (`0.45` / `0.60`).
 - **Zero-Paint-Churn & Clean Clipping**: Nested backdrop-filter readback removed from message hover bars (`buttonsInner_`), zero idle keyframe/box-shadow loops, progressive scroll-edge blur behind chat headers, cleanly clipped rounded `.panels_` / nameplates, and `lg-fade-in` popouts.
 - **Dark, Darker, Midnight & Light Parity**: Balanced contrast tokens across all Discord themes plus Expression Picker and Profile Popout polish.
@@ -72,13 +72,14 @@
     <td width="50%" valign="top">
 
 ### VideoWallpaper Plugin (`plugins/VideoWallpaper/`)
+- **Full Wallpaper Engine Studio in Equicord Settings**: Registers a dedicated **Wallpaper Engine** tab right inside **Equicord Settings** (next to *Equicord*, *Plugins*, *Themes*) with full-page Workshop browsing, tag filters, monitor switcher, open-in-Explorer action, live Scene Properties, Look Presets, and an inline **Engine & Optics** studio tab.
 - **Live WebGL, Video, GIF & Web Scenes**: Runs Steam Wallpaper Engine `scene.pkg` / `scene.json` wallpapers interactively via **WebWallGL v3.1.1**, preserving click pulses (`>= 20ms`), mouse wheels, and smart focus handback.
 - **Hybrid Rust Core**:
   - [`texDecoder.wasm`](plugins/VideoWallpaper/rust-wasm/src/lib.rs) (`14.2 KB`, `#![no_std]`): Accelerates `LZ4` + `DXT1`/`DXT3`/`DXT5`/`RGBA`/`RG88`/`R8`, box downsampling, 4096-bucket dominant-color, luminance & directional light-angle extraction, G²-continuous $p=4$ superellipse squircle 2D SDF lens PNG generation, and PNG CRC32.
   - [`vw-audio-sidecar.exe`](plugins/VideoWallpaper/rust-audio/src/main.rs): Captures desktop `WASAPI` loopback + 1024-pt Hann FFT (`bass`/`mid`/`treble`/`beat`) and drives hardware `VK_MEDIA_*` keys.
 - **GPU-First Runtime & Controls**: Offscreen `48x27` `ctx.filter` ambient `contain` backdrop (`filter: none` in DOM), `1.0x`-capped Auto WebGL DPR, LongTask `liveUiGuard`, modal occlusion throttling, conditional WE properties (`weCond.ts`), and `/wallpaper` commands.
 - **Standalone Glass Shell & Accessibility**: `VideoWallpaper` works on vanilla Discord/Equicord with **no extra theme**. When no external glass theme (Dapple / LiquidGlass-Plus) is detected, it makes Discord's app frame transparent and adds single-pass frosted glass panels with directional `--lg-light-angle` sheen, dual-lobe specular bevels, scroll-edge masks, Clear-mode bright-backdrop dimming, and `prefers-reduced-transparency` / `prefers-reduced-motion` fallbacks. Setting `standaloneGlassShell`: `auto` (default) / `on` / `off`.
-- **Hover Guides & Full Vietnamese UI**: Every Control Deck button, mode, look preset and section shows a hover tooltip explaining what it does. Switch between **EN / VI** live from the Control Deck header (`uiLanguage`: `auto` / `en` / `vi`) — covers Control Deck controls, all 47 setting descriptions/labels, tooltips, status pills, toast alerts, toolbox menu actions, `/wallpaper` slash commands, and documentation ([README.vi.md](README.vi.md), [ARCHITECTURE.vi.md](docs/ARCHITECTURE.vi.md), [CHANGELOG.vi.md](CHANGELOG.vi.md)).
+- **Hover Guides & Full Vietnamese UI**: Every Control Deck button, mode, look preset and section shows a hover tooltip explaining what it does. Switch between **EN / VI** live from the Control Deck header (`uiLanguage`: `auto` / `en` / `vi`) — covers Control Deck & Settings Studio controls, all setting descriptions/labels, tooltips, status pills, toast alerts, toolbox menu actions, `/wallpaper` slash commands, and documentation ([README.vi.md](README.vi.md), [ARCHITECTURE.vi.md](docs/ARCHITECTURE.vi.md), [CHANGELOG.vi.md](CHANGELOG.vi.md)).
 
     </td>
   </tr>
@@ -102,7 +103,7 @@ Grab **`VideoWallpaper-Win64-vX.Y.Z.zip`** (or the full **`LiquidGlass-Plus-vX.Y
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\install-plugin.ps1 -EquicordDir "C:\path\to\Equicord"
 ```
-Restart Discord / Equicord and enable **`VideoWallpaper`** in **Settings -> Plugins -> VideoWallpaper**.
+Discord / Equicord automatically restarts after `pnpm build` (pass `-SkipRestart` to skip auto-restart). Then enable **`VideoWallpaper`** in **Settings -> Plugins -> VideoWallpaper**, or open **Equicord Settings -> Wallpaper Engine** directly for the full Studio!
 
 > **Note:** [`scripts/install-plugin.ps1`](scripts/install-plugin.ps1) automatically builds `texDecoder.wasm` and `vw-audio-sidecar.exe` when `cargo` + `wasm32-unknown-unknown` / Windows GNU toolchain are present. Without Cargo, prebuilt binaries can still be used from Releases or fallback mode runs cleanly.
 

@@ -63,7 +63,7 @@
     <td width="50%" valign="top">
 
 ### Theme Liquid Glass+ (`themes/`)
-- **Viền Fresnel theo hướng sáng & quang học một lớp**: viền pha lê chéo cong `1px` (`padding-box`/`border-box`, `--lg-fresnel-edge`) bám theo `--lg-light-angle`, viền bóng kép, token `blur() saturate()` gọn nhẹ, nút nhảy tin nhắn / chưa đọc nổi dạng viên thuốc, hiệu ứng hover bằng `drop-shadow` thuần CSS.
+- **Viền Fresnel theo hướng sáng, Ánh xiên & Viền Prism bám chuột**: viền pha lê chéo cong `1px` (`--lg-fresnel-edge`), ánh sáng định hướng `172deg` (`--lg-sheen`), viền khắc đáy (`--lg-edge-bottom`), viền tán sắc Prism bám vị trí chuột (`--vw-px` / `--vw-py`) không gây reflow trên khung chat & thẻ Studio, kèm đường cong spring (`--lg-spring-indicator`).
 - **Chất liệu Thường & Trong (`glassMaterial`)**: thấu kính mờ cân bằng `Regular` hoặc kính media trong suốt cao `Clear`, dùng độ trễ (hysteresis) độ sáng khung hình do Rust WASM tính (`0.45` / `0.60`).
 - **Không giật hình & cắt viền sạch**: bỏ backdrop-filter lồng nhau ở thanh hover tin nhắn (`buttonsInner_`), không có vòng lặp keyframe/box-shadow lúc rảnh, làm mờ dần ở mép cuộn sau tiêu đề chat, bo gọn `.panels_` / nameplate, popout `lg-fade-in`.
 - **Đồng nhất Dark, Darker, Midnight & Light**: cân bằng độ tương phản trên mọi theme Discord, kèm tinh chỉnh Expression Picker và Profile Popout.
@@ -72,13 +72,14 @@
     <td width="50%" valign="top">
 
 ### Plugin VideoWallpaper (`plugins/VideoWallpaper/`)
+- **Wallpaper Engine Studio ngay trong Equicord Settings**: tích hợp tab **Wallpaper Engine** riêng ngay dưới mục **Equicord Settings** (cùng hàng *Equicord*, *Plugins*, *Themes*) chứa đầy đủ thư viện Workshop, lọc theo thẻ tag, đổi màn hình, mở thư mục nhanh, thuộc tính WE live, Look Preset và tab **Cấu hình & Quang học**.
 - **Scene Live WebGL, Video, GIF & Web**: chạy tương tác các hình nền Steam Wallpaper Engine `scene.pkg` / `scene.json` qua **WebWallGL v3.1.1**, giữ nguyên xung click (`>= 20ms`), cuộn chuột và cơ chế trả focus thông minh.
 - **Lõi Rust kết hợp**:
   - [`texDecoder.wasm`](plugins/VideoWallpaper/rust-wasm/src/lib.rs) (`14.2 KB`, `#![no_std]`): tăng tốc `LZ4` + `DXT1`/`DXT3`/`DXT5`/`RGBA`/`RG88`/`R8`, thu nhỏ ảnh dạng box, trích màu chủ đạo 4096 bucket, độ sáng & góc sáng định hướng, tạo PNG thấu kính SDF squircle siêu elip $p=4$ liên tục $G^2$ và CRC32 cho PNG.
   - [`vw-audio-sidecar.exe`](plugins/VideoWallpaper/rust-audio/src/main.rs): bắt âm thanh loopback `WASAPI` của máy + FFT Hann 1024 điểm (`bass`/`mid`/`treble`/`beat`) và điều khiển phím media phần cứng `VK_MEDIA_*`.
 - **Runtime ưu tiên GPU & điều khiển**: nền ambient `contain` kích thước `48x27` dùng `ctx.filter` ngoài màn hình (`filter: none` trong DOM), DPR WebGL Auto giới hạn `1.0x`, `liveUiGuard` theo LongTask, giảm tải khi có modal che, thuộc tính WE có điều kiện (`weCond.ts`) và lệnh `/wallpaper`.
 - **Kính độc lập (Standalone Glass Shell) & Hỗ trợ truy cập**: `VideoWallpaper` chạy được trên Discord/Equicord gốc, **không cần theme nào khác**. Khi không phát hiện theme kính bên ngoài (Dapple / LiquidGlass-Plus), plugin tự làm khung Discord trong suốt và thêm các panel kính mờ một lớp có ánh sáng định hướng `--lg-light-angle`, viền specular hai cực, làm mờ dần mép cuộn, giảm chói tự động cho chế độ `Clear` trên nền sáng và fallback cho `prefers-reduced-transparency` / `prefers-reduced-motion`. Setting `standaloneGlassShell`: `auto` (mặc định) / `on` / `off`.
-- **Hướng dẫn khi trỏ chuột & giao diện Tiếng Việt**: mọi nút, chế độ, look preset và mục trong Control Deck đều có tooltip giải thích. Đổi nhanh **EN / VI** ngay trên header Control Deck (setting `uiLanguage`: `auto` / `en` / `vi`). Mô tả các setting, menu toolbox, lệnh `/wallpaper`, thông báo toast và trạng thái đều có Tiếng Việt.
+- **Hướng dẫn khi trỏ chuột & giao diện Tiếng Việt**: mọi nút, chế độ, look preset và mục trong Control Deck đều có tooltip giải thích. Đổi nhanh **EN / VI** ngay trên header Control Deck (setting `uiLanguage`: `auto` / `en` / `vi`). Mô tả các setting, Settings Studio, menu toolbox, lệnh `/wallpaper`, thông báo toast và trạng thái đều có Tiếng Việt.
 
     </td>
   </tr>
@@ -102,7 +103,7 @@ Tải **`VideoWallpaper-Win64-vX.Y.Z.zip`** (hoặc bản đầy đủ **`Liquid
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\install-plugin.ps1 -EquicordDir "C:\duong\dan\toi\Equicord"
 ```
-Khởi động lại Discord / Equicord rồi bật **`VideoWallpaper`** tại **Settings -> Plugins -> VideoWallpaper**.
+Discord / Equicord sẽ **tự động khởi động lại** ngay sau khi `pnpm build` xong (thêm `-SkipRestart` nếu muốn tắt). Sau đó bật **`VideoWallpaper`** tại **Settings -> Plugins -> VideoWallpaper**, hoặc mở thẳng **Equicord Settings -> Wallpaper Engine**!
 
 > **Lưu ý:** [`scripts/install-plugin.ps1`](scripts/install-plugin.ps1) tự dựng `texDecoder.wasm` và `vw-audio-sidecar.exe` khi máy có `cargo` + toolchain `wasm32-unknown-unknown` / Windows GNU. Nếu không có Cargo, bạn vẫn dùng được bản dựng sẵn từ Releases, hoặc plugin chạy ở chế độ dự phòng bình thường.
 

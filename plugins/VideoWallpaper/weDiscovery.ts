@@ -492,6 +492,9 @@ function resolveWallpaperItem(
         }
     }
     const title = String(proj.title || id).trim();
+    const tags = Array.isArray(proj.tags)
+        ? proj.tags.filter((x: unknown): x is string => typeof x === "string" && x.trim().length > 0).map(x => x.trim())
+        : undefined;
     const previewPath = findPreviewFile(itemDir, typeof proj.preview === "string" ? proj.preview : undefined);
     const hasAnimatedPreview = checkAnimatedGif(previewPath);
     const importedSettings = extractImportedWeSettings(proj, wpropertiesMap[normItemDir], monitor);
@@ -688,6 +691,7 @@ function resolveWallpaperItem(
         slideIntervalMs,
         fileSize,
         folderPath: itemDir,
+        tags,
         isActive: activeDirSet.has(normItemDir),
         importedSettings
     };
@@ -863,6 +867,30 @@ export async function resolveWeMediaByPath(
             return { ok: false, error: "File is not an allowed Wallpaper Engine video or image asset." };
         }
         return { ok: true, streamUrl: buildStreamUrl(port, path.resolve(filePath)) };
+    } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+}
+
+export async function openWeItemFolder(folderPath: string, customPath?: string): Promise<{ ok: boolean; error?: string; }> {
+    try {
+        if (!folderPath || !fs.existsSync(folderPath)) {
+            return { ok: false, error: "Wallpaper folder not found." };
+        }
+        const resolved = path.resolve(folderPath);
+        const discovered = await discoverPaths(customPath);
+        const allowed = discovered?.allowedRoots || [];
+        const isAllowed = allowed.some(root => {
+            const nr = path.resolve(root);
+            const rel = path.relative(nr, resolved);
+            return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+        });
+        if (!isAllowed) {
+            return { ok: false, error: "Path outside discovered Wallpaper Engine directories." };
+        }
+        const { shell } = await import("electron");
+        const errMsg = await shell.openPath(resolved);
+        return errMsg ? { ok: false, error: errMsg } : { ok: true };
     } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }

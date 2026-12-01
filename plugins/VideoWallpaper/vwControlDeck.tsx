@@ -17,7 +17,8 @@ import { getLocalizedLookCopy, LOOK_PRESETS } from "./vwPresets";
 import { settings } from "./vwSettings";
 import { apply, buildFilterCss, buildScrimStyle, buildTransformCss, resolveTargetMedia, scheduleWarmVideo } from "./vwStage";
 import { applyFilterValues, formatBytes, getSnapshot, hexToRgbTriplet, notifyUi, rgbTripletToHex, statusListeners, vwState } from "./vwState";
-import { PLUGIN_SOURCE_URL, REPO_URL, type FitMode, type FocalPosition, type StandaloneMode, type StatusSnapshot } from "./vwTypes";
+import { EngineSettingsTab } from "./vwStudioControls";
+import { Native, PLUGIN_SOURCE_URL, REPO_URL, type FitMode, type FocalPosition, type StandaloneMode, type StatusSnapshot } from "./vwTypes";
 import {
     activateLibraryPreset,
     applyWallpaperEngineItem,
@@ -186,6 +187,8 @@ function WeLibraryTab({
     weLoading,
     weFilter,
     setWeFilter,
+    weTag,
+    setWeTag,
     weSearch,
     setWeSearch,
     loadWeLibrary,
@@ -198,28 +201,39 @@ function WeLibraryTab({
     weLoading: boolean;
     weFilter: "all" | "animated" | "video";
     setWeFilter: (v: "all" | "animated" | "video") => void;
+    weTag: string;
+    setWeTag: (v: string) => void;
     weSearch: string;
     setWeSearch: (v: string) => void;
     loadWeLibrary: (silent?: boolean) => Promise<void>;
     sceneModeTooltips: Record<"webgl" | "living" | "animated" | "static", string>;
 }) {
-    const { filteredWeItems, weVideoCount, weAnimCount } = React.useMemo(() => {
+    const { filteredWeItems, weVideoCount, weAnimCount, topTags } = React.useMemo(() => {
         const q = weSearch.trim().toLowerCase();
         const filtered: WallpaperEngineItem[] = [];
+        const tagCounts = new Map<string, number>();
         let videoCount = 0;
         let animCount = 0;
         for (const item of weItems) {
+            if (Array.isArray(item.tags)) {
+                for (const tg of item.tags) tagCounts.set(tg, (tagCounts.get(tg) || 0) + 1);
+            }
             const isNative60 = item.weType === "video" || item.hasEmbeddedMp4 || item.mediaKind === "web" || Boolean(item.sceneLiveUrl);
             const isAnyAnimated = isNative60 || item.hasAnimatedPreview;
             if (isNative60) videoCount++;
             if (isAnyAnimated) animCount++;
             if (weFilter === "video" && !isNative60) continue;
             if (weFilter === "animated" && !isAnyAnimated) continue;
+            if (weTag && (!item.tags || !item.tags.includes(weTag))) continue;
             if (q && !item.title.toLowerCase().includes(q) && !item.id.includes(q)) continue;
             filtered.push(item);
         }
-        return { filteredWeItems: filtered, weVideoCount: videoCount, weAnimCount: animCount };
-    }, [weItems, weFilter, weSearch]);
+        const sortedTags = Array.from(tagCounts.entries())
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 12)
+            .map(([tag]) => tag);
+        return { filteredWeItems: filtered, weVideoCount: videoCount, weAnimCount: animCount, topTags: sortedTags };
+    }, [weItems, weFilter, weTag, weSearch]);
 
     const hasNative = Boolean(vwState) && (typeof VencordNative !== "undefined" && Boolean((VencordNative as any)?.pluginHelpers?.VideoWallpaper?.getActiveWallpaperEngine));
 
@@ -302,11 +316,27 @@ function WeLibraryTab({
                         </Button>
                     </VwTipWrap>
                     {snap.weOverride && (
-                        <VwTipWrap text={t("Stop using the Wallpaper Engine override and fall back to your local video or video URL.", "Tho\u00E1t ch\u1EBF \u0111\u1ED9 Wallpaper Engine v\u00E0 quay l\u1EA1i video n\u1ED9i b\u1ED9 ho\u1EB7c URL m\u1EB7c \u0111\u1ECBnh.")}>
-                            <Button variant="dangerSecondary" size="xs" onClick={() => void clearWeOverride(false)}>
-                                {t("Exit WE", "Tho\u00E1t WE")}
-                            </Button>
-                        </VwTipWrap>
+                        <>
+                            <VwTipWrap text={t("Open this wallpaper's Steam Workshop folder in Explorer.", "M\u1EDF th\u01B0 m\u1EE5c ch\u1EE9a h\u00ECnh n\u1EC1n n\u00E0y trong File Explorer.")}>
+                                <Button
+                                    variant="secondary"
+                                    size="xs"
+                                    onClick={() => {
+                                        if (!snap.weOverride?.folderPath || !Native?.openWallpaperEngineFolder) return;
+                                        void Native.openWallpaperEngineFolder(snap.weOverride.folderPath, s.weCustomPath).then(r => {
+                                            if (!r?.ok && r?.error) showToast({ text: r.error, variant: "critical" });
+                                        });
+                                    }}
+                                >
+                                    {t("Folder", "Th\u01B0 m\u1EE5c")}
+                                </Button>
+                            </VwTipWrap>
+                            <VwTipWrap text={t("Stop using the Wallpaper Engine override and fall back to your local video or video URL.", "Tho\u00E1t ch\u1EBF \u0111\u1ED9 Wallpaper Engine v\u00E0 quay l\u1EA1i video n\u1ED9i b\u1ED9 ho\u1EB7c URL m\u1EB7c \u0111\u1ECBnh.")}>
+                                <Button variant="dangerSecondary" size="xs" onClick={() => void clearWeOverride(false)}>
+                                    {t("Exit WE", "Tho\u00E1t WE")}
+                                </Button>
+                            </VwTipWrap>
+                        </>
                     )}
                 </div>
             </div>
@@ -383,6 +413,30 @@ function WeLibraryTab({
                     </Button>
                 </VwTipWrap>
             </div>
+
+            {topTags.length > 0 && (
+                <div className="vc-vw-tag-row">
+                    <button
+                        type="button"
+                        className="vc-vw-tag-chip"
+                        data-active={!weTag}
+                        onClick={() => setWeTag("")}
+                    >
+                        {t("All Tags", "T\u1EA5t c\u1EA3 th\u1EBB")}
+                    </button>
+                    {topTags.map(tag => (
+                        <button
+                            key={tag}
+                            type="button"
+                            className="vc-vw-tag-chip"
+                            data-active={weTag === tag}
+                            onClick={() => setWeTag(weTag === tag ? "" : tag)}
+                        >
+                            {tag}
+                        </button>
+                    ))}
+                </div>
+            )}
 
             {weItems.length > 0 ? (
                 <div className="vc-vw-we-grid vc-vw-scroll">
@@ -748,17 +802,18 @@ function LooksLibraryTab({
     );
 }
 
-export function VideoWallpaperControlDeck() {
+export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean; } = {}) {
     const fileInputRef = React.useRef<HTMLInputElement>(null);
     const importInputRef = React.useRef<HTMLInputElement>(null);
     const previewVideoRef = React.useRef<HTMLVideoElement>(null);
     const [presetName, setPresetName] = React.useState("");
     const [isDragging, setIsDragging] = React.useState(false);
-    const [activeTab, setActiveTab] = React.useState<"we" | "props" | "looks">("we");
+    const [activeTab, setActiveTab] = React.useState<"we" | "props" | "looks" | "engine">("we");
     const [weLoading, setWeLoading] = React.useState(false);
     const [weItems, setWeItems] = React.useState<WallpaperEngineItem[]>([]);
     const [weScannedOnce, setWeScannedOnce] = React.useState(false);
     const [weFilter, setWeFilter] = React.useState<"all" | "animated" | "video">("all");
+    const [weTag, setWeTag] = React.useState("");
     const [weSearch, setWeSearch] = React.useState("");
     const [modalLinksEl, setModalLinksEl] = React.useState<HTMLElement | null>(null);
     const panelRef = React.useRef<HTMLDivElement | null>(null);
@@ -776,18 +831,38 @@ export function VideoWallpaperControlDeck() {
         "hueRotate",
         "videoOpacity",
         "playbackRate",
+        "wallpaperVolume",
         "scale",
         "mirror",
         "fitMode",
         "objectPosition",
+        "fadeTransition",
+        "pauseWhenUnfocused",
+        "pauseDuringFullscreen",
+        "pauseDuringStreamerMode",
+        "respectReducedMotion",
         "paused",
         "weAutoSync",
         "weAllowScenePreview",
         "weSceneMode",
         "webglFps",
         "webglRenderScale",
+        "webglVideoTexScale",
+        "webglParticles",
+        "webglPostProcessing",
+        "webglAntiAliasing",
         "weSyncAccentColor",
         "weAudioSync",
+        "weMediaSync",
+        "weRotationMinutes",
+        "weRotationShuffle",
+        "parallaxDepth",
+        "cursorFx",
+        "liveUiGuard",
+        "dominantAccentFallback",
+        "glassMaterial",
+        "enableSdfRefraction",
+        "enableClickRipple",
         "weMonitor",
         "weCustomPath",
         "standaloneGlassShell",
@@ -962,8 +1037,8 @@ export function VideoWallpaperControlDeck() {
     const modalThemeClass = getTheme() !== Theme.Light ? "dark" : "light";
 
     return (
-        <div ref={panelRef} className="vc-vw-panel">
-            {modalLinksEl && ReactDOM.createPortal(
+        <div ref={panelRef} className={`vc-vw-panel${studio ? " vc-vw-prism-rim" : ""}`}>
+            {!studio && modalLinksEl && ReactDOM.createPortal(
                 <>
                     <Tooltip text={t("Website", "Trang web")}>
                         {props => (
@@ -1230,6 +1305,15 @@ export function VideoWallpaperControlDeck() {
                         </button>
                     )}
                 </Tooltip>
+                {studio && (
+                    <Tooltip text={t("Tune Liquid Glass+ material (Regular / Clear), SDF refraction, parallax, WebGL quality, monitors, and auto-pause.", "Tinh ch\u1EC9nh k\u00EDnh Regular / Clear, kh\u00FAc x\u1EA1 SDF, parallax, ch\u1EA5t l\u01B0\u1EE3ng WebGL, m\u00E0n h\u00ECnh v\u00E0 t\u1EF1 t\u1EA1m d\u1EEBng.")}>
+                        {tooltipProps => (
+                            <button {...tooltipProps} type="button" role="tab" className="vc-vw-tab" data-active={activeTab === "engine"} aria-selected={activeTab === "engine"} onClick={() => setActiveTab("engine")}>
+                                <span>{t("Engine & Optics", "C\u1EA5u h\u00ECnh & Quang h\u1ECDc")}</span>
+                            </button>
+                        )}
+                    </Tooltip>
+                )}
             </div>
 
             {activeTab === "we" && (
@@ -1241,6 +1325,8 @@ export function VideoWallpaperControlDeck() {
                     weLoading={weLoading}
                     weFilter={weFilter}
                     setWeFilter={setWeFilter}
+                    weTag={weTag}
+                    setWeTag={setWeTag}
                     weSearch={weSearch}
                     setWeSearch={setWeSearch}
                     loadWeLibrary={loadWeLibrary}
@@ -1272,11 +1358,24 @@ export function VideoWallpaperControlDeck() {
                 />
             )}
 
+            {studio && activeTab === "engine" && (
+                <EngineSettingsTab t={t} s={s} snap={snap} />
+            )}
+
             <div className="vc-vw-footer">
                 <span className="vc-vw-footer-meta">
                     VideoWallpaper + Liquid Glass+ | {vwState.gpuAdapterSummary || "WebWallGL Engine (MIT)"}{vwState.isSoftwareWebGl ? t(" [Software GPU]", " [GPU ph\u1EA7n m\u1EC1m]") : ""}
                 </span>
             </div>
+        </div>
+    );
+}
+
+/** Dedicated full-page Wallpaper Engine Studio registered inside Equicord Settings. */
+export function WallpaperEngineSettingsPage() {
+    return (
+        <div className="vc-vw-studio-wrap">
+            <VideoWallpaperControlDeck studio />
         </div>
     );
 }
