@@ -64,7 +64,7 @@ interface FilteredWeLibraryItem {
     favorite: boolean;
 }
 
-const WeLibraryCard = React.memo(function WeLibraryCard({
+function WeLibraryCard({
     prepared,
     favorite,
     selected,
@@ -120,7 +120,12 @@ const WeLibraryCard = React.memo(function WeLibraryCard({
             )}
         </Tooltip>
     );
-});
+}
+
+let cachedMemoWeLibraryCard: React.ComponentType<React.ComponentProps<typeof WeLibraryCard>> | null = null;
+function getMemoWeLibraryCard() {
+    return cachedMemoWeLibraryCard || (cachedMemoWeLibraryCard = React.memo(WeLibraryCard));
+}
 
 function VwHintBadge({ text, label }: { text: string; label?: string; }) {
     return (
@@ -621,15 +626,18 @@ function WeLibraryTab({
             {weItems.length > 0 ? (
                 <>
                     <div className="vc-vw-we-grid vc-vw-scroll" onScroll={handleGridScroll}>
-                        {filteredWeItems.slice(0, visibleCount).map(({ prepared, favorite }) => (
-                            <WeLibraryCard
-                                key={prepared.item.folderPath}
-                                prepared={prepared}
-                                favorite={favorite}
-                                selected={selectedFolderKey === prepared.folderLower}
-                                t={t}
-                            />
-                        ))}
+                        {filteredWeItems.slice(0, visibleCount).map(({ prepared, favorite }) => {
+                            const CardComp = getMemoWeLibraryCard();
+                            return (
+                                <CardComp
+                                    key={prepared.item.folderPath}
+                                    prepared={prepared}
+                                    favorite={favorite}
+                                    selected={selectedFolderKey === prepared.folderLower}
+                                    t={t}
+                                />
+                            );
+                        })}
                     </div>
                     {filteredWeItems.length > visibleCount && (
                         <div className="vc-vw-actions">
@@ -657,26 +665,29 @@ function WeLibraryTab({
     );
 }
 
-const MemoWeLibraryTab = React.memo(WeLibraryTab, (prev, next) =>
-    prev.t === next.t
-    && prev.weItems === next.weItems
-    && prev.weLoading === next.weLoading
-    && prev.weFilter === next.weFilter
-    && prev.weTag === next.weTag
-    && prev.weSearch === next.weSearch
-    && prev.setWeFilter === next.setWeFilter
-    && prev.setWeTag === next.setWeTag
-    && prev.setWeSearch === next.setWeSearch
-    && prev.loadWeLibrary === next.loadWeLibrary
-    && prev.sceneModeTooltips === next.sceneModeTooltips
-    && prev.favoriteKey === next.favoriteKey
-    && prev.weStatusKey === next.weStatusKey
-    && prev.weOverrideKey === next.weOverrideKey
-    && prev.selectedFolderKey === next.selectedFolderKey
-    && prev.snap.activeAccentColor === next.snap.activeAccentColor
-    && prev.snap.audioSyncAvailable === next.snap.audioSyncAvailable
-    && prev.snap.audioSyncRunning === next.snap.audioSyncRunning
-);
+let cachedMemoWeLibraryTab: React.ComponentType<React.ComponentProps<typeof WeLibraryTab>> | null = null;
+function getMemoWeLibraryTab() {
+    return cachedMemoWeLibraryTab || (cachedMemoWeLibraryTab = React.memo(WeLibraryTab, (prev, next) =>
+        prev.t === next.t
+        && prev.weItems === next.weItems
+        && prev.weLoading === next.weLoading
+        && prev.weFilter === next.weFilter
+        && prev.weTag === next.weTag
+        && prev.weSearch === next.weSearch
+        && prev.setWeFilter === next.setWeFilter
+        && prev.setWeTag === next.setWeTag
+        && prev.setWeSearch === next.setWeSearch
+        && prev.loadWeLibrary === next.loadWeLibrary
+        && prev.sceneModeTooltips === next.sceneModeTooltips
+        && prev.favoriteKey === next.favoriteKey
+        && prev.weStatusKey === next.weStatusKey
+        && prev.weOverrideKey === next.weOverrideKey
+        && prev.selectedFolderKey === next.selectedFolderKey
+        && prev.snap.activeAccentColor === next.snap.activeAccentColor
+        && prev.snap.audioSyncAvailable === next.snap.audioSyncAvailable
+        && prev.snap.audioSyncRunning === next.snap.audioSyncRunning
+    ));
+}
 
 function WePropertiesTab({
     t,
@@ -1502,12 +1513,14 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
                 </Tooltip>
             </div>
 
-            {activeTab === "we" && (
-                <MemoWeLibraryTab
-                    t={t}
-                    snap={snap}
-                    s={settings.store}
-                    favoriteKey={favoriteKey}
+            {activeTab === "we" && (() => {
+                const WeTabComp = getMemoWeLibraryTab();
+                return (
+                    <WeTabComp
+                        t={t}
+                        snap={snap}
+                        s={settings.store}
+                        favoriteKey={favoriteKey}
                     weStatusKey={weStatusKey}
                     weOverrideKey={weOverrideKey}
                     selectedFolderKey={selectedFolderKey}
@@ -1519,10 +1532,11 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
                     setWeTag={setWeTag}
                     weSearch={weSearch}
                     setWeSearch={setWeSearch}
-                    loadWeLibrary={loadWeLibrary}
-                    sceneModeTooltips={sceneModeTooltips}
-                />
-            )}
+                        loadWeLibrary={loadWeLibrary}
+                        sceneModeTooltips={sceneModeTooltips}
+                    />
+                );
+            })()}
 
             {activeTab === "workshop" && (
                 <SteamWorkshopTab

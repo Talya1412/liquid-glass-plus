@@ -560,7 +560,6 @@ export function syncWeRotationTimer() {
 export async function loadStoredData() {
     const gen = ++vwState.loadGeneration;
     let storedWe: StoredWeOverride | null = null;
-    if (vwState.isPluginRunning) apply();
     try {
         const [stored, lib, weStored, propOverrides, favList] = await Promise.all([
             DataStore.get<StoredLocalVideo>(LOCAL_VIDEO_KEY),
@@ -604,7 +603,9 @@ export async function loadStoredData() {
     }
 
     if (!vwState.isPluginRunning || gen !== vwState.loadGeneration) return;
-    apply();
+    if (!storedWe?.folderPath || vwState.localBlobUrl || vwState.activeWeStreamUrl) {
+        apply();
+    }
 
     if (storedWe && (storedWe.folderPath || storedWe.mediaPath) && Native?.resolveWallpaperEngineMediaUrl) {
         const storedFolder = storedWe.folderPath.toLowerCase();
@@ -641,12 +642,17 @@ export async function loadStoredData() {
             } else if (resolved.ok && resolved.streamUrl) {
                 vwState.activeWeStreamUrl = resolved.streamUrl;
             } else {
+                apply();
                 return;
             }
             syncSlideTimer();
             syncDynamicAccent();
             apply();
-        }).catch(() => {});
+        }).catch(() => {
+            if (vwState.isPluginRunning && gen === vwState.loadGeneration && !vwState.currentActiveSource) {
+                apply();
+            }
+        });
     }
 
     if (Native?.getActiveWallpaperEngine && vwState.isPluginRunning) {

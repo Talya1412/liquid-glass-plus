@@ -1,6 +1,6 @@
 /**
  * @name Liquid Glass+
- * @description Tactile macOS Liquid Glass+ UI upgrade (curved Fresnel crystal bevels, Rust-extracted directional lighting, adaptive caustic vibrancy, single-pass frosted optics, Regular/Clear materials, and VideoWallpaper integration).
+ * @description Tactile macOS Liquid Glass+ UI upgrade (100% standalone transparent panels, curved Fresnel crystal bevels, Rust-extracted directional lighting, single-pass frosted optics, Regular/Clear materials, and VideoWallpaper integration).
  * @author Talya1412
  * @version 3.0.0
  * @website https://github.com/Talya1412/liquid-glass-plus
@@ -8,28 +8,32 @@
  * @updateUrl https://raw.githubusercontent.com/Talya1412/liquid-glass-plus/main/themes/LiquidGlass-Plus.theme.css
  */
 
+@import url("https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap");
+
 /* ==========================================================================
-   Liquid Glass+ v3.0.0 - Standalone Discord glass foundation
-   Self-contained tokens, transparent app frame, floating panels and glass optics
+   Liquid Glass+ v3.0.0 - 100% Standalone Liquid Glass UI + Optical Enhancements
+   Zero external base theme dependencies. Pure --lg-* design tokens.
    ========================================================================== */
 
-/* 01. Shared knobs, typography, geometry, motion and materials */
-:root,
-html:root {
-  --lg-accent: #0071e3;
-  --lg-gap: 9px;
-  --lg-corners: 22px;
-  --lg-wallpaper: none;
-  --lg-blur-scale: 1;
-  --lg-dim: 0;
-  --lg-light-angle: 135deg;
-  --lg-canvas: #0d1420;
+:root {
+  --lg-accent: #0071e3; /* buttons, selected rows and links; text on it turns black or white to stay readable */
+  --lg-gap: 9px; /* space between the floating panels */
+  --lg-corners: 22px; /* roundness of the floating panels */
+}
+
+:root {
+  /* Type. Apple's San Francisco wherever the device has it. Its licence doesn't allow it to be bundled
+     or hosted, so everywhere else Inter, the closest free match, stands in. Current SF Pro files
+     install as "SF Pro", older ones as "SF Pro Text" and "SF Pro Display". */
   --lg-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro", "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --lg-font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro", "Inter", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --lg-font-mono: "SF Mono", ui-monospace, "Cascadia Mono", "Cascadia Code", Menlo, Consolas, monospace;
 
+  /* Geometry. Corners are concentric: inner radius = outer radius - inset.
+     Squircle radii are about 1.4x a round radius for the same visual curve. */
+  
   --lg-topbar: 36px;
-  --lg-r-panel: var(--lg-corners);
+  --lg-r-panel: var(--lg-corners); /* glass stays round: Chromium clips backdrop-filter to a round corner and ignores corner-shape */
   --lg-r-sheet: calc(var(--lg-corners) + 2px);
   --lg-r-card: calc(var(--lg-corners) - 2px);
   --lg-r-row: 12px;
@@ -38,126 +42,73 @@ html:root {
   --lg-r-menu-row: 9px;
   --lg-capsule: 999px;
 
+  /* Motion: real springs (damping ratio / response), sampled into linear().
+     Generated, never hand-tuned. */
   --lg-spring: linear(0, 0.017 2.2%, 0.059 4.4%, 0.15 7.8%, 0.463 17.8%, 0.608 23.3%, 0.721 28.9%, 0.805 34.4%, 0.876 41.1%, 0.928 48.9%, 0.968 60%, 0.992 77.8%, 1);
-  --lg-spring-t: 490ms;
+  --lg-spring-t: 490ms; /* 1.0 / 0.35: hover, reposition, selection */
   --lg-snap: linear(0, 0.017 2.2%, 0.06 4.4%, 0.152 7.8%, 0.467 17.8%, 0.612 23.3%, 0.724 28.9%, 0.808 34.4%, 0.878 41.1%, 0.93 48.9%, 0.969 60%, 0.992 77.8%, 1);
-  --lg-snap-t: 310ms;
+  --lg-snap-t: 310ms; /* 1.0 / 0.22: press, small state changes */
   --lg-sheet-ease: linear(0, 0.016 2.2%, 0.056 4.4%, 0.148 7.8%, 0.516 18.9%, 0.642 23.3%, 0.745 27.8%, 0.826 32.2%, 0.899 37.8%, 0.954 44.4%, 0.988 52.2%, 1.005 64.4%, 1);
-  --lg-sheet-t: 455ms;
-  --lg-spring-indicator: cubic-bezier(0.22, 1.25, 0.36, 1);
-  --lg-curve-snappy: cubic-bezier(0.05, 0.9, 0.1, 1.05);
-  --lg-curve-slash: cubic-bezier(0.5, 0, 0.1, 1);
-  --lg-curve-bounce: cubic-bezier(0.5, 0, 0.1, 1.05);
-  --lg-t-fast: 140ms;
-  --lg-t-med: 240ms;
-  --lg-t-slow: 360ms;
+  --lg-sheet-t: 455ms; /* 0.85 / 0.34: menus and sheets arriving */
 
+  /* Discord's Saturation slider: 1 is normal, 0 is grey. */
   --lg-sat: var(--saturation-factor, 1);
+
+  /* One accent, the same everywhere. The default #0071E3 is AA: 4.70:1 with white. HIG #0088FF is only 3.52:1. */
   --lg-brand: hsl(from var(--lg-accent) h calc(s * var(--lg-sat)) l);
-  --lg-brand-hover: color-mix(in srgb, var(--lg-brand), black 8%);
-  --lg-brand-selected: color-mix(in srgb, var(--lg-brand), black 10%);
-  --lg-on-accent: oklch(from var(--lg-brand) clamp(0, (0.62 - l) * 1000, 1) 0 0);
-  --lg-badge: hsl(from #e0252b h calc(s * var(--lg-sat)) l);
+  --lg-brand-hover: color-mix(in srgb, var(--lg-brand), black 8%); /* hover deepens: Apple's lighter #0077ED drops white text to 4.3:1 */
+  --lg-brand-selected: color-mix(in srgb, var(--lg-brand), black 10%); /* deepened so white text keeps 4.5:1 under the gloss */
+  --lg-on-accent: oklch(from var(--lg-brand) clamp(0, (0.62 - l) * 1000, 1) 0 0); /* white on a deep accent, black on a pale one */
+  --lg-badge: hsl(from #e0252b h calc(s * var(--lg-sat)) l); /* AA: 4.70:1 with white. HIG red is only 3.57:1. */
+
   --lg-selected-bg: linear-gradient(rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0)), var(--lg-brand-selected);
   --lg-selected-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.42), 0 1px 3px rgba(0, 0, 0, 0.2);
-
-  --lg-dim-panel: 1;
-  --lg-dim-content: 1;
-  --lg-lift-panel: 1;
-  --lg-lift-content: 1;
-  --lg-panel-filter: blur(calc(12px * var(--lg-blur-scale))) saturate(calc(2.1 * var(--lg-sat)));
-  --lg-dock-filter: blur(calc(10px * var(--lg-blur-scale))) saturate(calc(2.1 * var(--lg-sat)));
-  --lg-content-filter: blur(calc(14px * var(--lg-blur-scale))) saturate(calc(1.95 * var(--lg-sat)));
-  --lg-control-filter: blur(calc(4px * var(--lg-blur-scale))) saturate(calc(1.7 * var(--lg-sat)));
-  --lg-control-filter-tall: blur(calc(8px * var(--lg-blur-scale))) saturate(calc(1.8 * var(--lg-sat)));
-  --lg-chip-filter: blur(calc(8px * var(--lg-blur-scale))) saturate(calc(1.8 * var(--lg-sat)));
-  --lg-btn-filter: none;
-  --lg-menu-filter: blur(calc(16px * var(--lg-blur-scale))) saturate(calc(2 * var(--lg-sat)));
-  --lg-sheet-filter: blur(calc(14px * var(--lg-blur-scale))) saturate(calc(1.9 * var(--lg-sat)));
-
-  --lg-panel-bg: rgba(18, 22, 32, 0.84);
-  --lg-dock-bg: rgba(16, 20, 30, 0.88);
-  --lg-content-bg: rgba(18, 22, 32, 0.9);
-  --lg-control-bg: rgba(28, 33, 46, 0.82);
   --lg-chip-bg: var(--lg-panel-bg);
-  --lg-composer-bg: rgba(26, 31, 44, 0.88);
-  --lg-menu-bg: rgba(22, 26, 38, 0.94);
-  --lg-sheet-bg: rgba(20, 24, 36, 0.95);
-  --lg-backdrop-bg: var(--lg-content-bg);
-  --lg-code-bg: rgba(6, 8, 14, 0.34);
-  --lg-label: #f5f5f7;
-  --lg-label-2: rgba(240, 240, 250, 0.8);
-  --lg-label-3: rgba(240, 240, 250, 0.7);
-  --lg-label-4: rgba(240, 240, 250, 0.26);
-  --lg-fill-1: rgba(120, 120, 128, 0.36);
-  --lg-fill-2: rgba(120, 120, 128, 0.32);
-  --lg-fill-3: rgba(120, 120, 128, 0.24);
-  --lg-fill-4: rgba(120, 120, 128, 0.18);
-  --lg-link: hsl(from var(--lg-brand) h s 59%);
-  --lg-tint: hsl(from var(--lg-brand) h s 55%);
-  --lg-red: hsl(from #ff4245 h calc(s * var(--lg-sat)) l);
-  --lg-red-text: hsl(from #ff6961 h calc(s * var(--lg-sat)) l);
-  --lg-orange: hsl(from #ff9230 h calc(s * var(--lg-sat)) l);
-  --lg-orange-text: var(--lg-orange);
-  --lg-green: hsl(from #30d158 h calc(s * var(--lg-sat)) l);
-  --lg-green-text: var(--lg-green);
-  --lg-code-keyword: #fc5fa3;
-  --lg-code-string: #fc6a5d;
-  --lg-code-number: #d0bf69;
-  --lg-code-comment: #a1a1a6;
-  --lg-name-filter: none;
-  --lg-scrim: rgba(0, 0, 0, 0.42);
-  --lg-hairline: rgba(255, 255, 255, 0.1);
-  --lg-edge: rgba(10, 10, 16, 0.92);
-  --lg-surface-1: rgba(44, 44, 54, 0.64);
-  --lg-surface-2: rgba(44, 44, 54, 0.74);
-  --lg-surface-3: rgba(44, 44, 54, 0.84);
-  --lg-panel-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.16), inset 0 1px 0.5px rgba(255, 255, 255, 0.26);
-  --lg-content-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.12), inset 0 1px 0.5px rgba(255, 255, 255, 0.2);
-  --lg-chip-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.24), inset 0 1px 1px rgba(255, 255, 255, 0.4), inset 0 -1px 1px rgba(255, 255, 255, 0.1);
-  --lg-depth-low: 0 1px 3px rgba(0, 0, 0, 0.2);
-  --lg-depth-mid: 0 8px 20px rgba(0, 0, 0, 0.28);
-  --lg-depth-high: 0 16px 48px rgba(0, 0, 0, 0.5);
-  --lg-control-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.24), inset 0 1px 1px rgba(255, 255, 255, 0.4), inset 0 -1px 1px rgba(255, 255, 255, 0.1), var(--lg-depth-mid);
-  --lg-menu-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.22), inset 0 1px 0.5px rgba(255, 255, 255, 0.3), var(--lg-depth-high);
-  --lg-sheet-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.2), inset 0 1px 0.5px rgba(255, 255, 255, 0.26), 0 30px 90px rgba(0, 0, 0, 0.6);
-  --lg-sheen: linear-gradient(172deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0) 38%);
-  --lg-edge-bottom: inset 0 -1px 0 rgba(0, 0, 0, 0.3);
-  --lg-sunken-inset: inset 0 1px 0 rgba(0, 0, 0, 0.45), inset 0 2px 6px -2px rgba(0, 0, 0, 0.52);
-  --lg-fresnel-edge: linear-gradient(var(--lg-light-angle), rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.14) 24%, rgba(255, 255, 255, 0.03) 50%, color-mix(in srgb, var(--lg-brand) 26%, rgba(255, 255, 255, 0.1)) 78%, rgba(255, 255, 255, 0.34) 100%);
-  --lg-card-bg: var(--lg-sheen), linear-gradient(var(--lg-light-angle), rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.03) 50%, rgba(255, 255, 255, 0.09));
-  --lg-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38), inset 0 -0.8px 0 rgba(255, 255, 255, 0.12), var(--lg-edge-bottom), var(--lg-depth-low);
+  --lg-chip-filter: var(--lg-panel-filter);
+  --lg-backdrop-bg: var(--lg-content-bg); /* behind sheets like Settings */
+  --lg-code-bg: var(--lg-fill-4);
+
+  /* Lens filters are generated by build.mjs for each control height. */
+  --lg-control-filter: var(--lg-lens-tool, blur(0)) blur(4px) saturate(calc(1.8 * var(--lg-sat)));
+  --lg-control-filter-tall: var(--lg-lens-composer, blur(0)) blur(8px) saturate(calc(1.8 * var(--lg-sat)));
 }
 
-/* 02. Semantic palettes for light and dark appearance */
+/* --------------------------------------------------------------------------
+   Foundations, one set per appearance
+   -------------------------------------------------------------------------- */
 html.theme-light {
   color-scheme: light;
+  --lg-wallpaper: none;
   --lg-canvas: #dfe8f4;
-  --lg-solid-canvas: #fff;
+  /* Solid surfaces, for Reduce Transparency and the No Blur flavour. */
+  --lg-solid-canvas: #ffffff;
   --lg-solid-panel: #f5f5f7;
-  --lg-solid-content: #fff;
-  --lg-solid-control: #fff;
+  --lg-solid-content: #ffffff;
+  --lg-solid-control: #ffffff;
   --lg-solid-menu: #f8f8fa;
   --lg-label: #1d1d1f;
+  /* Raised from HIG's 0.6 / 0.3, which only pass AA on pure white. */
   --lg-label-2: rgba(30, 30, 40, 0.92);
   --lg-label-3: rgba(30, 30, 40, 0.84);
-  --lg-label-4: rgba(30, 30, 40, 0.3);
+  --lg-label-4: rgba(30, 30, 40, 0.3); /* decorative only, never for text */
   --lg-fill-1: rgba(120, 120, 128, 0.2);
   --lg-fill-2: rgba(120, 120, 128, 0.16);
   --lg-fill-3: rgba(120, 120, 128, 0.12);
   --lg-fill-4: rgba(120, 120, 128, 0.08);
-  --lg-link: hsl(from var(--lg-brand) h s 35%);
+  --lg-link: hsl(from var(--lg-brand) h s 35%); /* AA on glass, including the darkest wallpaper band */
   --lg-tint: hsl(from var(--lg-brand) h s 50%);
   --lg-red: hsl(from #ff383c h calc(s * var(--lg-sat)) l);
-  --lg-red-text: hsl(from #c00012 h calc(s * var(--lg-sat)) l);
+  --lg-red-text: hsl(from #c00012 h calc(s * var(--lg-sat)) l); /* AA, including on a translucent menu over a dimmed page */
   --lg-orange: hsl(from #ff8d28 h calc(s * var(--lg-sat)) l);
-  --lg-orange-text: hsl(from #8f4700 h calc(s * var(--lg-sat)) l);
   --lg-green: hsl(from #34c759 h calc(s * var(--lg-sat)) l);
+  /* The fills above are too pale to read as text on light glass. These are as dark as the red text. */
+  --lg-orange-text: hsl(from #8f4700 h calc(s * var(--lg-sat)) l);
   --lg-green-text: hsl(from #0f6b2c h calc(s * var(--lg-sat)) l);
   --lg-code-keyword: #8f2f88;
   --lg-code-string: #a81510;
   --lg-code-number: #2023b8;
   --lg-code-comment: #4c5a66;
+  /* Role colours are picked for dark mode. This deepens them on light glass and keeps each hue. */
   --lg-name-filter: brightness(0.62) saturate(1.6);
   --lg-scrim: rgba(40, 50, 90, 0.2);
   --lg-hairline: rgba(60, 60, 67, 0.14);
@@ -165,22 +116,25 @@ html.theme-light {
   --lg-surface-1: rgba(255, 255, 255, 0.72);
   --lg-surface-2: rgba(255, 255, 255, 0.82);
   --lg-surface-3: rgba(255, 255, 255, 0.9);
+  /* Glass highlights on a light surface */
+  /* Docked panels get rim light only: Discord clips what falls outside them, so a soft shadow would end in a hard line. */
   --lg-panel-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.6), inset 0 1px 0.5px rgba(255, 255, 255, 0.9);
   --lg-content-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.5), inset 0 1px 0.5px rgba(255, 255, 255, 0.7);
   --lg-chip-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.7), inset 0 1px 1px rgba(255, 255, 255, 0.95);
+  /* Three depths: resting on a surface, a floating control and a menu. Discord's own shadows map to these. */
   --lg-depth-low: 0 1px 3px rgba(40, 50, 90, 0.12);
   --lg-depth-mid: 0 8px 20px rgba(40, 50, 90, 0.14);
   --lg-depth-high: 0 16px 48px rgba(40, 50, 90, 0.22);
   --lg-control-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.7), inset 0 1px 1px rgba(255, 255, 255, 0.95), var(--lg-depth-mid);
   --lg-menu-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.7), inset 0 1px 0.5px rgba(255, 255, 255, 0.95), 0 0 0 0.5px rgba(0, 0, 0, 0.07), var(--lg-depth-high);
   --lg-sheet-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.7), inset 0 1px 0.5px rgba(255, 255, 255, 0.95), 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 30px 90px rgba(40, 50, 90, 0.3);
-  --lg-code-bg: rgba(255, 255, 255, 0.5);
 }
-html.theme-dark,
-html.theme-darker,
-html.theme-midnight {
+
+html.theme-dark, html.theme-darker, html.theme-midnight {
   color-scheme: dark;
+  --lg-wallpaper: none;
   --lg-canvas: #0d1420;
+  /* Solid surfaces, for Reduce Transparency and the No Blur flavour. */
   --lg-solid-canvas: #1c1c1e;
   --lg-solid-panel: #2a2a2d;
   --lg-solid-content: #1c1c1e;
@@ -189,18 +143,19 @@ html.theme-midnight {
   --lg-label: #f5f5f7;
   --lg-label-2: rgba(240, 240, 250, 0.8);
   --lg-label-3: rgba(240, 240, 250, 0.7);
-  --lg-label-4: rgba(240, 240, 250, 0.26);
+  --lg-label-4: rgba(240, 240, 250, 0.26); /* decorative only, never for text */
   --lg-fill-1: rgba(120, 120, 128, 0.36);
   --lg-fill-2: rgba(120, 120, 128, 0.32);
   --lg-fill-3: rgba(120, 120, 128, 0.24);
   --lg-fill-4: rgba(120, 120, 128, 0.18);
-  --lg-link: hsl(from var(--lg-brand) h s 59%);
+  --lg-link: hsl(from var(--lg-brand) h s 59%); /* AA on #1C1C1E */
   --lg-tint: hsl(from var(--lg-brand) h s 55%);
   --lg-red: hsl(from #ff4245 h calc(s * var(--lg-sat)) l);
   --lg-red-text: hsl(from #ff6961 h calc(s * var(--lg-sat)) l);
   --lg-orange: hsl(from #ff9230 h calc(s * var(--lg-sat)) l);
-  --lg-orange-text: var(--lg-orange);
   --lg-green: hsl(from #30d158 h calc(s * var(--lg-sat)) l);
+  /* On dark glass the fills are already brighter than the red text, so they read as they are. */
+  --lg-orange-text: var(--lg-orange);
   --lg-green-text: var(--lg-green);
   --lg-code-keyword: #fc5fa3;
   --lg-code-string: #fc6a5d;
@@ -213,9 +168,11 @@ html.theme-midnight {
   --lg-surface-1: rgba(44, 44, 54, 0.64);
   --lg-surface-2: rgba(44, 44, 54, 0.74);
   --lg-surface-3: rgba(44, 44, 54, 0.84);
+  /* Glass highlights on a dark surface */
   --lg-panel-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.16), inset 0 1px 0.5px rgba(255, 255, 255, 0.26);
   --lg-content-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.12), inset 0 1px 0.5px rgba(255, 255, 255, 0.2);
   --lg-chip-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.24), inset 0 1px 1px rgba(255, 255, 255, 0.4), inset 0 -1px 1px rgba(255, 255, 255, 0.1);
+  /* Three depths: resting on a surface, a floating control and a menu. Discord's own shadows map to these. */
   --lg-depth-low: 0 1px 3px rgba(0, 0, 0, 0.2);
   --lg-depth-mid: 0 8px 20px rgba(0, 0, 0, 0.28);
   --lg-depth-high: 0 16px 48px rgba(0, 0, 0, 0.5);
@@ -224,48 +181,143 @@ html.theme-midnight {
   --lg-sheet-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.2), inset 0 1px 0.5px rgba(255, 255, 255, 0.26), 0 30px 90px rgba(0, 0, 0, 0.6);
 }
 
+/* --------------------------------------------------------------------------
+   Version 1: Liquid Glass. Transparent and lightly frosted, the showpiece.
+   Glass belongs to the functional layer: the dock, sidebar, inspector and
+   controls. Chat is a thicker material, so a transcript never fights the wallpaper.
+   -------------------------------------------------------------------------- */
+html.theme-dark, html.theme-darker, html.theme-midnight {
+  /* Solid labels: glass this thin can sit over a pale band, where alpha labels would wash out. */
+  --lg-label-2: #e9ebf1;
+  --lg-label-3: #e2e5eb;
+  /* Colours tuned for thin glass: text stays strong rather than thickening the glass. */
+  --lg-link: hsl(from var(--lg-brand) h s 76%);
+  --lg-red-text: hsl(from #ff9d96 h calc(s * var(--lg-sat)) l);
+  --lg-orange-text: hsl(from #ffad5c h calc(s * var(--lg-sat)) l);
+  --lg-green-text: hsl(from #6ee28c h calc(s * var(--lg-sat)) l);
+  --lg-code-keyword: #ff9ccb;
+  --lg-code-string: #ffa59c;
+  --lg-code-number: #ecdd94;
+  --lg-code-comment: #c6c8d0;
+  --lg-code-bg: rgba(6, 8, 14, 0.34); /* a darker well, so code stands out from the frost */
+  --lg-name-filter: brightness(1.22);
+  --lg-edge: rgba(10, 12, 20, 0.42);
+  /* --lg-dim-* come from build.mjs, measured from each wallpaper. */
+  --lg-panel-filter: blur(18px) saturate(calc(1.7 * var(--lg-sat))) brightness(var(--lg-dim-panel, 0.66));
+  --lg-dock-filter: blur(16px) saturate(calc(1.8 * var(--lg-sat))) brightness(0.82);
+  --lg-content-filter: blur(26px) saturate(calc(1.65 * var(--lg-sat))) brightness(var(--lg-dim-content, 0.5));
+  --lg-menu-filter: blur(32px) saturate(calc(1.9 * var(--lg-sat))) brightness(0.42);
+  --lg-sheet-filter: blur(42px) saturate(calc(1.9 * var(--lg-sat))) brightness(0.5);
+  --lg-panel-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 38%), rgba(12, 14, 22, 0.24);
+  --lg-dock-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.03) 42%, rgba(255, 255, 255, 0.08)), rgba(10, 10, 16, 0.26);
+  --lg-content-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 30%), rgba(10, 12, 20, 0.36);
+  --lg-control-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.05)), rgba(16, 18, 26, 0.34);
+  --lg-composer-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.04)), rgba(14, 16, 24, 0.54);
+  --lg-menu-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 40%), rgba(30, 30, 38, 0.76);
+  --lg-sheet-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0) 36%), rgba(30, 30, 38, 0.72);
+}
+
+html.theme-light {
+  --lg-label-2: #23232c;
+  --lg-label-3: #34343f;
+  --lg-link: hsl(from var(--lg-brand) h s 28%);
+  --lg-red-text: hsl(from #9e000e h calc(s * var(--lg-sat)) l);
+  --lg-orange-text: hsl(from #783b00 h calc(s * var(--lg-sat)) l);
+  --lg-green-text: hsl(from #0b5723 h calc(s * var(--lg-sat)) l);
+  --lg-code-keyword: #7a1f73;
+  --lg-code-string: #8f0f0a;
+  --lg-code-number: #1a1da0;
+  --lg-code-comment: #3a4550;
+  --lg-code-bg: rgba(255, 255, 255, 0.5);
+  --lg-edge: rgba(255, 255, 255, 0.44);
+  /* The mirror of the dark clamp: contrast() lifts the floor, so dark bands can't reach the text.
+     --lg-lift-* come from build.mjs, measured from each wallpaper. */
+  --lg-panel-filter: blur(18px) saturate(calc(1.9 * var(--lg-sat))) contrast(var(--lg-lift-panel, 0.42)) brightness(1.16);
+  --lg-dock-filter: blur(16px) saturate(calc(1.9 * var(--lg-sat))) contrast(0.7) brightness(1.2);
+  --lg-content-filter: blur(26px) saturate(calc(1.8 * var(--lg-sat))) contrast(var(--lg-lift-content, 0.36)) brightness(1.16);
+  --lg-menu-filter: blur(32px) saturate(calc(1.8 * var(--lg-sat))) contrast(0.45) brightness(1.35);
+  --lg-sheet-filter: blur(42px) saturate(calc(1.7 * var(--lg-sat))) contrast(0.45) brightness(1.35);
+  --lg-panel-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0) 42%), rgba(255, 255, 255, 0.42);
+  --lg-dock-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.14) 44%, rgba(255, 255, 255, 0.34)), rgba(255, 255, 255, 0.14);
+  --lg-content-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 30%), rgba(255, 255, 255, 0.52);
+  --lg-control-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.34)), rgba(255, 255, 255, 0.16);
+  --lg-composer-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.5)), rgba(255, 255, 255, 0.2);
+  --lg-menu-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0) 40%), rgba(250, 250, 253, 0.88);
+  --lg-sheet-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0) 36%), rgba(248, 248, 252, 0.86);
+}
+
+/* --------------------------------------------------------------------------
+   Accessibility. These are part of the design, not an afterthought.
+   -------------------------------------------------------------------------- */
+@media (prefers-reduced-transparency: reduce) {
+html.theme-light, html.theme-dark, html.theme-darker, html.theme-midnight {
+    --lg-wallpaper: none;
+    --lg-canvas: var(--lg-solid-canvas);
+    --lg-panel-bg: var(--lg-solid-panel);
+    --lg-dock-bg: var(--lg-solid-panel);
+    --lg-content-bg: var(--lg-solid-content);
+    --lg-control-bg: var(--lg-solid-control);
+    --lg-composer-bg: var(--lg-solid-control);
+    --lg-menu-bg: var(--lg-solid-menu);
+    --lg-sheet-bg: var(--lg-solid-panel);
+    --lg-backdrop-bg: var(--lg-scrim); /* a solid backdrop would hide the page completely */
+}
+
+:root {
+    --lg-panel-filter: none !important;
+    --lg-dock-filter: none !important;
+    --lg-content-filter: none !important;
+    --lg-control-filter: none !important;
+    --lg-control-filter-tall: none !important;
+    --lg-menu-filter: none !important;
+    --lg-sheet-filter: none !important;
+}
+}
+
 @media (prefers-contrast: more) {
-  html.theme-light {
-    --lg-label: #000;
+html.theme-light {
+    --lg-label: #000000;
     --lg-label-2: #1d1d1f;
     --lg-label-3: #26262e;
     --lg-hairline: rgba(0, 0, 0, 0.4);
-  }
-  html.theme-dark,
-  html.theme-darker,
-  html.theme-midnight {
-    --lg-label: #fff;
+}
+
+html.theme-dark, html.theme-darker, html.theme-midnight {
+    --lg-label: #ffffff;
     --lg-label-2: #f5f5f7;
     --lg-label-3: #eef0f4;
     --lg-hairline: rgba(255, 255, 255, 0.4);
-  }
 }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  :root {
+:root {
     --lg-spring: ease;
     --lg-spring-t: 120ms;
     --lg-snap: ease;
     --lg-snap-t: 80ms;
     --lg-sheet-ease: ease;
     --lg-sheet-t: 160ms;
-    --lg-curve-snappy: ease;
-    --lg-curve-slash: ease;
-    --lg-curve-bounce: ease;
-    --lg-t-fast: 120ms;
-    --lg-t-med: 120ms;
-    --lg-t-slow: 160ms;
-  }
 }
-html:not(.full-motion) {
-  --lg-spring: ease;
-  --lg-spring-t: 120ms;
-  --lg-snap: ease;
-  --lg-snap-t: 80ms;
-  --lg-sheet-ease: ease;
-  --lg-sheet-t: 160ms;
 }
 
-/* 03. Discord tokens and accent ramps */
+/* ==========================================================================
+   Liquid Glass+: what if Apple designed Discord.
+
+   Written against the live client. Class names here are Discord's, without the
+   random ending. Its real name for a message is something like message__5126c,
+   and that ending changes with its updates, so build.mjs turns .message into a
+   match on the start of the name.
+
+   Prefer Discord's own variables, then role and data attributes, then class names.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. Discord's tokens
+   -------------------------------------------------------------------------- */
+
+/* Discord declares its variables on these, and its lazy stylesheets can load after a theme.
+   Repeating each class outranks both without using !important. */
 :root:root:root,
 .theme-dark.theme-dark.theme-dark,
 .theme-light.theme-light.theme-light,
@@ -274,19 +326,23 @@ html:not(.full-motion) {
 .visual-refresh.visual-refresh.visual-refresh {
   --font-primary: var(--lg-font);
   --font-headline: var(--lg-font-display);
-  --font-nitro: var(--lg-font-display);
+  --font-nitro: var(--lg-font-display); /* headings on the Nitro and Shop pages */
   --font-display-marketing-header: var(--lg-font-display);
   --font-code: var(--lg-font-mono);
   --radius-xs: 6px;
   --radius-sm: 10px;
   --radius-md: 14px;
   --radius-lg: 18px;
+
+  /* Nitro client themes would otherwise tint every surface. */
   --custom-theme-base-color-amount: 0%;
   --custom-theme-text-color-amount: 0%;
   --custom-theme-border-color-amount: 0%;
+
   --custom-app-top-bar-height: var(--lg-topbar);
   --custom-guild-list-padding: 12px;
 
+  /* Surfaces: the glass lives on the panels, so most of Discord's fills go clear. */
   --background-base-lowest: transparent;
   --background-base-lower: transparent;
   --background-base-low: transparent;
@@ -318,6 +374,8 @@ html:not(.full-motion) {
   --message-mentioned-background-hover: color-mix(in srgb, var(--lg-orange) 14%, transparent);
   --message-highlight-background-default: color-mix(in srgb, var(--lg-tint) 10%, transparent);
   --message-highlight-background-hover: color-mix(in srgb, var(--lg-tint) 14%, transparent);
+
+  /* Text and icons */
   --text-default: var(--lg-label);
   --text-strong: var(--lg-label);
   --text-muted: var(--lg-label-2);
@@ -351,11 +409,15 @@ html:not(.full-motion) {
   --icon-subtle: var(--lg-label-3);
   --icon-link: var(--lg-link);
   --icon-brand: var(--lg-link);
+
+  /* Hairlines */
   --border-subtle: var(--lg-hairline);
   --border-muted: var(--lg-hairline);
   --border-normal: var(--lg-hairline);
   --border-strong: var(--lg-label-4);
   --border-focus: var(--lg-tint);
+
+  /* Interaction */
   --interactive-text-default: var(--lg-label-2);
   --interactive-text-hover: var(--lg-label);
   --interactive-text-active: var(--lg-label);
@@ -367,6 +429,8 @@ html:not(.full-motion) {
   --interactive-background-hover: var(--lg-fill-3);
   --interactive-background-active: var(--lg-fill-2);
   --interactive-background-selected: var(--lg-fill-2);
+
+  /* Inputs and controls */
   --input-background-default: var(--lg-fill-4);
   --input-border-default: transparent;
   --input-border-hover: var(--lg-hairline);
@@ -400,24 +464,27 @@ html:not(.full-motion) {
   --control-secondary-icon-hover: var(--lg-label);
   --control-secondary-icon-active: var(--lg-label);
 
-  --blurple-1-hsl: from color-mix(in oklab, var(--lg-brand), white 85.9%) h s l;
+  /* The accent, wherever Discord reaches for blurple. Discord builds its switches, tick boxes,
+     mentions and tints from a hundred shades of blurple, so build.mjs writes every one of them
+     on the next line, each made from --lg-brand. */
+  --blurple-1-hsl: from color-mix(in oklab, var(--lg-brand), white 86%) h s l;
   --blurple-2-hsl: from color-mix(in oklab, var(--lg-brand), white 84.2%) h s l;
-  --blurple-3-hsl: from color-mix(in oklab, var(--lg-brand), white 82.4%) h s l;
+  --blurple-3-hsl: from color-mix(in oklab, var(--lg-brand), white 82.5%) h s l;
   --blurple-4-hsl: from color-mix(in oklab, var(--lg-brand), white 80.7%) h s l;
-  --blurple-5-hsl: from color-mix(in oklab, var(--lg-brand), white 78.9%) h s l;
+  --blurple-5-hsl: from color-mix(in oklab, var(--lg-brand), white 79%) h s l;
   --blurple-6-hsl: from color-mix(in oklab, var(--lg-brand), white 77.2%) h s l;
-  --blurple-7-hsl: from color-mix(in oklab, var(--lg-brand), white 75.4%) h s l;
+  --blurple-7-hsl: from color-mix(in oklab, var(--lg-brand), white 75.5%) h s l;
   --blurple-8-hsl: from color-mix(in oklab, var(--lg-brand), white 73.7%) h s l;
-  --blurple-9-hsl: from color-mix(in oklab, var(--lg-brand), white 71.9%) h s l;
+  --blurple-9-hsl: from color-mix(in oklab, var(--lg-brand), white 72%) h s l;
   --blurple-10-hsl: from color-mix(in oklab, var(--lg-brand), white 70.2%) h s l;
   --blurple-11-hsl: from color-mix(in oklab, var(--lg-brand), white 68.4%) h s l;
   --blurple-12-hsl: from color-mix(in oklab, var(--lg-brand), white 66.7%) h s l;
   --blurple-13-hsl: from color-mix(in oklab, var(--lg-brand), white 64.9%) h s l;
-  --blurple-14-hsl: from color-mix(in oklab, var(--lg-brand), white 63.1%) h s l;
+  --blurple-14-hsl: from color-mix(in oklab, var(--lg-brand), white 63.2%) h s l;
   --blurple-15-hsl: from color-mix(in oklab, var(--lg-brand), white 61.4%) h s l;
-  --blurple-16-hsl: from color-mix(in oklab, var(--lg-brand), white 59.6%) h s l;
+  --blurple-16-hsl: from color-mix(in oklab, var(--lg-brand), white 59.7%) h s l;
   --blurple-17-hsl: from color-mix(in oklab, var(--lg-brand), white 57.9%) h s l;
-  --blurple-18-hsl: from color-mix(in oklab, var(--lg-brand), white 56.1%) h s l;
+  --blurple-18-hsl: from color-mix(in oklab, var(--lg-brand), white 56.2%) h s l;
   --blurple-19-hsl: from color-mix(in oklab, var(--lg-brand), white 54.4%) h s l;
   --blurple-20-hsl: from color-mix(in oklab, var(--lg-brand), white 52.6%) h s l;
   --blurple-21-hsl: from color-mix(in oklab, var(--lg-brand), white 50.9%) h s l;
@@ -426,9 +493,9 @@ html:not(.full-motion) {
   --blurple-24-hsl: from color-mix(in oklab, var(--lg-brand), white 45.6%) h s l;
   --blurple-25-hsl: from color-mix(in oklab, var(--lg-brand), white 43.9%) h s l;
   --blurple-26-hsl: from color-mix(in oklab, var(--lg-brand), white 42.1%) h s l;
-  --blurple-27-hsl: from color-mix(in oklab, var(--lg-brand), white 40.3%) h s l;
+  --blurple-27-hsl: from color-mix(in oklab, var(--lg-brand), white 40.4%) h s l;
   --blurple-28-hsl: from color-mix(in oklab, var(--lg-brand), white 38.6%) h s l;
-  --blurple-29-hsl: from color-mix(in oklab, var(--lg-brand), white 36.8%) h s l;
+  --blurple-29-hsl: from color-mix(in oklab, var(--lg-brand), white 36.9%) h s l;
   --blurple-30-hsl: from color-mix(in oklab, var(--lg-brand), white 35.1%) h s l;
   --blurple-31-hsl: from color-mix(in oklab, var(--lg-brand), white 33.3%) h s l;
   --blurple-32-hsl: from color-mix(in oklab, var(--lg-brand), white 31.6%) h s l;
@@ -437,15 +504,15 @@ html:not(.full-motion) {
   --blurple-35-hsl: from color-mix(in oklab, var(--lg-brand), white 26.3%) h s l;
   --blurple-36-hsl: from color-mix(in oklab, var(--lg-brand), white 24.6%) h s l;
   --blurple-37-hsl: from color-mix(in oklab, var(--lg-brand), white 22.8%) h s l;
-  --blurple-38-hsl: from color-mix(in oklab, var(--lg-brand), white 21.0%) h s l;
+  --blurple-38-hsl: from color-mix(in oklab, var(--lg-brand), white 21.1%) h s l;
   --blurple-39-hsl: from color-mix(in oklab, var(--lg-brand), white 19.3%) h s l;
   --blurple-40-hsl: from color-mix(in oklab, var(--lg-brand), white 17.5%) h s l;
   --blurple-41-hsl: from color-mix(in oklab, var(--lg-brand), white 15.8%) h s l;
-  --blurple-42-hsl: from color-mix(in oklab, var(--lg-brand), white 14.0%) h s l;
+  --blurple-42-hsl: from color-mix(in oklab, var(--lg-brand), white 14%) h s l;
   --blurple-43-hsl: from color-mix(in oklab, var(--lg-brand), white 12.3%) h s l;
   --blurple-44-hsl: from color-mix(in oklab, var(--lg-brand), white 10.5%) h s l;
   --blurple-45-hsl: from color-mix(in oklab, var(--lg-brand), white 8.8%) h s l;
-  --blurple-46-hsl: from color-mix(in oklab, var(--lg-brand), white 7.0%) h s l;
+  --blurple-46-hsl: from color-mix(in oklab, var(--lg-brand), white 7%) h s l;
   --blurple-47-hsl: from color-mix(in oklab, var(--lg-brand), white 5.3%) h s l;
   --blurple-48-hsl: from color-mix(in oklab, var(--lg-brand), white 3.5%) h s l;
   --blurple-49-hsl: from color-mix(in oklab, var(--lg-brand), white 1.8%) h s l;
@@ -458,7 +525,7 @@ html:not(.full-motion) {
   --blurple-56-hsl: from color-mix(in oklab, var(--lg-brand), black 9.3%) h s l;
   --blurple-57-hsl: from color-mix(in oklab, var(--lg-brand), black 10.8%) h s l;
   --blurple-58-hsl: from color-mix(in oklab, var(--lg-brand), black 12.4%) h s l;
-  --blurple-59-hsl: from color-mix(in oklab, var(--lg-brand), black 14.0%) h s l;
+  --blurple-59-hsl: from color-mix(in oklab, var(--lg-brand), black 14%) h s l;
   --blurple-60-hsl: from color-mix(in oklab, var(--lg-brand), black 15.5%) h s l;
   --blurple-61-hsl: from color-mix(in oklab, var(--lg-brand), black 17.1%) h s l;
   --blurple-62-hsl: from color-mix(in oklab, var(--lg-brand), black 18.6%) h s l;
@@ -469,7 +536,7 @@ html:not(.full-motion) {
   --blurple-67-hsl: from color-mix(in oklab, var(--lg-brand), black 26.4%) h s l;
   --blurple-68-hsl: from color-mix(in oklab, var(--lg-brand), black 27.9%) h s l;
   --blurple-69-hsl: from color-mix(in oklab, var(--lg-brand), black 29.4%) h s l;
-  --blurple-70-hsl: from color-mix(in oklab, var(--lg-brand), black 31.0%) h s l;
+  --blurple-70-hsl: from color-mix(in oklab, var(--lg-brand), black 31%) h s l;
   --blurple-71-hsl: from color-mix(in oklab, var(--lg-brand), black 32.6%) h s l;
   --blurple-72-hsl: from color-mix(in oklab, var(--lg-brand), black 34.1%) h s l;
   --blurple-73-hsl: from color-mix(in oklab, var(--lg-brand), black 35.6%) h s l;
@@ -478,7 +545,7 @@ html:not(.full-motion) {
   --blurple-76-hsl: from color-mix(in oklab, var(--lg-brand), black 40.3%) h s l;
   --blurple-77-hsl: from color-mix(in oklab, var(--lg-brand), black 41.9%) h s l;
   --blurple-78-hsl: from color-mix(in oklab, var(--lg-brand), black 43.4%) h s l;
-  --blurple-79-hsl: from color-mix(in oklab, var(--lg-brand), black 45.0%) h s l;
+  --blurple-79-hsl: from color-mix(in oklab, var(--lg-brand), black 45%) h s l;
   --blurple-80-hsl: from color-mix(in oklab, var(--lg-brand), black 46.5%) h s l;
   --blurple-81-hsl: from color-mix(in oklab, var(--lg-brand), black 48.1%) h s l;
   --blurple-82-hsl: from color-mix(in oklab, var(--lg-brand), black 49.6%) h s l;
@@ -489,7 +556,7 @@ html:not(.full-motion) {
   --blurple-87-hsl: from color-mix(in oklab, var(--lg-brand), black 57.4%) h s l;
   --blurple-88-hsl: from color-mix(in oklab, var(--lg-brand), black 58.9%) h s l;
   --blurple-89-hsl: from color-mix(in oklab, var(--lg-brand), black 60.5%) h s l;
-  --blurple-90-hsl: from color-mix(in oklab, var(--lg-brand), black 62.0%) h s l;
+  --blurple-90-hsl: from color-mix(in oklab, var(--lg-brand), black 62%) h s l;
   --blurple-91-hsl: from color-mix(in oklab, var(--lg-brand), black 63.6%) h s l;
   --blurple-92-hsl: from color-mix(in oklab, var(--lg-brand), black 65.1%) h s l;
   --blurple-93-hsl: from color-mix(in oklab, var(--lg-brand), black 66.7%) h s l;
@@ -526,7 +593,6 @@ html:not(.full-motion) {
   --brand-830-hsl: var(--blurple-91-hsl);
   --brand-860-hsl: var(--blurple-96-hsl);
   --brand-900-hsl: var(--blurple-99-hsl);
-
   --opacity-blurple-1-hsl: from var(--lg-brand) h s l;
   --opacity-blurple-4-hsl: from var(--lg-brand) h s l;
   --opacity-blurple-8-hsl: from var(--lg-brand) h s l;
@@ -555,6 +621,8 @@ html:not(.full-motion) {
   --brand-gradient-blurple-hsl: var(--blurple-50-hsl);
   --brand-gradient-blurple-light-hsl: var(--blurple-1-hsl);
   --brand-gradient-blurple-dark-hsl: var(--blurple-85-hsl);
+
+  /* System status colours */
   --status-positive: var(--lg-green);
   --status-danger: var(--lg-red);
   --status-warning: var(--lg-orange);
@@ -566,11 +634,14 @@ html:not(.full-motion) {
   --text-status-online: var(--lg-green);
   --text-status-idle: var(--lg-orange);
   --text-status-dnd: var(--lg-red);
+
+  /* Errors, warnings and successes. Text and icons use the deeper colours made for reading,
+     and anything that carries white text uses the badge red. */
   --text-feedback-critical: var(--lg-red-text);
   --icon-feedback-critical: var(--lg-red-text);
   --border-feedback-critical: var(--lg-red-text);
   --text-feedback-warning: var(--lg-orange-text);
-  --icon-feedback-warning: var(--lg-orange-text);
+  --icon-feedback-warning: var(--lg-orange-text); /* also the bar beside a message that mentions you */
   --text-feedback-positive: var(--lg-green-text);
   --icon-feedback-positive: var(--lg-green-text);
   --text-feedback-info: var(--lg-link);
@@ -587,11 +658,16 @@ html:not(.full-motion) {
   --control-critical-secondary-text-default: var(--lg-red-text);
   --control-critical-secondary-text-hover: var(--lg-red-text);
   --control-critical-secondary-text-active: var(--lg-red-text);
+
+  /* Depth. Discord's three shadows become Liquid Glass+'s three: resting on a surface, a floating
+     control and a menu. Its 1px outline becomes a hairline. */
   --shadow-border: 0 0 0 1px var(--lg-hairline);
   --shadow-low: var(--lg-depth-low);
   --shadow-low-hover: var(--lg-depth-mid);
   --shadow-medium: var(--lg-depth-mid);
   --shadow-high: var(--lg-depth-high);
+
+  /* Overlay scrollbars */
   --scrollbar-auto-thumb: var(--lg-fill-1);
   --scrollbar-auto-track: transparent;
   --scrollbar-thin-thumb: var(--lg-fill-1);
@@ -600,16 +676,21 @@ html:not(.full-motion) {
   --scrollbar-auto-scrollbar-color-track: transparent;
 }
 
-/* 04. Wallpaper, transparency and floating panel layout */
+/* --------------------------------------------------------------------------
+   2. Wallpaper and window
+   -------------------------------------------------------------------------- */
+
 html {
   background: none !important;
 }
+
 body {
   background:
     linear-gradient(hsl(0 0% 50% / calc(1 - var(--lg-sat))) 0 0) center / cover no-repeat fixed,
     var(--lg-wallpaper) center / cover no-repeat fixed var(--lg-canvas) !important;
   background-blend-mode: saturation, normal;
 }
+
 #app-mount,
 :is([class^="appMount_"], [class*=" appMount_"]),
 :is([class^="bg_"], [class*=" bg_"]),
@@ -631,29 +712,69 @@ body {
   border: 0 !important;
   border-radius: 0 !important;
 }
-:root:root:root {
-  --background-gradient-app-frame: initial !important;
-  --background-gradient-chat: initial !important;
-  --background-gradient-high: initial !important;
-  --background-gradient-higher: initial !important;
-  --background-gradient-highest: initial !important;
-  --background-gradient-low: initial !important;
-  --background-gradient-lower: initial !important;
-  --background-gradient-lowest: initial !important;
-}
+
+/* Floating panes: the grid gap is the space between them. */
 [data-fullscreen] {
   column-gap: var(--lg-gap);
   padding-inline: var(--lg-gap);
   padding-block-end: var(--lg-gap);
 }
+
 [data-fullscreen] > :is([class^="bar_"], [class*=" bar_"]) {
   margin-inline: calc(-1 * var(--lg-gap));
+}
+
+[data-fullscreen] :is([class^="sidebar_"], [class*=" sidebar_"])::after {
+  display: none;
+}
+
+/* --------------------------------------------------------------------------
+   3. Title bar and traffic lights
+   -------------------------------------------------------------------------- */
+
+[data-fullscreen] > :is([class^="bar_"], [class*=" bar_"]) {
+  background: none !important;
   padding-inline: 14px;
   align-items: center;
 }
+
 [data-fullscreen] > :is([class^="bar_"], [class*=" bar_"]) :is([class^="leading_"], [class*=" leading_"]) {
   padding-inline-start: 72px;
 }
+
+/* Text never sits directly on a wallpaper, so the bar's contents become small chips. */
+:is([class^="backForwardButtons_"], [class*=" backForwardButtons_"]),
+[data-fullscreen] > :is([class^="bar_"], [class*=" bar_"]) > :is([class^="title_"], [class*=" title_"]) > * {
+  align-items: center;
+  height: 28px;
+  padding-inline: 8px;
+  border-radius: var(--lg-capsule);
+  background: var(--lg-chip-bg);
+  backdrop-filter: var(--lg-chip-filter);
+  box-shadow: var(--lg-chip-shadow);
+  color: var(--lg-label);
+}
+
+[data-fullscreen] > :is([class^="bar_"], [class*=" bar_"]) > :is([class^="title_"], [class*=" title_"]) {
+  align-items: center;
+}
+
+[data-fullscreen] > :is([class^="bar_"], [class*=" bar_"]) > :is([class^="title_"], [class*=" title_"]) > * {
+  gap: 6px;
+  padding-inline: 6px 12px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+[data-fullscreen] > :is([class^="bar_"], [class*=" bar_"]) :is([class^="guildIcon_"], [class*=" guildIcon_"]) {
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+  corner-shape: squircle;
+}
+
+/* The chip is a pseudo-element on purpose. The window buttons live inside this element, and
+   backdrop-filter on it would become their containing block and trap them here. */
 [data-fullscreen] > :is([class^="bar_"], [class*=" bar_"]) :is([class^="trailing_"], [class*=" trailing_"]) {
   position: relative;
   height: 28px;
@@ -661,6 +782,7 @@ body {
   gap: 4px;
   color: var(--lg-label);
 }
+
 [data-fullscreen] > :is([class^="bar_"], [class*=" bar_"]) :is([class^="trailing_"], [class*=" trailing_"])::before {
   content: "";
   position: absolute;
@@ -671,16 +793,92 @@ body {
   backdrop-filter: var(--lg-chip-filter);
   box-shadow: var(--lg-chip-shadow);
 }
-[data-fullscreen] > :is([class^="bar_"], [class*=" bar_"]) > :is([class^="title_"], [class*=" title_"]) > *,
-:is([class^="backForwardButtons_"], [class*=" backForwardButtons_"]) {
-  min-height: 28px;
-  padding-inline: 8px;
-  border-radius: var(--lg-capsule);
-  background: var(--lg-chip-bg);
-  backdrop-filter: var(--lg-chip-filter);
-  box-shadow: var(--lg-chip-shadow);
-  color: var(--lg-label);
+
+/* The real window buttons, restyled, so minimise, maximise and close all still work. */
+:is([class^="winButtons_"], [class*=" winButtons_"]) {
+  position: fixed !important;
+  top: calc((var(--lg-topbar) - 12px) / 2);
+  left: 16px;
+  z-index: 10000;
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  -webkit-app-region: no-drag;
 }
+
+:is([class^="winButtons_"], [class*=" winButtons_"])::before {
+  display: none !important;
+}
+
+:is([class^="winButton_"], [class*=" winButton_"]) {
+  position: relative !important;
+  top: 0 !important;
+  width: 12px !important;
+  height: 12px !important;
+  border-radius: 50%;
+  color: rgba(0, 0, 0, 0.58) !important;
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.14);
+  transition: background-color var(--lg-snap-t) var(--lg-snap);
+}
+
+:is([class^="winButton_"], [class*=" winButton_"]) svg {
+  display: none;
+}
+
+/* A 12px dot is a hard target, so the hit area reaches past it. */
+:is([class^="winButton_"], [class*=" winButton_"])::before {
+  content: "";
+  position: absolute;
+  inset: -6px -4px;
+}
+
+:is([class^="winButton_"], [class*=" winButton_"])::after {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font: 700 10px/12px var(--lg-font);
+  opacity: 0;
+}
+
+:is([class^="winButtons_"], [class*=" winButtons_"]):hover :is([class^="winButton_"], [class*=" winButton_"])::after {
+  opacity: 1;
+}
+
+:is([class^="winButtonClose_"], [class*=" winButtonClose_"]) {
+  order: -1;
+  background: #ff5f57 !important;
+}
+
+:is([class^="winButtonClose_"], [class*=" winButtonClose_"])::after {
+  content: "\00d7";
+}
+
+:is([class^="winButtonMinMax_"], [class*=" winButtonMinMax_"]):nth-child(1) {
+  background: #febc2e !important;
+}
+
+:is([class^="winButtonMinMax_"], [class*=" winButtonMinMax_"]):nth-child(1)::after {
+  content: "\2212";
+}
+
+:is([class^="winButtonMinMax_"], [class*=" winButtonMinMax_"]):nth-child(2) {
+  background: #28c840 !important;
+}
+
+:is([class^="winButtonMinMax_"], [class*=" winButtonMinMax_"]):nth-child(2)::after {
+  content: "+";
+}
+
+/* Like macOS: the lights go grey when the window loses focus, until you hover them. */
+html:not(.app-focused) :is([class^="winButtons_"], [class*=" winButtons_"]):not(:hover) :is([class^="winButton_"], [class*=" winButton_"]) {
+  background: var(--lg-fill-1) !important;
+}
+
+/* --------------------------------------------------------------------------
+   4. Dock: the server rail
+   -------------------------------------------------------------------------- */
+
 [data-fullscreen] :is([class^="guilds_"], [class*=" guilds_"]) {
   z-index: 5;
   height: 100%;
@@ -690,6 +888,62 @@ body {
   backdrop-filter: var(--lg-dock-filter);
   box-shadow: var(--lg-panel-shadow);
 }
+
+/* The first icon sits as far from the top of the Dock as from its sides.
+   Discord sets this padding inline, so only !important can override it. */
+[data-list-id="guildsnav"] :is([class^="scroller_"], [class*=" scroller_"]) {
+  padding-block-start: var(--custom-guild-list-padding) !important;
+}
+
+/* Places are squircles, people are circles. */
+[data-list-id="guildsnav"] foreignObject {
+  mask: none !important;
+}
+
+[data-list-id="guildsnav"] foreignObject > div,
+[data-list-id="guildsnav"] foreignObject img,
+[data-list-id="guildsnav"] :is([class^="childWrapper_"], [class*=" childWrapper_"]) {
+  border-radius: var(--lg-r-icon) !important;
+  corner-shape: squircle;
+}
+
+/* Magnification, with the neighbours following. */
+[data-list-id="guildsnav"] :is([class^="listItem_"], [class*=" listItem_"]) {
+  transition: transform var(--lg-spring-t) var(--lg-spring);
+}
+
+[data-list-id="guildsnav"] :is([class^="listItem_"], [class*=" listItem_"]):hover {
+  transform: scale(1.12);
+  z-index: 2;
+}
+
+[data-list-id="guildsnav"] :is([class^="listItem_"], [class*=" listItem_"]):hover + :is([class^="listItem_"], [class*=" listItem_"]),
+[data-list-id="guildsnav"] :is([class^="listItem_"], [class*=" listItem_"]):has(+ :is([class^="listItem_"], [class*=" listItem_"]):hover) {
+  transform: scale(1.05);
+}
+
+[data-list-id="guildsnav"] :is([class^="listItem_"], [class*=" listItem_"]):active {
+  transform: scale(1.03);
+  transition-duration: var(--lg-snap-t);
+}
+
+[data-list-id="guildsnav"] :is([class^="item_"], [class*=" item_"]) {
+  width: 4px;
+  border-radius: 4px;
+  background: var(--lg-label);
+}
+
+:is([class^="numberBadge_"], [class*=" numberBadge_"]) {
+  background: var(--lg-badge) !important;
+  color: #fff !important;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+/* --------------------------------------------------------------------------
+   5. Sidebar: a source list
+   -------------------------------------------------------------------------- */
+
 [data-fullscreen] :is([class^="sidebarList_"], [class*=" sidebarList_"]) {
   position: relative;
   overflow: hidden;
@@ -698,9 +952,81 @@ body {
   backdrop-filter: var(--lg-panel-filter);
   box-shadow: var(--lg-panel-shadow);
 }
+
 [data-fullscreen] :is([class^="sidebarList_"], [class*=" sidebarList_"]) > nav {
   background: none;
 }
+
+/* Discord's banner scrims read as clutter on glass, but something has to keep the server
+   name legible over a bright banner. So, like the title bar, the name becomes a glass chip. */
+:is([class^="headerEllipseBackdrop_"], [class*=" headerEllipseBackdrop_"]),
+:is([class^="headerEllipseForeground_"], [class*=" headerEllipseForeground_"]),
+:is([class^="headerGlass_"], [class*=" headerGlass_"]) {
+  display: none;
+}
+
+[data-has-banner="true"] :is([class^="headerContent_"], [class*=" headerContent_"]) {
+  flex: 0 1 auto;
+  height: 32px;
+  margin-block-start: 6px;
+  padding-inline: 10px 8px;
+  border-radius: var(--lg-capsule);
+  background: var(--lg-chip-bg);
+  backdrop-filter: var(--lg-chip-filter);
+  box-shadow: var(--lg-chip-shadow);
+}
+
+[data-has-banner="true"] :is([class^="headerContent_"], [class*=" headerContent_"]) * {
+  color: var(--lg-label) !important;
+}
+
+:is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="link_"], [class*=" link_"]) {
+  min-height: 32px;
+  padding-inline: 10px;
+  border-radius: var(--lg-r-row);
+  corner-shape: squircle;
+  transition: background-color var(--lg-snap-t) var(--lg-snap), transform var(--lg-snap-t) var(--lg-snap);
+}
+
+:is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="link_"], [class*=" link_"]):active {
+  transform: scale(0.98);
+}
+
+:is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="name_"], [class*=" name_"]) {
+  font-size: 0.875rem;
+  letter-spacing: -0.006em;
+}
+
+/* One solid accent row, like Messages and System Settings. */
+:is([class^="modeSelected_"], [class*=" modeSelected_"]) :is([class^="link_"], [class*=" link_"]) {
+  background: var(--lg-selected-bg) !important;
+  box-shadow: var(--lg-selected-shadow);
+}
+
+:is([class^="modeSelected_"], [class*=" modeSelected_"]) :is([class^="link_"], [class*=" link_"]),
+:is([class^="modeSelected_"], [class*=" modeSelected_"]) :is([class^="link_"], [class*=" link_"]) * {
+  color: var(--lg-on-accent) !important;
+}
+
+:is([class^="modeSelected_"], [class*=" modeSelected_"]) :is([class^="link_"], [class*=" link_"]) svg {
+  fill: currentColor;
+}
+
+/* Unread: a blue dot, like Messages. */
+:is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="unread_"], [class*=" unread_"]) {
+  left: 2px;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin-top: -3px;
+  border-radius: 50%;
+  background: var(--lg-tint);
+}
+
+/* --------------------------------------------------------------------------
+   6. User panel
+   -------------------------------------------------------------------------- */
+
 [data-fullscreen] :is([class^="panels_"], [class*=" panels_"]) {
   inset-inline-start: calc(var(--custom-guild-list-width) + var(--lg-gap) * 2 + 8px) !important;
   inset-inline-end: 8px;
@@ -712,9 +1038,22 @@ body {
   backdrop-filter: var(--lg-chip-filter);
   box-shadow: var(--lg-chip-shadow);
 }
+
+/* The list stops just above the user panel. Discord reserves 10px too little for it here. */
+[id="channels"] {
+  margin-block-end: 12px;
+}
+
+/* --------------------------------------------------------------------------
+   7. Chat: the content layer
+   -------------------------------------------------------------------------- */
+
 :is([class^="chat_"], [class*=" chat_"]) > :is([class^="content_"], [class*=" content_"]) {
   gap: var(--lg-gap);
 }
+
+/* The first thing in a chat is its main pane: a message list, or the post list in a threads
+   channel, which has no main element. Anything else, like the member list, docks beside it. */
 :is([class^="chat_"], [class*=" chat_"]) > :is([class^="content_"], [class*=" content_"]) > :first-child {
   anchor-name: --lg-main;
   overflow: hidden;
@@ -723,6 +1062,20 @@ body {
   backdrop-filter: var(--lg-content-filter);
   box-shadow: var(--lg-content-shadow);
 }
+
+/* A threads list doesn't scroll under the header, so it starts below it. */
+:is([class^="chat_"], [class*=" chat_"]) > :is([class^="content_"], [class*=" content_"]) > :first-child:not(:is([class^="chatContent_"], [class*=" chatContent_"])) {
+  padding-block-start: 60px;
+}
+
+/* There, a channel notice takes its own row instead of covering the search box. */
+:is([class^="chat_"], [class*=" chat_"]) > :is([class^="content_"], [class*=" content_"]) > :first-child:not(:is([class^="chatContent_"], [class*=" chatContent_"])) :is([class^="chatHeaderBar_"], [class*=" chatHeaderBar_"]) {
+  position: static;
+  margin: 4px 12px;
+}
+
+/* The header sits over chat only. Anchoring it to main means it follows the member list,
+   thread panels and profile panels without knowing about any of them. */
 :is([class^="chat_"], [class*=" chat_"]) > :is([class^="subtitleContainer_"], [class*=" subtitleContainer_"]) {
   position: absolute;
   z-index: 6;
@@ -731,6 +1084,7 @@ body {
   right: anchor(--lg-main right);
   background: none;
 }
+
 :is([class^="chat_"], [class*=" chat_"]) > :is([class^="subtitleContainer_"], [class*=" subtitleContainer_"]) > section {
   position: relative;
   height: 60px;
@@ -738,7 +1092,222 @@ body {
   border: 0 !important;
   background: none !important;
 }
-[data-fullscreen] :is([class^="channelArea_"], [class*=" channelArea_"]) ~ * {
+
+/* The scroll edge: an eased fade, rounded to match the panel it sits on. A masked backdrop blur
+   would leave a hard cut, and a square fade would cover the corners. */
+:is([class^="chat_"], [class*=" chat_"]) > :is([class^="subtitleContainer_"], [class*=" subtitleContainer_"])::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 -32px;
+  border-start-start-radius: var(--lg-r-panel);
+  border-start-end-radius: var(--lg-r-panel);
+  pointer-events: none;
+  background: linear-gradient(var(--lg-edge) 56%, color-mix(in srgb, var(--lg-edge) 62%, transparent) 74%, color-mix(in srgb, var(--lg-edge) 20%, transparent) 90%, transparent);
+}
+
+:is([class^="upperContainer_"], [class*=" upperContainer_"]) {
+  justify-content: space-between;
+  gap: 8px;
+}
+
+:is([class^="upperContainer_"], [class*=" upperContainer_"]) > :is([class^="toolbar_"], [class*=" toolbar_"]) {
+  flex: none;
+  margin-inline-start: auto;
+}
+
+/* The title floats in its own chip, so it stays legible over whatever scrolls beneath it. */
+:is([class^="upperContainer_"], [class*=" upperContainer_"]) > :is([class^="children_"], [class*=" children_"]) {
+  flex: 0 1 auto;
+  height: 40px;
+  min-width: 0;
+  padding-inline: 12px 16px;
+  border-radius: var(--lg-capsule);
+  background: var(--lg-control-bg);
+  backdrop-filter: var(--lg-control-filter);
+  box-shadow: var(--lg-control-shadow);
+}
+
+/* Toolbar icons group into one floating capsule. */
+:is([class^="upperContainer_"], [class*=" upperContainer_"]) :is([class^="toolbar_"], [class*=" toolbar_"]) {
+  height: 40px;
+  padding-inline: 4px;
+  border-radius: var(--lg-capsule);
+  background: var(--lg-control-bg);
+  backdrop-filter: var(--lg-control-filter);
+  box-shadow: var(--lg-control-shadow);
+}
+
+:is([class^="upperContainer_"], [class*=" upperContainer_"]) :is([class^="title_"], [class*=" title_"]) {
+  font: 600 1rem/1.375rem var(--lg-font-display);
+  letter-spacing: -0.01em;
+}
+
+/* Pages outside chat, like the Shop, use the same header without the floating bar around it.
+   This gives it the same breathing room, or its capsules sit against the top of the panel. */
+:not(:is([class^="subtitleContainer_"], [class*=" subtitleContainer_"])) > section:has(> :is([class^="upperContainer_"], [class*=" upperContainer_"])) {
+  height: 56px;
+  padding-inline: 12px;
+}
+
+:not(:is([class^="subtitleContainer_"], [class*=" subtitleContainer_"])) > section > :is([class^="upperContainer_"], [class*=" upperContainer_"]) {
+  align-items: center;
+}
+
+/* Pieces inside a capsule follow its curve. */
+:is([class^="upperContainer_"], [class*=" upperContainer_"]) > :is([class^="toolbar_"], [class*=" toolbar_"]) :is([class^="searchBar_"], [class*=" searchBar_"]),
+:is([class^="upperContainer_"], [class*=" upperContainer_"]) > :is([class^="toolbar_"], [class*=" toolbar_"]) :is([class^="searchBar_"], [class*=" searchBar_"]) :is([class^="wrapper_"], [class*=" wrapper_"]),
+:is([class^="upperContainer_"], [class*=" upperContainer_"]) > :is([class^="toolbar_"], [class*=" toolbar_"]) :is([class^="wishlistButton_"], [class*=" wishlistButton_"]),
+:is([class^="upperContainer_"], [class*=" upperContainer_"]) > :is([class^="toolbar_"], [class*=" toolbar_"]) :is([class^="clickable_"], [class*=" clickable_"]) :is([class^="container_"], [class*=" container_"]) {
+  border-radius: var(--lg-capsule);
+}
+
+/* A round end needs more room before the text than a square one. */
+:is([class^="upperContainer_"], [class*=" upperContainer_"]) > :is([class^="toolbar_"], [class*=" toolbar_"]) :is([class^="search_"], [class*=" search_"]) :is([class^="searchBar_"], [class*=" searchBar_"]) {
+  padding-inline-start: 6px;
+}
+
+/* Messages scroll under the header and the composer. */
+[data-list-id="chat-messages"] {
+  padding-block: 68px 84px;
+}
+
+/* Channel notices float under the header as a small sheet of glass. */
+:is([class^="chatHeaderBar_"], [class*=" chatHeaderBar_"]) {
+  position: absolute;
+  z-index: 5;
+  top: 64px;
+  left: 12px;
+  right: 12px;
+  overflow: hidden;
+  border-radius: var(--lg-r-card);
+  background: var(--lg-menu-bg);
+  backdrop-filter: var(--lg-menu-filter);
+  box-shadow: var(--lg-menu-shadow);
+}
+
+:is([class^="messageListItem_"], [class*=" messageListItem_"]) > :is([class^="message_"], [class*=" message_"]) {
+  margin-inline: 8px;
+  border-radius: var(--lg-r-row);
+  corner-shape: squircle;
+  transition: background-color var(--lg-snap-t) var(--lg-snap);
+}
+
+:is([class^="messageContent_"], [class*=" messageContent_"]) {
+  line-height: 1.375rem;
+}
+
+:is([class^="message_"], [class*=" message_"]) :is([class^="username_"], [class*=" username_"]),
+:is([class^="member_"], [class*=" member_"]) :is([class^="username_"], [class*=" username_"]) {
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  filter: var(--lg-name-filter);
+}
+
+:is([class^="member_"], [class*=" member_"]) :is([class^="name_"], [class*=" name_"]),
+:is([class^="nameTag_"], [class*=" nameTag_"]) :is([class^="title_"], [class*=" title_"]) {
+  filter: var(--lg-name-filter);
+}
+
+/* Discord pins these to the very top and bottom of the transcript, which would put them behind
+   the header and the composer. They float clear of both instead. */
+:is([class^="jumpToPresentBar_"], [class*=" jumpToPresentBar_"]),
+:is([class^="newMessagesBar_"], [class*=" newMessagesBar_"]) {
+  inset-inline: 24px;
+  z-index: 8;
+  border: 0;
+  border-radius: var(--lg-capsule);
+}
+
+:is([class^="jumpToPresentBar_"], [class*=" jumpToPresentBar_"]) {
+  bottom: 84px;
+  min-height: 36px;
+  padding-block: 0;
+  overflow: hidden;
+  background: var(--lg-menu-bg);
+  backdrop-filter: var(--lg-menu-filter);
+  box-shadow: var(--lg-menu-shadow);
+}
+
+:is([class^="newMessagesBar_"], [class*=" newMessagesBar_"]) {
+  top: 66px;
+  background-color: var(--lg-brand);
+  box-shadow: var(--lg-selected-shadow);
+}
+
+/* --------------------------------------------------------------------------
+   8. Composer: the one capsule with a real refracting rim
+
+   A fixed negative margin keeps it in flow, so a long draft shrinks the
+   transcript as usual instead of covering the newest messages.
+   -------------------------------------------------------------------------- */
+
+form:is([class^="form_"], [class*=" form_"]) {
+  z-index: 7;
+  margin-block-start: -76px;
+  padding: 0 16px 14px !important;
+  background: none;
+}
+
+form:is([class^="form_"], [class*=" form_"]) :is([class^="channelTextArea_"], [class*=" channelTextArea_"]) {
+  margin: 0;
+  border: 0 !important;
+  border-radius: 26px;
+  background: var(--lg-composer-bg) !important;
+  backdrop-filter: var(--lg-control-filter-tall);
+  box-shadow: var(--lg-control-shadow) !important;
+}
+
+form:is([class^="form_"], [class*=" form_"]) :is([class^="scrollableContainer_"], [class*=" scrollableContainer_"]) {
+  border-radius: 26px;
+  background: none !important;
+}
+
+form:is([class^="form_"], [class*=" form_"]) :is([class^="typing_"], [class*=" typing_"]) {
+  position: absolute;
+  inset: auto 0 100% 0;
+  height: 20px;
+  padding-inline: 34px;
+}
+
+/* --------------------------------------------------------------------------
+   9. Inspector: the member list
+   -------------------------------------------------------------------------- */
+
+/* Discord draws a 1px border here, which shows as a straight line beside the rounded corners. */
+:is([class^="content_"], [class*=" content_"]) > :is([class^="container_"], [class*=" container_"]):has(:is([class^="membersWrap_"], [class*=" membersWrap_"])) {
+  border: 0 !important;
+  background: none;
+}
+
+:is([class^="membersWrap_"], [class*=" membersWrap_"]) {
+  overflow: hidden;
+  border-radius: var(--lg-r-panel);
+  background: var(--lg-panel-bg) !important;
+  backdrop-filter: var(--lg-panel-filter);
+  box-shadow: var(--lg-panel-shadow);
+}
+
+:is([class^="membersWrap_"], [class*=" membersWrap_"]) > :is([class^="members_"], [class*=" members_"]) {
+  background: none !important;
+}
+
+/* The profile beside a DM docks inside the chat. Profile themes paint their own colour over this,
+   but bots and plain profiles have none, so without it the wallpaper shows straight through. */
+:is([class^="chat_"], [class*=" chat_"]) > :is([class^="content_"], [class*=" content_"]) > aside {
+  overflow: hidden;
+  border-radius: var(--lg-r-panel);
+  background: var(--lg-panel-bg);
+  backdrop-filter: var(--lg-panel-filter);
+  box-shadow: var(--lg-panel-shadow);
+}
+
+/* The glass is the edge now, so the plain card inside it doesn't need an outline of its own. */
+:is([class^="chat_"], [class*=" chat_"]) > :is([class^="content_"], [class*=" content_"]) > aside .user-profile-sidebar:not(.custom-user-profile-theme) {
+  box-shadow: none;
+}
+
+/* Anything that docks beside the chat, like the Friends panel, threads and profiles. */
+:is([class^="channelArea_"], [class*=" channelArea_"]) ~ * {
   overflow: hidden;
   border: 0 !important;
   border-radius: var(--lg-r-panel);
@@ -746,27 +1315,243 @@ body {
   backdrop-filter: var(--lg-panel-filter);
   box-shadow: var(--lg-panel-shadow);
 }
+
+/* An open thread is a layer inside the channel area, so it isn't beside the chat like the panels
+   above. It's for reading, so it gets the same thicker material as the chat itself. */
+:is([class^="chatLayerWrapper_"], [class*=" chatLayerWrapper_"]) > :is([class^="container_"], [class*=" container_"]):not(:is([class^="chatTarget_"], [class*=" chatTarget_"])) {
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--lg-r-panel) !important; /* Discord squares the corner on the docked side */
+  background: var(--lg-content-bg);
+  backdrop-filter: var(--lg-content-filter);
+  box-shadow: var(--lg-content-shadow);
+}
+
+/* Discord ghosts offline people to 30%. Apple would use a secondary label. */
+:is([class^="offline_"], [class*=" offline_"]):not(:hover) {
+  opacity: 0.66;
+}
+
+:is([class^="membersGroupName_"], [class*=" membersGroupName_"]) {
+  font: 600 0.75rem/1rem var(--lg-font);
+  letter-spacing: -0.002em;
+  text-transform: none;
+}
+
+/* --------------------------------------------------------------------------
+   10. Floating surfaces: menus, tooltips, popouts, sheets
+   -------------------------------------------------------------------------- */
+
+@keyframes lg-materialize {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0) scale(0.985);
+  }
+}
+
+[role="menu"] {
+  padding: 5px;
+  border: 0;
+  border-radius: var(--lg-r-menu);
+  background: var(--lg-menu-bg) !important;
+  backdrop-filter: var(--lg-menu-filter);
+  box-shadow: var(--lg-menu-shadow) !important;
+  transform-origin: top left;
+  animation: lg-materialize var(--lg-sheet-t) var(--lg-sheet-ease);
+}
+
+[role="menu"] [role^="menuitem"] {
+  min-height: 28px;
+  border-radius: var(--lg-r-menu-row);
+  corner-shape: squircle;
+  font-size: 0.8125rem;
+}
+
+[role="menu"] :is([class^="focused_"], [class*=" focused_"]) {
+  background: var(--lg-brand) !important;
+  color: var(--lg-on-accent) !important;
+}
+
+/* A submenu, like the times under Idle, is drawn inside its parent menu but placed against the
+   window. Glass or motion on the parent makes the parent's box its frame instead, so the status
+   menu cuts it off and its blur can't see past the parent. While a submenu is open, the parent's
+   glass moves to a layer behind its rows, and its arrival finishes at once so it can't move. */
+[role="menu"]:has([role="menu"]) {
+  position: relative;
+  isolation: isolate;
+  background: none !important;
+  backdrop-filter: none;
+  animation-duration: 0s;
+}
+
+[role="menu"]:has([role="menu"])::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--lg-menu-bg);
+  backdrop-filter: var(--lg-menu-filter);
+  pointer-events: none;
+}
+
+[role="tooltip"] {
+  border-radius: 10px;
+  background: var(--lg-menu-bg);
+  backdrop-filter: var(--lg-menu-filter);
+  box-shadow: var(--lg-menu-shadow);
+  color: var(--lg-label);
+}
+
+:is([class^="tooltipPointer_"], [class*=" tooltipPointer_"]) {
+  display: none;
+}
+
+/* Popouts like the inbox, emoji picker, pins and search filters paint a translucent surface.
+   Without the same glass as a menu, the page behind them shows straight through their text.
+   Only popouts sit in a click trap. Settings wraps the whole window in a dialog, so a plain
+   dialog selector would cover the screen. */
+:is([class^="clickTrapContainer_"], [class*=" clickTrapContainer_"]) [role="dialog"],
+:is([class^="clickTrapContainer_"], [class*=" clickTrapContainer_"]) [role="listbox"],
+:is([class^="clickTrapContainer_"], [class*=" clickTrapContainer_"]) :is([class^="popout_"], [class*=" popout_"]),
+:is([class^="autocomplete_"], [class*=" autocomplete_"]) {
+  border-radius: var(--lg-r-menu);
+  background: var(--lg-menu-bg);
+  backdrop-filter: var(--lg-menu-filter);
+  box-shadow: var(--lg-menu-shadow);
+}
+
+/* Only dialogs clip their corners. A listbox scrolls itself, so clipping would stop that. */
+:is([class^="clickTrapContainer_"], [class*=" clickTrapContainer_"]) [role="dialog"] {
+  overflow: hidden;
+}
+
+/* Behind a sheet, the page shows through the same dark glass as the chat. */
 :is([class^="layerContainer_"], [class*=" layerContainer_"]) > :is([class^="scrim_"], [class*=" scrim_"]) {
   background: var(--lg-backdrop-bg);
   backdrop-filter: var(--lg-content-filter);
 }
-/* 05. Liquid Glass+ component optics follow */
 
+/* Settings is a layermodal, everything else a modal. Both become sheets. */
+[data-mana-component$="modal"] {
+  border: 0 !important;
+  border-radius: var(--lg-r-sheet);
+  background: var(--lg-sheet-bg) !important;
+  backdrop-filter: var(--lg-sheet-filter);
+  box-shadow: var(--lg-sheet-shadow) !important;
+}
 
 /* --------------------------------------------------------------------------
-   06. Unified Liquid Glass Optics & Card Tokens (Dark/Darker/Midnight & Light)
+   11. Controls
    -------------------------------------------------------------------------- */
+
+button[data-mana-component="button"],
+:is([class^="lookFilled_"], [class*=" lookFilled_"]) {
+  border-radius: var(--lg-capsule);
+  transition: transform var(--lg-snap-t) var(--lg-snap), background-color var(--lg-snap-t) var(--lg-snap);
+}
+
+button[data-mana-component="button"]:active,
+:is([class^="lookFilled_"], [class*=" lookFilled_"]):active {
+  transform: scale(0.96);
+}
+
+/* macOS only shows the hand on links. */
+[role="button"],
+button,
+[data-list-id="guildsnav"] * {
+  cursor: default;
+}
+
 /* --------------------------------------------------------------------------
-   06. Unified Liquid Glass Optics & Card Tokens (Dark/Darker/Midnight & Light)
+   12. Discord's own reduced motion setting
+   -------------------------------------------------------------------------- */
+
+
+
+/* --------------------------------------------------------------------------
+   13. Settings: the same one solid accent row as the channel list
+   -------------------------------------------------------------------------- */
+
+[data-mana-component$="modal"] aside :is([class^="itemContainer_"], [class*=" itemContainer_"]):is([class^="active_"], [class*=" active_"]) {
+  border-radius: var(--lg-r-row);
+  corner-shape: squircle;
+  background: var(--lg-selected-bg) !important;
+  box-shadow: var(--lg-selected-shadow);
+}
+
+[data-mana-component$="modal"] aside :is([class^="itemContainer_"], [class*=" itemContainer_"]):is([class^="active_"], [class*=" active_"]),
+[data-mana-component$="modal"] aside :is([class^="itemContainer_"], [class*=" itemContainer_"]):is([class^="active_"], [class*=" active_"]) * {
+  color: var(--lg-on-accent) !important;
+}
+
+/* --------------------------------------------------------------------------
+   14. Nitro client themes paint these gradients straight onto panels.
+   initial makes each var() fall back to the clear surface underneath.
+   -------------------------------------------------------------------------- */
+
+:root {
+  --background-gradient-app-frame: initial !important;
+  --background-gradient-chat: initial !important;
+  --background-gradient-high: initial !important;
+  --background-gradient-higher: initial !important;
+  --background-gradient-highest: initial !important;
+  --background-gradient-low: initial !important;
+  --background-gradient-lower: initial !important;
+  --background-gradient-lowest: initial !important;
+}
+
+/* Pages without a chat, like Friends, Shop and Quests, sit on the same material. */
+[data-fullscreen] :is([class^="page_"], [class*=" page_"]) > :not(:has(:is([class^="channelArea_"], [class*=" channelArea_"]))) {
+  overflow: hidden;
+  border-radius: var(--lg-r-panel) !important;
+  background: var(--lg-content-bg) !important;
+  backdrop-filter: var(--lg-content-filter);
+  box-shadow: var(--lg-content-shadow);
+}
+
+/* ==========================================================================
+   Liquid Glass+ Optical Bevels, Frosted Passes & GPU Motion Choreography
+   ========================================================================== */
+
+html:root {
+  /* Optional custom wallpapers */
+  /* --lg-wallpaper-dark: url("https://example.com/dark.jpg"); */
+  /* --lg-wallpaper-light: url("https://example.com/light.jpg"); */
+
+  /* Accent, material, light angle, spacing & corner overrides */
+  --lg-accent: #0071e3;
+  --lg-gap: 9px;
+  --lg-corners: 22px;
+  --lg-blur-scale: 1;
+  --lg-dim: 0;
+  --lg-light-angle: 135deg;
+  --lg-spring-indicator: cubic-bezier(0.22, 1.25, 0.36, 1);
+  --lg-curve-snappy: cubic-bezier(0.05, 0.9, 0.1, 1.05);
+  --lg-curve-slash: cubic-bezier(0.5, 0, 0.1, 1);
+  --lg-curve-bounce: cubic-bezier(0.5, 0, 0.1, 1.05);
+  --lg-t-fast: 140ms;
+  --lg-t-med: 240ms;
+  --lg-t-slow: 360ms;
+
+  /* Fast single-pass blur + saturation for Liquid Glass controls (SDF lenses opt-in via plugin) */
+  --lg-control-filter: blur(calc(8px * var(--lg-blur-scale, 1))) saturate(calc(2.15 * var(--lg-sat)));
+  --lg-control-filter-tall: blur(calc(10px * var(--lg-blur-scale, 1))) saturate(calc(2.1 * var(--lg-sat)));
+  --lg-chip-filter: blur(calc(11px * var(--lg-blur-scale, 1))) saturate(calc(2.05 * var(--lg-sat)));
+  --lg-btn-filter: blur(calc(7px * var(--lg-blur-scale, 1))) saturate(calc(2.0 * var(--lg-sat)));
+}
+
+/* --------------------------------------------------------------------------
+   02. Unified Liquid Glass Optics & Card Tokens (Dark/Darker/Midnight & Light)
    -------------------------------------------------------------------------- */
 html.theme-dark,
 html.theme-darker,
 html.theme-midnight {
-  --lg-panel-filter: blur(calc(12px * var(--lg-blur-scale, 1))) saturate(calc(2.1 * var(--lg-sat))) brightness(var(--lg-dim-panel, 1));
-  --lg-dock-filter: blur(calc(10px * var(--lg-blur-scale, 1))) saturate(calc(2.15 * var(--lg-sat))) brightness(var(--lg-dim-panel, 1));
-  --lg-content-filter: blur(calc(14px * var(--lg-blur-scale, 1))) saturate(calc(1.95 * var(--lg-sat))) brightness(var(--lg-dim-content, 1));
+  --lg-panel-filter: blur(calc(12px * var(--lg-blur-scale, 1))) saturate(calc(2.1 * var(--lg-sat)));
+  --lg-dock-filter: blur(calc(10px * var(--lg-blur-scale, 1))) saturate(calc(2.15 * var(--lg-sat)));
+  --lg-content-filter: blur(calc(14px * var(--lg-blur-scale, 1))) saturate(calc(1.95 * var(--lg-sat)));
   --lg-menu-filter: blur(calc(16px * var(--lg-blur-scale, 1))) saturate(calc(2.05 * var(--lg-sat)));
-  --lg-sheet-filter: blur(calc(14px * var(--lg-blur-scale))) saturate(calc(2.0 * var(--lg-sat)));
+  --lg-sheet-filter: blur(calc(20px * var(--lg-blur-scale, 1))) saturate(calc(2.0 * var(--lg-sat)));
 
   --lg-panel-bg: linear-gradient(var(--lg-light-angle, 135deg), rgba(255, 255, 255, 0.21) 0%, rgba(255, 255, 255, 0.04) 34%, transparent 60%, rgba(255, 255, 255, 0.08) 100%), color-mix(in srgb, var(--lg-brand) 7%, rgba(12, 16, 28, calc(0.22 + var(--lg-dim, 0))));
   --lg-dock-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.06) 40%, rgba(255, 255, 255, 0.14) 100%), color-mix(in srgb, var(--lg-brand) 8%, rgba(12, 16, 28, calc(0.18 + var(--lg-dim, 0))));
@@ -797,15 +1582,15 @@ html.theme-midnight {
 }
 
 html.theme-light {
-  --lg-panel-filter: blur(calc(12px * var(--lg-blur-scale, 1))) saturate(calc(1.95 * var(--lg-sat))) contrast(var(--lg-lift-panel, 1));
+  --lg-panel-filter: blur(calc(12px * var(--lg-blur-scale, 1))) saturate(calc(1.95 * var(--lg-sat)));
   --lg-dock-filter: blur(calc(10px * var(--lg-blur-scale, 1))) saturate(calc(2.0 * var(--lg-sat)));
-  --lg-content-filter: blur(calc(14px * var(--lg-blur-scale, 1))) saturate(calc(1.85 * var(--lg-sat))) contrast(var(--lg-lift-content, 1));
+  --lg-content-filter: blur(calc(14px * var(--lg-blur-scale, 1))) saturate(calc(1.85 * var(--lg-sat)));
   --lg-menu-filter: blur(calc(16px * var(--lg-blur-scale, 1))) saturate(calc(1.9 * var(--lg-sat)));
-  --lg-sheet-filter: blur(calc(14px * var(--lg-blur-scale))) saturate(calc(1.85 * var(--lg-sat)));
-  --lg-chip-filter: blur(calc(8px * var(--lg-blur-scale))) saturate(calc(1.95 * var(--lg-sat)));
-  --lg-control-filter: blur(calc(4px * var(--lg-blur-scale))) saturate(calc(2.0 * var(--lg-sat)));
-  --lg-control-filter-tall: blur(calc(8px * var(--lg-blur-scale))) saturate(calc(1.95 * var(--lg-sat)));
-  --lg-btn-filter: none;
+  --lg-sheet-filter: blur(calc(20px * var(--lg-blur-scale, 1))) saturate(calc(1.85 * var(--lg-sat)));
+  --lg-chip-filter: blur(calc(12px * var(--lg-blur-scale, 1))) saturate(calc(1.95 * var(--lg-sat)));
+  --lg-control-filter: blur(calc(8px * var(--lg-blur-scale, 1))) saturate(calc(2.0 * var(--lg-sat)));
+  --lg-control-filter-tall: blur(calc(10px * var(--lg-blur-scale, 1))) saturate(calc(1.95 * var(--lg-sat)));
+  --lg-btn-filter: blur(calc(8px * var(--lg-blur-scale, 1))) saturate(calc(1.9 * var(--lg-sat)));
 
   --lg-panel-bg: linear-gradient(var(--lg-light-angle, 135deg), rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.16) 40%, rgba(255, 255, 255, 0.08) 100%), color-mix(in srgb, var(--lg-brand) 4%, rgba(255, 255, 255, calc(0.28 + var(--lg-dim, 0))));
   --lg-dock-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.66) 0%, rgba(255, 255, 255, 0.22) 44%, rgba(255, 255, 255, 0.36) 100%), color-mix(in srgb, var(--lg-brand) 5%, rgba(248, 250, 255, calc(0.28 + var(--lg-dim, 0))));
@@ -834,7 +1619,7 @@ html.theme-light {
 }
 
 /* --------------------------------------------------------------------------
-   07. Title Bar & Traffic Lights
+   03. Title Bar & Traffic Lights
    -------------------------------------------------------------------------- */
 :is([class^="winButton_"], [class*=" winButton_"]) {
   transition: transform var(--lg-snap-t) var(--lg-snap), background-color var(--lg-snap-t) var(--lg-snap), filter var(--lg-snap-t) var(--lg-snap);
@@ -853,7 +1638,7 @@ html.theme-light {
 }
 
 /* --------------------------------------------------------------------------
-   08. Dock (Server Rail), Squircle Clipping & Guild Folders
+   04. Dock (Server Rail), Squircle Clipping & Guild Folders
    -------------------------------------------------------------------------- */
 [data-list-id="guildsnav"] foreignObject,
 [data-list-id="guildsnav"] foreignObject > *,
@@ -922,7 +1707,7 @@ html.theme-light {
 }
 
 /* --------------------------------------------------------------------------
-   09. Sidebar (Channels & DM Source Lists), Voice Users & User Dock
+   05. Sidebar (Channels & DM Source Lists), Voice Users & User Dock
    -------------------------------------------------------------------------- */
 [data-fullscreen] :is([class^="sidebarList_"], [class*=" sidebarList_"]) :is([class^="bannerImg_"], [class*=" bannerImg_"]) {
   border-radius: var(--lg-r-panel) var(--lg-r-panel) 0 0 !important;
@@ -933,7 +1718,7 @@ html.theme-light {
 :is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="link_"], [class*=" link_"]) {
   border-radius: var(--lg-r-row) !important;
   corner-shape: squircle;
-  transition: background-color var(--lg-snap-t) var(--lg-snap), transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: background-color var(--lg-snap-t) var(--lg-snap), transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow var(--lg-snap-t) var(--lg-snap);
 }
 :is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="link_"], [class*=" link_"]) svg {
   transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -969,7 +1754,7 @@ html.theme-light {
 :is([class^="privateChannels_"], [class*=" privateChannels_"]) :is([class^="interactive_"], [class*=" interactive_"]) {
   border-radius: var(--lg-r-row) !important;
   corner-shape: squircle;
-  transition: background-color var(--lg-snap-t) var(--lg-snap), transform var(--lg-snap-t) var(--lg-snap);
+  transition: background-color var(--lg-snap-t) var(--lg-snap), transform var(--lg-snap-t) var(--lg-snap), box-shadow var(--lg-snap-t) var(--lg-snap);
 }
 :is([class^="privateChannels_"], [class*=" privateChannels_"]) :is([class^="interactive_"], [class*=" interactive_"]):hover {
   background: var(--lg-fill-3) !important;
@@ -1052,11 +1837,11 @@ html.theme-light {
 }
 
 /* --------------------------------------------------------------------------
-   10. Toolbar, Search Bar, Channel Notices & Chat Transcript
+   06. Toolbar, Search Bar, Channel Notices & Chat Transcript
    -------------------------------------------------------------------------- */
 :is([class^="upperContainer_"], [class*=" upperContainer_"]) :is([class^="toolbar_"], [class*=" toolbar_"]) :is([class^="searchBar_"], [class*=" searchBar_"]) {
   border-radius: var(--lg-capsule) !important;
-  transition: width var(--lg-spring-t) var(--lg-spring), background-color var(--lg-snap-t) var(--lg-snap);
+  transition: width var(--lg-spring-t) var(--lg-spring), box-shadow var(--lg-snap-t) var(--lg-snap), background-color var(--lg-snap-t) var(--lg-snap);
 }
 :is([class^="upperContainer_"], [class*=" upperContainer_"]) :is([class^="toolbar_"], [class*=" toolbar_"]) :is([class^="searchBar_"], [class*=" searchBar_"]):focus-within {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--lg-tint) 55%, transparent);
@@ -1161,7 +1946,7 @@ html.theme-light {
   border: 1px solid transparent !important;
   background: var(--lg-card-bg) padding-box, var(--lg-fresnel-edge) border-box !important;
   box-shadow: var(--lg-card-shadow) !important;
-  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: box-shadow var(--lg-snap-t) var(--lg-snap), transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 :is([class^="embedFull_"], [class*=" embedFull_"]):hover,
 :is([class^="attachment_"], [class*=" attachment_"]):hover,
@@ -1276,7 +2061,7 @@ html.theme-light {
 :is([class^="roleMention_"], [class*=" roleMention_"]) {
   border-radius: 6px !important;
   padding-inline: 4px;
-  transition: background-color var(--lg-snap-t) var(--lg-snap);
+  transition: background-color var(--lg-snap-t) var(--lg-snap), box-shadow var(--lg-snap-t) var(--lg-snap);
 }
 .mention:hover,
 :is([class^="roleMention_"], [class*=" roleMention_"]):hover {
@@ -1307,13 +2092,13 @@ html.theme-light {
 }
 
 /* --------------------------------------------------------------------------
-   11. Composer Capsule, Reply Shelf & Typing Pill
+   07. Composer Capsule, Reply Shelf & Typing Pill
    -------------------------------------------------------------------------- */
 form.form :is([class^="channelTextArea_"], [class*=" channelTextArea_"]) {
   position: relative;
   border-radius: 24px !important;
   corner-shape: squircle;
-  transition: transform 180ms var(--lg-spring-indicator, ease);
+  transition: box-shadow var(--lg-snap-t) var(--lg-spring-indicator, var(--lg-snap)), transform 180ms var(--lg-spring-indicator, ease);
 }
 form.form :is([class^="channelTextArea_"], [class*=" channelTextArea_"])::before {
   content: "";
@@ -1379,7 +2164,7 @@ form.form :is([class^="attachButton_"], [class*=" attachButton_"]):active {
 }
 
 /* --------------------------------------------------------------------------
-   12. Inspector (Member List), Friends & Active Now Cards
+   08. Inspector (Member List), Friends & Active Now Cards
    -------------------------------------------------------------------------- */
 :is([class^="membersGroup_"], [class*=" membersGroup_"]) {
   letter-spacing: 0.02em;
@@ -1425,7 +2210,7 @@ form.form :is([class^="attachButton_"], [class*=" attachButton_"]):active {
 }
 
 /* --------------------------------------------------------------------------
-   13. Liquid Glass Buttons (Unified Optical Refraction + Semantic Colors)
+   09. Liquid Glass Buttons (Unified Optical Refraction + Semantic Colors)
    -------------------------------------------------------------------------- */
 :is([class^="lookFilled_"], [class*=" lookFilled_"], button[data-mana-component="button"]:not([class*="icon-only_"]):not([class*="input-accessory_"])) {
   border: 0 !important;
@@ -1434,6 +2219,7 @@ form.form :is([class^="attachButton_"], [class*=" attachButton_"]):active {
   box-shadow: var(--lg-control-shadow) !important;
   transition:
     transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow var(--lg-snap-t) var(--lg-snap),
     background-color var(--lg-snap-t) var(--lg-snap),
     background-position var(--lg-spring-t) var(--lg-spring);
 }
@@ -1489,16 +2275,13 @@ button[data-mana-component="button"]:is([class^="critical-primary_"], [class*=" 
 }
 
 /* --------------------------------------------------------------------------
-   14. Menus, Tooltips, Expression Picker, Soundboard & Scrollbars
+   10. Menus, Tooltips, Expression Picker, Soundboard & Scrollbars
    -------------------------------------------------------------------------- */
 /* Backdrop-safe menu/tooltip/modal entry: opacity-only on menu/tooltip, spring rise on sheets */
 [role="menu"] {
   border-radius: var(--lg-r-menu) !important;
   corner-shape: squircle;
-  background: var(--lg-menu-bg) !important;
-  backdrop-filter: var(--lg-menu-filter);
-  box-shadow: var(--lg-menu-shadow) !important;
-  animation: lg-materialize 150ms var(--lg-curve-snappy) !important;
+  animation: lg-fade-in 150ms var(--lg-curve-snappy) !important;
 }
 [role="menu"] [role^="menuitem"] {
   border-radius: var(--lg-r-menu-row) !important;
@@ -1516,18 +2299,11 @@ button[data-mana-component="button"]:is([class^="critical-primary_"], [class*=" 
 [role="tooltip"] {
   border-radius: 12px !important;
   corner-shape: squircle;
-  background: var(--lg-menu-bg);
-  backdrop-filter: var(--lg-menu-filter);
-  box-shadow: var(--lg-menu-shadow);
-  color: var(--lg-label);
-  animation: lg-materialize 140ms var(--lg-curve-snappy) !important;
+  animation: lg-fade-in 140ms var(--lg-curve-snappy) !important;
 }
 [data-mana-component$="modal"] {
   border-radius: var(--lg-r-sheet) !important;
   corner-shape: squircle;
-  background: var(--lg-sheet-bg) !important;
-  backdrop-filter: var(--lg-sheet-filter);
-  box-shadow: var(--lg-sheet-shadow) !important;
   overflow: hidden;
   animation: lg-sheet-spring 260ms var(--lg-curve-snappy);
 }
@@ -1541,7 +2317,7 @@ button[data-mana-component="button"]:is([class^="critical-primary_"], [class*=" 
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 :is([class^="autocomplete_"], [class*=" autocomplete_"]) {
-  animation: lg-materialize 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: lg-fade-in 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 :is([class^="autocompleteRowVertical_"], [class*=" autocompleteRowVertical_"]) {
   border-radius: var(--lg-r-menu-row);
@@ -1631,7 +2407,7 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 }
 
 /* --------------------------------------------------------------------------
-   15. Voice & Video Calls (FaceTime-style Control Dock & Tiles)
+   11. Voice & Video Calls (FaceTime-style Control Dock & Tiles)
    -------------------------------------------------------------------------- */
 :is([class^="callContainer_"], [class*=" callContainer_"]) {
   border-radius: var(--lg-r-panel);
@@ -1643,7 +2419,7 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 :is([class^="centerButton_"], [class*=" centerButton_"]):is([class^="colorable_"], [class*=" colorable_"]) {
   backdrop-filter: var(--lg-btn-filter) !important;
   box-shadow: var(--lg-control-shadow) !important;
-  transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1), background-color var(--lg-snap-t) var(--lg-snap);
+  transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow var(--lg-snap-t) var(--lg-snap), background-color var(--lg-snap-t) var(--lg-snap);
 }
 :is([class^="centerButton_"], [class*=" centerButton_"]):is([class^="primaryDark_"], [class*=" primaryDark_"]) {
   background: var(--lg-control-bg) !important;
@@ -1668,7 +2444,7 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 }
 
 /* --------------------------------------------------------------------------
-   16. Forums, Search Drawer, Settings, Equicord Cards, Spotlight & Notices
+   12. Forums, Search Drawer, Settings, Equicord Cards, Spotlight & Notices
    -------------------------------------------------------------------------- */
 ::selection {
   background: color-mix(in srgb, var(--lg-brand) 36%, transparent);
@@ -1697,7 +2473,7 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 :is([class^="mainCard_"], [class*=" mainCard_"]),
 .vc-addon-card {
   contain: layout style;
-  transition: transform var(--lg-snap-t) var(--lg-snap);
+  transition: transform var(--lg-snap-t) var(--lg-snap), box-shadow var(--lg-snap-t) var(--lg-snap);
 }
 :is([class^="mainCard_"], [class*=" mainCard_"]):hover,
 .vc-addon-card:hover {
@@ -1745,7 +2521,7 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
   background: var(--lg-fill-3) !important;
   border: 1px solid var(--lg-hairline) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
-  transition: background-color var(--lg-snap-t) var(--lg-snap);
+  transition: box-shadow var(--lg-snap-t) var(--lg-snap), background-color var(--lg-snap-t) var(--lg-snap);
 }
 :is([class^="quickswitcher_"], [class*=" quickswitcher_"]) :is([class^="input_"], [class*=" input_"]):focus {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 0 0 2px color-mix(in srgb, var(--lg-tint) 50%, transparent) !important;
@@ -1791,7 +2567,7 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
   border: 1px solid var(--lg-hairline) !important;
   background: var(--lg-fill-4) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  transition: border-color var(--lg-snap-t) var(--lg-snap);
+  transition: border-color var(--lg-snap-t) var(--lg-snap), box-shadow var(--lg-snap-t) var(--lg-snap);
 }
 [data-mana-component$="modal"] :is([class^="input_"], [class*=" input_"]):focus-within,
 [data-mana-component$="modal"] :is([class^="input_"], [class*=" input_"]):focus {
@@ -1804,7 +2580,7 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 }
 
 /* --------------------------------------------------------------------------
-   17. Profile Modals/Popouts, Account Popout, Widgets & Status Bubble
+   13. Profile Modals/Popouts, Account Popout, Widgets & Status Bubble
    -------------------------------------------------------------------------- */
 :is([class^="outer_"], [class*=" outer_"]):has(> :is([class^="inner_"], [class*=" inner_"])):not(:has(:is([class^="statusText_"], [class*=" statusText_"], [class^="addStatusPrompt_"], [class*=" addStatusPrompt_"]))) {
   border-radius: var(--lg-r-sheet) !important;
@@ -1838,7 +2614,7 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 }
 
 /* --------------------------------------------------------------------------
-   18. Luminous Text Glow (Dark / Darker / Midnight & Light Parity)
+   14. Luminous Text Glow (Dark / Darker / Midnight & Light Parity)
    -------------------------------------------------------------------------- */
 :is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="modeSelected_"], [class*=" modeSelected_"]) :is([class^="link_"], [class*=" link_"]) *,
 :is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="privateChannels_"], [class*=" privateChannels_"]) :is([class^="interactive_"], [class*=" interactive_"]):is([class^="selected_"], [class*=" selected_"], [aria-current="page"]) *,
@@ -1900,11 +2676,12 @@ html[data-vw-active="true"]:is(.theme-dark, .theme-darker, .theme-midnight) [dat
 }
 
 /* --------------------------------------------------------------------------
-   19. Keyframes & Accessibility Respect
+   15. Keyframes & Accessibility Respect
    -------------------------------------------------------------------------- */
-@keyframes lg-materialize {
-  from { opacity: 0; transform: translate3d(0, 4px, 0) scale(0.985); }
-  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+@keyframes lg-fade-in {
+  from {
+    opacity: 0;
+  }
 }
 
 @keyframes lg-sheet-spring {
@@ -1929,6 +2706,17 @@ html[data-vw-active="true"]:is(.theme-dark, .theme-darker, .theme-midnight) [dat
   }
 }
 
+@keyframes lg-msg-glide {
+  0% {
+    opacity: 0;
+    transform: translate3d(-10px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
 @keyframes lg-badge-pop {
   0% {
     transform: scale(0.7);
@@ -1942,13 +2730,30 @@ html[data-vw-active="true"]:is(.theme-dark, .theme-darker, .theme-midnight) [dat
 }
 
 /* --------------------------------------------------------------------------
-   19b. Misono-Inspired GPU Motion Choreography & Focus Depth
+   15b. Misono-Inspired GPU Motion Choreography & Focus Depth
    -------------------------------------------------------------------------- */
+div[class*="appAsidePanelWrapper_"] div[class*="notAppAsidePanel_"] > div[class*="app_"] {
+  transition: transform var(--lg-t-slow) var(--lg-curve-bounce);
+  transform-origin: center center;
+}
+div[class*="appAsidePanelWrapper_"] div[class*="notAppAsidePanel_"]:not(:has(div[id^="popout_"])):has(div[class*="layerContainer_"] div[aria-modal="true"]) > div[class*="app_"],
+div[class*="appAsidePanelWrapper_"] div[class*="notAppAsidePanel_"]:has(div[class*="layerContainer_"] div[class*="carouselModal_"]) > div[class*="app_"] {
+  transform: scale(0.982);
+}
+
 :is([class^="layers_"], [class*=" layers_"]) > :is([class^="layer_"], [class*=" layer_"]):not(:is([class^="baseLayer_"], [class*=" baseLayer_"])) {
   animation: lg-layer-pop 280ms var(--lg-curve-snappy);
   transform-origin: center center;
 }
 
+[data-list-id="chat-messages"] > :is([class^="messageListItem_"], [class*=" messageListItem_"]):has([class*="isSending_"]) {
+  transform: translate3d(-10px, 0, 0);
+  opacity: 0.72;
+  transition: transform 220ms var(--lg-curve-snappy), opacity 220ms ease;
+}
+[data-list-id="chat-messages"] > :is([class^="messageListItem_"], [class*=" messageListItem_"]):not(:has([class*="isSending_"])) {
+  animation: lg-msg-glide 190ms var(--lg-curve-snappy);
+}
 
 :is([class^="numberBadge_"], [class*=" numberBadge_"]),
 :is([class^="mentionsBar_"], [class*=" mentionsBar_"]) {
@@ -1971,9 +2776,6 @@ html[data-vw-active="true"]:is(.theme-dark, .theme-darker, .theme-midnight) [dat
 
 @media (prefers-reduced-transparency: reduce) {
   html:root {
-    --lg-wallpaper: none !important;
-    --lg-canvas: var(--lg-solid-canvas);
-    --lg-backdrop-bg: var(--lg-scrim);
     --lg-panel-filter: none !important;
     --lg-dock-filter: none !important;
     --lg-content-filter: none !important;
@@ -2032,7 +2834,7 @@ html[data-vw-active="true"]:is(.theme-dark, .theme-darker, .theme-midnight) [dat
 }
 
 /* --------------------------------------------------------------------------
-   20. Scroller Containment, Ambient Particles, Chromatic Aberration & Tactile Feedback
+   16. Scroller Containment, Ambient Particles, Chromatic Aberration & Tactile Feedback
    -------------------------------------------------------------------------- */
 :is([class*="scrollerBase_"], [class*="scroller_"], [class*="thin_"], [class*="auto_"]),
 [data-list-id="chat-messages"],
@@ -2046,12 +2848,12 @@ html[data-vw-active="true"]:is(.theme-dark, .theme-darker, .theme-midnight) [dat
 }
 
 html[data-vw-active="true"] body {
+  background: #070910 !important;
   background-image: none !important;
-  background-color: transparent !important;
 }
 html.theme-light[data-vw-active="true"] body {
+  background: #dde5f2 !important;
   background-image: none !important;
-  background-color: transparent !important;
 }
 
 #app-mount > :is([class^="app_"], [class*=" app_"]) {
@@ -2103,6 +2905,7 @@ html.theme-light #app-mount > :is([class^="app_"], [class*=" app_"])::after {
 :is([class^="wrapper_"], [class*=" wrapper_"]) :is([class^="childWrapper_"], [class*=" childWrapper_"]) {
   transition:
     transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 200ms ease,
     background-color 200ms ease;
 }
 
@@ -2195,18 +2998,21 @@ form.form :is([class^="channelTextArea_"], [class*=" channelTextArea_"]):focus-w
   }
 }
 
-html.reduce-motion :is([class*="layer_"], [class*="messageListItem_"], [class*="listItem_"], [class*="reaction_"], [class*="button_"]),
-html.reduce-motion :is([class*="layer_"], [class*="messageListItem_"], [class*="listItem_"], [class*="reaction_"], [class*="button_"])::before,
-html.reduce-motion :is([class*="layer_"], [class*="messageListItem_"], [class*="listItem_"], [class*="reaction_"], [class*="button_"])::after {
+html.reduce-motion *,
+html.reduce-motion *::before,
+html.reduce-motion *::after {
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
 }
 @media (prefers-reduced-motion: reduce) {
+  div[class*="appAsidePanelWrapper_"] div[class*="notAppAsidePanel_"] > div[class*="app_"] {
+    transform: none !important;
+  }
   form.form :is([class^="channelTextArea_"], [class*=" channelTextArea_"])::before {
     background: linear-gradient(135deg, rgba(76, 141, 246, 0.45), rgba(155, 114, 203, 0.35), rgba(217, 101, 112, 0.25), transparent 65%);
   }
-  :is([class*="layer_"], [class*="messageListItem_"], [class*="listItem_"], [class*="reaction_"], [class*="button_"]) {
+  * {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;

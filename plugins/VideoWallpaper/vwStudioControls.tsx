@@ -632,7 +632,7 @@ interface PreparedWorkshopItem {
     displaySize: string;
 }
 
-const WorkshopResultCard = React.memo(function WorkshopResultCard({
+function WorkshopResultCard({
     prepared,
     state,
     t,
@@ -689,7 +689,12 @@ const WorkshopResultCard = React.memo(function WorkshopResultCard({
             </div>
         </div>
     );
-});
+}
+
+let cachedMemoWorkshopCard: React.ComponentType<React.ComponentProps<typeof WorkshopResultCard>> | null = null;
+function getMemoWorkshopCard() {
+    return cachedMemoWorkshopCard || (cachedMemoWorkshopCard = React.memo(WorkshopResultCard));
+}
 
 /** Online Steam Workshop browser and direct downloader / Steam auto-importer for Wallpaper Engine. */
 export function SteamWorkshopTab({
@@ -944,16 +949,19 @@ export function SteamWorkshopTab({
 
             {items.length > 0 ? (
                 <div className="vc-vw-we-grid vc-vw-scroll">
-                    {preparedItems.map(prepared => (
-                        <WorkshopResultCard
-                            key={prepared.item.id}
-                            prepared={prepared}
-                            state={dlState[prepared.item.id]}
-                            t={t}
-                            onApply={handleDownloadOrApply}
-                            onDelete={handleDelete}
-                        />
-                    ))}
+                    {preparedItems.map(prepared => {
+                        const CardComp = getMemoWorkshopCard();
+                        return (
+                            <CardComp
+                                key={prepared.item.id}
+                                prepared={prepared}
+                                state={dlState[prepared.item.id]}
+                                t={t}
+                                onApply={handleDownloadOrApply}
+                                onDelete={handleDelete}
+                            />
+                        );
+                    })}
                 </div>
             ) : (
                 !errorMsg && (

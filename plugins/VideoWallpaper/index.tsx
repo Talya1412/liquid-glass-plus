@@ -61,6 +61,7 @@ import {
     syncSceneFrameState
 } from "./vwMediaBridge";
 import { bindSettingsRuntimeHooks, cancelPendingSettingsApply, settings } from "./vwSettings";
+import { VideoWallpaperControlDeck, WallpaperEngineSettingsPage } from "./vwControlDeck";
 import {
     apply,
     handleWebFrameMessage,
@@ -76,13 +77,6 @@ type WeManagerModule = typeof import("./vwWeManager");
 let weManagerPromise: Promise<WeManagerModule> | undefined;
 let nativeVideoWarmup: Promise<void> | undefined;
 
-const DeferredVideoWallpaperControlDeck = React.lazy(() =>
-    import("./vwControlDeck").then(module => ({ default: module.VideoWallpaperControlDeck }))
-);
-const DeferredWallpaperEngineSettingsPage = React.lazy(() =>
-    import("./vwControlDeck").then(module => ({ default: module.WallpaperEngineSettingsPage }))
-);
-
 function warmNativeVideoRuntime(): Promise<void> {
     if (!nativeVideoWarmup) {
         nativeVideoWarmup = Promise.resolve()
@@ -97,14 +91,14 @@ function LazyControlDeck(props: { studio?: boolean; } = {}) {
     React.useEffect(() => {
         void warmNativeVideoRuntime();
     }, []);
-    return <React.Suspense fallback={null}><DeferredVideoWallpaperControlDeck {...props} /></React.Suspense>;
+    return <VideoWallpaperControlDeck {...props} />;
 }
 
 function LazyWallpaperEngineSettingsPage() {
     React.useEffect(() => {
         void warmNativeVideoRuntime();
     }, []);
-    return <React.Suspense fallback={null}><DeferredWallpaperEngineSettingsPage /></React.Suspense>;
+    return <WallpaperEngineSettingsPage />;
 }
 
 function getWeManager() {
