@@ -2,6 +2,12 @@
 
 [English](CHANGELOG.md) • **Tiếng Việt**
 
+## v2.16.1 — Tích Hợp Motion Trực Tiếp Vào Plugin, Sửa Lỗi `.full-motion` & Tự Đồng Bộ QuickCSS
+- **Khắc phục triệt để (`vwGlass.ts`, `LiquidGlass-Plus.theme.css`, `styles.css`, `install-plugin.ps1`, `updaterBridge.ts`)**:
+  - Nhúng trực tiếp bộ chuyển động GPU (Modal Focus Depth `scale(0.982)`, `lg-layer-pop`, `lg-sheet-spring`, trượt tin nhắn `lg-msg-glide` + `.isSending_`, `lg-badge-pop`, reaction/channel/member spring) vào `vwGlass.ts` để Discord tự nhận toàn bộ hiệu ứng kể cả khi chỉ dùng theme ngoài (`Dapple`).
+  - Đổi bộ lọc tắt hiệu ứng từ `html:not(.full-motion)` sang `html.reduce-motion` (tránh trường hợp Discord không gắn `.full-motion` làm mọi animation bị rút về `0.01ms`).
+  - `install-plugin.ps1` và `updaterBridge.ts` tự động cập nhật `%APPDATA%\Equicord\settings\quickCss.css` nếu phát hiện đang chứa `@name Liquid Glass+`.
+
 ## v2.16.0 — Nâng Cấp Toàn Diện Animation, Motion & Hiệu Ứng Quang Học (Học Từ TSN_Misono)
 - **Hệ thống đường cong chuyển động GPU (`themes/LiquidGlass-Plus.theme.css`, `themes/QuickCSS-Snippet.css`)**:
   - Bổ sung bộ biến tốc độ & đường cong mượt học từ `TSN_Misono` (`--lg-curve-snappy`, `--lg-curve-slash`, `--lg-curve-bounce`, `--lg-t-fast/med/slow`) đồng bộ cho menu, tooltip, popout, reaction và danh sách kênh/thành viên.

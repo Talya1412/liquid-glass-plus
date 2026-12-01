@@ -42,6 +42,23 @@ $markerDir = Join-Path $env:APPDATA 'Equicord\VideoWallpaper'
 New-Item -ItemType Directory -Force -Path $markerDir | Out-Null
 Set-Content -Path (Join-Path $markerDir 'equicord-dir.txt') -Value (Resolve-Path $EquicordDir).Path -Encoding UTF8
 
+# Sync LiquidGlass-Plus theme / QuickCSS when already installed on user's machine
+$srcTheme = Join-Path $repoRoot 'themes\LiquidGlass-Plus.theme.css'
+$dstTheme = Join-Path $env:APPDATA 'Equicord\themes\LiquidGlass-Plus.theme.css'
+if ((Test-Path $srcTheme) -and (Test-Path $dstTheme)) {
+    Copy-Item -Force $srcTheme $dstTheme
+    Write-Host "Updated installed theme: $dstTheme"
+}
+$srcQuick = Join-Path $repoRoot 'themes\QuickCSS-Snippet.css'
+$dstQuick = Join-Path $env:APPDATA 'Equicord\settings\quickCss.css'
+if ((Test-Path $srcQuick) -and (Test-Path $dstQuick)) {
+    $qHead = (Get-Content -Path $dstQuick -TotalCount 10 -ErrorAction SilentlyContinue) -join "`n"
+    if ($qHead -match '@name\s+Liquid Glass\+') {
+        Copy-Item -Force $srcQuick $dstQuick
+        Write-Host "Updated Liquid Glass+ QuickCSS: $dstQuick"
+    }
+}
+
 Get-ChildItem -File $srcPluginDir | ForEach-Object {
     Copy-Item -Force $_.FullName (Join-Path $destPluginDir $_.Name)
 }

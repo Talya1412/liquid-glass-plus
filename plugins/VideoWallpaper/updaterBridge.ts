@@ -211,13 +211,24 @@ export async function installReleaseUpdate(
         let updatedSidecar = false;
         const appData = process.env.APPDATA || os.homedir();
 
-        // 1. Update Theme in AppData\Equicord\themes if theme folder exists
+        // 1. Update Theme in AppData\Equicord\themes and Liquid Glass+ QuickCSS if present
         const srcTheme = path.join(extractDir, "themes", "LiquidGlass-Plus.theme.css");
         const dstThemeDir = path.join(appData, "Equicord", "themes");
         const dstTheme = path.join(dstThemeDir, "LiquidGlass-Plus.theme.css");
         if (fs.existsSync(srcTheme) && fs.existsSync(dstTheme)) {
             fs.copyFileSync(srcTheme, dstTheme);
             updatedTheme = true;
+        }
+        const srcQuick = path.join(extractDir, "themes", "QuickCSS-Snippet.css");
+        const dstQuick = path.join(appData, "Equicord", "settings", "quickCss.css");
+        if (fs.existsSync(srcQuick) && fs.existsSync(dstQuick)) {
+            try {
+                const head = fs.readFileSync(dstQuick, "utf8").slice(0, 600);
+                if (/@name\s+Liquid Glass\+/.test(head)) {
+                    fs.copyFileSync(srcQuick, dstQuick);
+                    updatedTheme = true;
+                }
+            } catch {}
         }
 
         // 2. Update WASAPI sidecar binary if Win64 zip provided or extract includes binary

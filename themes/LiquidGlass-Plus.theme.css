@@ -2,14 +2,14 @@
  * @name Liquid Glass+
  * @description Tactile macOS Liquid Glass+ UI upgrade (curved Fresnel crystal bevels, Rust-extracted directional lighting, adaptive caustic vibrancy, single-pass frosted optics, Regular/Clear materials, and VideoWallpaper integration).
  * @author Talya1412
- * @version 2.16.0
+ * @version 2.16.1
  * @website https://github.com/Talya1412/liquid-glass-plus
  * @source https://github.com/Talya1412/liquid-glass-plus
  * @updateUrl https://raw.githubusercontent.com/Talya1412/liquid-glass-plus/main/themes/LiquidGlass-Plus.theme.css
  */
 
 /* ==========================================================================
-   Liquid Glass+ v2.16.0 (Equicord / Vencord / BetterDiscord Theme Add-On)
+   Liquid Glass+ v2.16.1 (Equicord / Vencord / BetterDiscord Theme Add-On)
    - Curved 1px Fresnel crystal bevels tracking Rust-extracted light direction
    - Pointer-tracking 1px Obsidian-Prism spectral specular rim on composer
    - Directional 172deg top-edge sheen, etched bottom hairline & spring physics
@@ -1503,7 +1503,9 @@ form.form :is([class^="channelTextArea_"], [class*=" channelTextArea_"]):focus-w
   }
 }
 
-html:not(.full-motion) * {
+html.reduce-motion *,
+html.reduce-motion *::before,
+html.reduce-motion *::after {
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;

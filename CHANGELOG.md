@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.16.1 — Built-in Plugin Motion Injection, Reduced-Motion Fix & Automatic QuickCSS Sync
+- **Root-Cause Fix (`vwGlass.ts`, `LiquidGlass-Plus.theme.css`, `styles.css`, `install-plugin.ps1`, `updaterBridge.ts`)**:
+  - Embedded the full GPU Motion Choreography (Focus Depth `scale(0.982)`, `lg-layer-pop`, `lg-sheet-spring`, `lg-msg-glide` + `.isSending_`, `lg-badge-pop`, and spring hover/press curves) directly inside `vwGlass.ts` (`buildStandaloneStageCss`) so all Discord/Equicord users receive every animation cleanly even when using third-party themes (`Dapple`) without manually updating `QuickCSS`.
+  - Replaced `html:not(.full-motion)` with `html.reduce-motion` so Discord setups where `.full-motion` is omitted no longer suppress all animations (`0.01ms`).
+  - Added automatic `Liquid Glass+` QuickCSS sync in `install-plugin.ps1` and `updaterBridge.ts` whenever `%APPDATA%\Equicord\settings\quickCss.css` holds `@name Liquid Glass+`.
+
 ## v2.16.0 — Comprehensive GPU Animation, Motion Curves & Optical Effects Upgrade (TSN_Misono-Inspired)
 - **Kinetic Motion Curves & GPU Choreography (`themes/LiquidGlass-Plus.theme.css`, `themes/QuickCSS-Snippet.css`)**:
   - Introduced `TSN_Misono`-inspired motion curve tokens (`--lg-curve-snappy`, `--lg-curve-slash`, `--lg-curve-bounce`, `--lg-t-fast/med/slow`) across menus, tooltips, popouts, reactions, and navigation items.

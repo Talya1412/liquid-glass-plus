@@ -1333,7 +1333,9 @@ html.theme-light .vc-vw-hint-inline {
     }
 }
 
-html:not(.full-motion) .vc-vw-panel * {
+html.reduce-motion .vc-vw-panel *,
+html.reduce-motion .vc-vw-panel *::before,
+html.reduce-motion .vc-vw-panel *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
