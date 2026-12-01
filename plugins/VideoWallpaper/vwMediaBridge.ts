@@ -92,7 +92,8 @@ export function getEffectiveVolume(): number {
 
 export function getWebWallGlOptions() {
     const baseFps = Number(settings.store.webglFps) || 60;
-    const guardActive = settings.store.liveUiGuard && (vwState.isUiPressureThrottled || vwState.scrollBusyTimer !== null);
+    const guardActive = settings.store.liveUiGuard
+        && (vwState.isSoftwareWebgl || vwState.isUiPressureThrottled || vwState.scrollBusyTimer !== null);
     const fps = guardActive ? Math.min(baseFps, 15) : baseFps;
     const rawDpr = Number(settings.store.webglRenderScale) || 0;
     const renderDpr = rawDpr > 0 ? rawDpr : Math.min(window.devicePixelRatio || 1, 1.0);

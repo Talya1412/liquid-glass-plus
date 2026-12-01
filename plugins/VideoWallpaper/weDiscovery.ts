@@ -40,6 +40,7 @@ let cachedDiscovery: { key: string; at: number; paths: DiscoveredPaths | null; }
 const discoveryInFlight = new Map<string, Promise<DiscoveredPaths | null>>();
 const projectJsonCache = new Map<string, { mtimeMs: number; proj: Record<string, any>; }>();
 const weConfigCache = new Map<string, { mtimeMs: number; parsed: ParsedWeConfig; }>();
+const weResolvedItemCache = new Map<string, { sig: string; baseItem: WallpaperEngineItem; proj: Record<string, any>; }>();
 
 function normalizeWinPath(p: string): string {
     return path.resolve(p.replace(/\\\\/g, "\\"));
@@ -461,17 +462,40 @@ function resolveWallpaperItem(
     }
 
     const projectJsonPath = path.join(itemDir, "project.json");
+    const pkgPathCheck = path.join(itemDir, "scene.pkg");
     const normItemDir = path.resolve(itemDir).toLowerCase();
+    let projMtime = 0;
+    try { projMtime = fs.statSync(projectJsonPath).mtimeMs; } catch {}
+    let pkgMtime = 0;
+    try { pkgMtime = fs.statSync(pkgPathCheck).mtimeMs; } catch {}
+    const cacheSig = !directFile ? `${port}:${projMtime}:${pkgMtime}` : "";
+    if (cacheSig) {
+        const hit = weResolvedItemCache.get(normItemDir);
+        if (hit && hit.sig === cacheSig) {
+            const importedSettings = extractImportedWeSettings(hit.proj, wpropertiesMap[normItemDir], monitor);
+            const webUrlRefreshed = hit.baseItem.weType === "web" && hit.baseItem.mediaPath
+                ? buildWebEntryUrl(port, itemDir, path.relative(itemDir, hit.baseItem.mediaPath) || "index.html", importedSettings.rawProperties)
+                : hit.baseItem.webUrl;
+            registerAllowedRoots([itemDir]);
+            return {
+                ...hit.baseItem,
+                isActive: activeDirSet.has(normItemDir),
+                importedSettings,
+                webUrl: webUrlRefreshed,
+                streamUrl: hit.baseItem.mediaKind === "web" ? (webUrlRefreshed || hit.baseItem.sceneLiveUrl || "") : hit.baseItem.streamUrl
+            };
+        }
+    }
+
     let proj: Record<string, any> = {};
-    if (fs.existsSync(projectJsonPath)) {
+    if (projMtime > 0) {
         try {
-            const pStat = fs.statSync(projectJsonPath);
             const cachedProj = projectJsonCache.get(normItemDir);
-            if (cachedProj && Math.abs(cachedProj.mtimeMs - pStat.mtimeMs) < 1) {
+            if (cachedProj && Math.abs(cachedProj.mtimeMs - projMtime) < 1) {
                 proj = cachedProj.proj;
             } else {
                 proj = JSON.parse(fs.readFileSync(projectJsonPath, "utf8")) as Record<string, any>;
-                setBoundedCache(projectJsonCache, normItemDir, { mtimeMs: pStat.mtimeMs, proj }, 512);
+                setBoundedCache(projectJsonCache, normItemDir, { mtimeMs: projMtime, proj }, 512);
             }
         } catch {
             // fallback to folder metadata
@@ -676,7 +700,7 @@ function resolveWallpaperItem(
         || (tags && tags.some(t => /audio\s*responsive/i.test(t)))
     );
 
-    return {
+    const builtItem: WallpaperEngineItem = {
         id,
         title,
         weType,
@@ -707,6 +731,10 @@ function resolveWallpaperItem(
         isActive: activeDirSet.has(normItemDir),
         importedSettings
     };
+    if (cacheSig) {
+        setBoundedCache(weResolvedItemCache, normItemDir, { sig: cacheSig, baseItem: builtItem, proj }, 512);
+    }
+    return builtItem;
 }
 
 function resolveActiveDirs(selected: Record<string, string>): Set<string> {
@@ -858,6 +886,8 @@ export async function queryWallpaperEngineLibrary(
 
 export function invalidateDiscoveryCache(): void {
     cachedDiscovery = null;
+    weResolvedItemCache.clear();
+    projectJsonCache.clear();
 }
 
 export function registerExternalRoot(dirPath: string): void {

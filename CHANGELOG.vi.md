@@ -2,6 +2,16 @@
 
 [English](CHANGELOG.md) • **Tiếng Việt**
 
+## v2.15.0 — Cache Thư Viện WE, Bảo Vệ CPU Khi WebGL Phần Mềm, Snapshot Cold-Boot & Bộ Lọc Nhạc
+- **Tăng tốc quét thư viện Wallpaper Engine (`weDiscovery.ts`)**:
+  - Bổ sung `weResolvedItemCache` theo dấu thời gian `mtimeMs` của `project.json` / `scene.pkg` giúp mở lại Control Deck hoặc đồng bộ lại không phải đọc/giải mã lại hàng trăm header `.pkg`/`.tex` chưa thay đổi, nhưng vẫn cập nhật tức thì `isActive` và `wproperties` theo màn hình. Tự xóa sạch khi `invalidateDiscoveryCache()`.
+- **Chống treo UI khi WebGL phần mềm & Hiển thị Snapshot khi khởi động (`sceneRunner.js`, `vwStage.ts`, `vwMediaBridge.ts`, `vwGlass.ts`, `vwState.ts`)**:
+  - Tự phát hiện GPU renderer phần mềm (`SwiftShader` / `Microsoft Basic Render Driver` / `llvmpipe`) trong `sceneRunner.js`, tự giới hạn WebGL xuống `15 FPS` khi bật `liveUiGuard` để giao diện Discord luôn mượt và gắn nhãn `SW` trên badge FPS.
+  - Sửa điều kiện `paintCachedSnapshotBackdrop` trong `vwGlass.ts` để hiển thị ngay ảnh GPU snapshot đã lưu trong lúc khởi động lạnh WebGL trước khi khung hình 3D đầu tiên xuất hiện.
+- **Lọc hình nền Nhảy Theo Nhạc & Tối ưu CSS (`vwControlDeck.tsx`, `styles.css`)**:
+  - Thêm nút lọc **`Nhạc`** (`Audio`) ngay trên thanh công cụ thư viện Wallpaper Engine dựa trên trường `supportsAudio`.
+  - Thay `transition: all` trên `.vc-vw-tag-chip` bằng thuộc tính GPU tường minh (`background-color`, `border-color`, `color`, `transform`).
+
 ## v2.14.2 — Sửa Lỗi Treo WebWallGL `ReferenceError: alive` & Học Hỏi `dsh-wallpaper-engine`
 - **Sửa triệt để kẹt mọi scene `WEBGL` / `SCENE MP4` khi chuyển (`plugins/VideoWallpaper/sceneRunner.js`)**:
   - Khai báo biến `let alive = true` (tự tắt trong `pagehide`) vốn bị thiếu trước đó khiến `announceReady()` ném `ReferenceError: alive is not defined` ngay sau khi `scene.load()` xong — làm sự kiện `vw:scene-event ready`, đo FPS và đồng bộ phổ âm thanh WASAPI không bao giờ chạy và giữ nguyên hình nền cũ trên màn hình.

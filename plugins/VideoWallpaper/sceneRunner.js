@@ -359,10 +359,27 @@
         }
         const width = (info && Number(info.width)) || (scene.canvas && scene.canvas.width) || 0;
         const height = (info && Number(info.height)) || (scene.canvas && scene.canvas.height) || 0;
+        const detectSoftRender = () => {
+            try {
+                const cvs = (scene && scene.canvas) || (host && host.querySelector && host.querySelector("canvas"));
+                if (!cvs || typeof cvs.getContext !== "function") return false;
+                const gl = cvs.getContext("webgl2") || cvs.getContext("webgl") || cvs.getContext("experimental-webgl");
+                if (!gl) return false;
+                let renderer = "";
+                try {
+                    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+                    if (ext) renderer = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || "");
+                } catch {}
+                if (!renderer) renderer = String(gl.getParameter(gl.RENDERER) || "");
+                return /swiftshader|software|llvmpipe|softpipe|microsoft basic render|angle \(software/i.test(renderer);
+            } catch {
+                return false;
+            }
+        };
         const announceReady = () => {
             if (!alive) return;
             try {
-                postEvent("ready", { width, height });
+                postEvent("ready", { width, height, softRender: detectSoftRender() });
                 startStatsLoop();
                 syncAudioLoop(audioUrl);
                 if (!audioUrl) syncAudioBarsVisibility(false);

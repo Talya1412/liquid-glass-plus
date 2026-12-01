@@ -202,8 +202,8 @@ function WeLibraryTab({
     s: any;
     weItems: WallpaperEngineItem[];
     weLoading: boolean;
-    weFilter: "all" | "animated" | "video" | "favorites";
-    setWeFilter: (v: "all" | "animated" | "video" | "favorites") => void;
+    weFilter: "all" | "animated" | "video" | "audio" | "favorites";
+    setWeFilter: (v: "all" | "animated" | "video" | "audio" | "favorites") => void;
     weTag: string;
     setWeTag: (v: string) => void;
     weSearch: string;
@@ -211,12 +211,13 @@ function WeLibraryTab({
     loadWeLibrary: (silent?: boolean) => Promise<void>;
     sceneModeTooltips: Record<"webgl" | "living" | "animated" | "static", string>;
 }) {
-    const { filteredWeItems, weVideoCount, weAnimCount, weFavCount, topTags } = React.useMemo(() => {
+    const { filteredWeItems, weVideoCount, weAnimCount, weAudioCount, weFavCount, topTags } = React.useMemo(() => {
         const q = weSearch.trim().toLowerCase();
         const filtered: WallpaperEngineItem[] = [];
         const tagCounts = new Map<string, number>();
         let videoCount = 0;
         let animCount = 0;
+        let audioCount = 0;
         let favCount = 0;
         for (const item of weItems) {
             if (Array.isArray(item.tags)) {
@@ -224,11 +225,14 @@ function WeLibraryTab({
             }
             const isNative60 = item.weType === "video" || item.hasEmbeddedMp4 || item.mediaKind === "web" || Boolean(item.sceneLiveUrl);
             const isAnyAnimated = isNative60 || item.hasAnimatedPreview;
+            const hasAudio = Boolean(item.supportsAudio);
             const fav = isWeFavorite(item.folderPath);
             if (isNative60) videoCount++;
             if (isAnyAnimated) animCount++;
+            if (hasAudio) audioCount++;
             if (fav) favCount++;
             if (weFilter === "favorites" && !fav) continue;
+            if (weFilter === "audio" && !hasAudio) continue;
             if (weFilter === "video" && !isNative60) continue;
             if (weFilter === "animated" && !isAnyAnimated) continue;
             if (weTag && (!item.tags || !item.tags.includes(weTag))) continue;
@@ -240,7 +244,7 @@ function WeLibraryTab({
             .sort((a, b) => b[1] - a[1])
             .slice(0, 12)
             .map(([tag]) => tag);
-        return { filteredWeItems: filtered, weVideoCount: videoCount, weAnimCount: animCount, weFavCount: favCount, topTags: sortedTags };
+        return { filteredWeItems: filtered, weVideoCount: videoCount, weAnimCount: animCount, weAudioCount: audioCount, weFavCount: favCount, topTags: sortedTags };
     }, [weItems, weFilter, weTag, weSearch, vwState.weFavorites.size]);
 
     const hasNative = Boolean(vwState) && (typeof VencordNative !== "undefined" && Boolean((VencordNative as any)?.pluginHelpers?.VideoWallpaper?.getActiveWallpaperEngine));
@@ -436,6 +440,11 @@ function WeLibraryTab({
                 <VwTipWrap text={t("Show only your starred favorite wallpapers", "Ch\u1EC9 hi\u1EC3n th\u1ECB h\u00ECnh n\u1EC1n \u0111\u00E3 g\u1EAFn sao y\u00EAu th\u00EDch")}>
                     <Button variant={weFilter === "favorites" ? "primary" : "secondary"} size="xs" onClick={() => setWeFilter("favorites")}>
                         {t("Favorites", "Y\u00EAu th\u00EDch")} ({weFavCount})
+                    </Button>
+                </VwTipWrap>
+                <VwTipWrap text={t("Filter to audio-reactive wallpapers supporting WASAPI sound spectrum", "Ch\u1EC9 l\u1ECDc c\u00E1c h\u00ECnh n\u1EC1n nh\u1EA3y theo nh\u1EA1c WASAPI")}>
+                    <Button variant={weFilter === "audio" ? "primary" : "secondary"} size="xs" onClick={() => setWeFilter("audio")}>
+                        {t("Audio", "Nh\u1EA1c")} ({weAudioCount})
                     </Button>
                 </VwTipWrap>
                 <VwTipWrap text={t("Rescan Steam workshop & Wallpaper Engine folders", "Qu\u00E9t l\u1EA1i th\u01B0 m\u1EE5c Wallpaper Engine tr\u00EAn \u1ED5 \u0111\u0129a")}>
@@ -863,7 +872,7 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
     const [weLoading, setWeLoading] = React.useState(false);
     const [weItems, setWeItems] = React.useState<WallpaperEngineItem[]>([]);
     const [weScannedOnce, setWeScannedOnce] = React.useState(false);
-    const [weFilter, setWeFilter] = React.useState<"all" | "animated" | "video" | "favorites">("all");
+    const [weFilter, setWeFilter] = React.useState<"all" | "animated" | "video" | "audio" | "favorites">("all");
     const [weTag, setWeTag] = React.useState("");
     const [weSearch, setWeSearch] = React.useState("");
     const [modalLinksEl, setModalLinksEl] = React.useState<HTMLElement | null>(null);
@@ -1035,7 +1044,8 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
                 ? `URL: ${previewSrc}`
                 : t("No video source set", "Ch\u01B0a ch\u1ECDn ngu\u1ED3n h\u00ECnh n\u1EC1n");
 
-    const fpsTag = snap.liveFps !== null && snap.status === "playing" ? ` | ${snap.liveFps} FPS` : "";
+    const swTag = vwState.isSoftwareWebgl ? " SW" : "";
+    const fpsTag = snap.liveFps !== null && snap.status === "playing" ? ` | ${snap.liveFps} FPS${swTag}` : "";
     const telemetryLabel = snap.resolution
         ? `${snap.resolution}${fpsTag} | ${s.playbackRate}x`
         : `${s.playbackRate}x${fpsTag}`;

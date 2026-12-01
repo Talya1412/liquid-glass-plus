@@ -13,9 +13,12 @@ import {
 import {
     ACCENT_STYLE_ID,
     BACKDROP_ID,
+    IMAGE_ID,
     MATERIAL_STYLE_ID,
     Native,
     SDF_SVG_ID,
+    VIDEO_ID,
+    WEB_ID,
     type StandaloneMode
 } from "./vwTypes";
 
@@ -434,7 +437,12 @@ export async function paintCachedSnapshotBackdrop(cacheKey: string, expectedSour
             if (!vwState.backdropCtx) vwState.backdropCtx = backdrop.getContext("2d", { alpha: false });
             if (vwState.backdropCtx) {
                 vwState.backdropCtx.drawImage(poster, 0, 0, backdrop.width, backdrop.height);
-                if (!expectedSource && backdrop.style.display === "none") {
+                const hasVisibleStageMedia = Boolean(
+                    (document.getElementById(VIDEO_ID)?.style.opacity || "0") !== "0"
+                    || (document.getElementById(IMAGE_ID)?.style.opacity || "0") !== "0"
+                    || (document.getElementById(WEB_ID)?.style.opacity || "0") !== "0"
+                );
+                if (!hasVisibleStageMedia && vwState.currentStatus === "loading" && backdrop.style.display === "none") {
                     backdrop.style.display = "block";
                     backdrop.style.opacity = String(settings.store.videoOpacity);
                 }

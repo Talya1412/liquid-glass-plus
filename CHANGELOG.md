@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.15.0 — WE Library Caching, Software-WebGL CPU Guard, Snapshot Cold-Boot & Audio Filter
+- **Fast Wallpaper Engine Library Rescans (`weDiscovery.ts`)**:
+  - Added bounded `weResolvedItemCache` (keyed by folder + `project.json`/`scene.pkg` `mtimeMs`) so reopening Settings or syncing avoids re-parsing unchanged `project.json` and `scene.pkg` / `.tex` headers, while keeping live monitor `isActive` and `wproperties` fresh. Cleared cleanly on `invalidateDiscoveryCache()`.
+- **Software WebGL Guard & Cold-Boot Snapshot Underlay (`sceneRunner.js`, `vwStage.ts`, `vwMediaBridge.ts`, `vwGlass.ts`, `vwState.ts`)**:
+  - Added WebGL renderer detection (`SwiftShader` / `Microsoft Basic Render Driver` / `llvmpipe` / `ANGLE (Software`) in `sceneRunner.js`; automatically caps WebGL FPS to `15 FPS` under `liveUiGuard` and tags `(SW)` telemetry if software rendering is active.
+  - Fixed cold-boot snapshot backdrop condition in `vwGlass.ts` (`paintCachedSnapshotBackdrop`) so cached GPU snapshots display immediately during cold WebGL boot when no active stage media is visible, then hide once first frames arrive.
+- **Audio-Reactive Filter & CSS Polish (`vwControlDeck.tsx`, `styles.css`)**:
+  - Added 1-click **`Audio`** (`AUDIO`) library filter pill in `WeLibraryTab` using `supportsAudio` metadata.
+  - Replaced `transition: all` on `.vc-vw-tag-chip` with explicit compositor properties (`background-color`, `border-color`, `color`, `transform`).
+
 ## v2.14.2 — Fix WebWallGL Scene `ReferenceError: alive` Hang & Adopt `dsh-wallpaper-engine` Budget Scaling
 - **Fixed Stuck Scene / WebGL Wallpapers (`plugins/VideoWallpaper/sceneRunner.js`)**:
   - Declared missing `let alive = true` (cleaned up on `pagehide`), which previously threw `ReferenceError: alive is not defined` inside `announceReady()` after `scene.load()` resolved — preventing `vw:scene-event ready`, FPS telemetry, and WASAPI audio spectrum syncing from ever firing on `scene` wallpapers (`WEBGL` and `SCENE MP4` running in Live WebGL mode).

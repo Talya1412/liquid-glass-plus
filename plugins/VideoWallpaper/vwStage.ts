@@ -882,6 +882,7 @@ export function apply() {
             vwState.currentActiveSource = target.url;
             vwState.currentError = null;
             vwState.currentLiveFps = null;
+            vwState.isSoftwareWebgl = false;
             vwState.contextLostRetries = 0;
             const isWebGl = Boolean(vwState.activeWeOverride?.isWebWallGl);
             vwState.currentResolution = isWebGl ? null : "Live HTML/WebGL";
@@ -903,6 +904,7 @@ export function apply() {
 
     if (target.kind === "image") {
         vwState.currentActiveKind = "image";
+        vwState.isSoftwareWebgl = false;
         promoteStageLayer("image");
         if (img.style.display !== "block") img.style.display = "block";
         syncContainLayout(img, img.naturalWidth, img.naturalHeight);
@@ -928,6 +930,7 @@ export function apply() {
     }
 
     vwState.currentActiveKind = "video";
+    vwState.isSoftwareWebgl = false;
     promoteStageLayer("video");
     if (!target.url) {
         if (video.style.display !== "none") video.style.display = "none";
@@ -1040,6 +1043,7 @@ export function handleWebFrameMessage(ev: MessageEvent) {
         clearStageReadyWatchdog();
         vwState.contextLostRetries = 0;
         vwState.currentError = null;
+        vwState.isSoftwareWebgl = Boolean(data.softRender);
         const w = Number(data.width) || 0;
         const h = Number(data.height) || 0;
         vwState.currentResolution = w > 0 && h > 0 ? `${w}x${h} WebGL` : "Live WebGL";
@@ -1171,6 +1175,7 @@ export function resetStageStateAndDom() {
     vwState.pendingPointerCoords = null;
     vwState.activeSceneItemCache = null;
     vwState.activeSceneLoadId = "";
+    vwState.isSoftwareWebgl = false;
     vwState.currentAudioUrl = null;
     vwState.failedWebglFolders.clear();
     void Native?.setWallpaperEngineAudioSync?.(false).catch(() => undefined);
@@ -1187,6 +1192,7 @@ export function resetStageStateAndDom() {
     vwState.weLastMtime = 0;
     vwState.currentActiveSource = "";
     vwState.currentActiveKind = "video";
+    vwState.isSoftwareWebgl = false;
     vwState.currentResolution = null;
     vwState.currentLiveFps = null;
     vwState.currentError = null;

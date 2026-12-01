@@ -1232,7 +1232,7 @@ html.theme-light .vc-vw-hint-inline {
     background: rgba(255, 255, 255, 0.05);
     color: var(--text-normal);
     cursor: pointer;
-    transition: all 160ms cubic-bezier(0.22, 1.25, 0.36, 1);
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 160ms cubic-bezier(0.22, 1.25, 0.36, 1);
 }
 
 .vc-vw-tag-chip[data-active="true"] {

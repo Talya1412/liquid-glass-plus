@@ -49,6 +49,7 @@ export const vwState = {
     failedWebglFolders: new Set<string>(),
     activeSceneItemCache: null as WallpaperEngineItem | null,
     activeSceneLoadId: "",
+    isSoftwareWebgl: false,
     sceneLoadSeq: 0,
     stageTransitionGen: 0,
     videoRevealedForGen: -1,
