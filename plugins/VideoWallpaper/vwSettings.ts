@@ -463,6 +463,21 @@ export const settings = definePluginSettings({
             { label: "Ti\u1EBFng Vi\u1EC7t (Vietnamese)", value: "vi" }
         ],
         onChange: () => hooks.notifyUi()
+    },
+    autoCheckUpdates: {
+        type: OptionType.BOOLEAN,
+        description: "Automatically check GitHub Releases for VideoWallpaper & Liquid Glass+ updates on startup",
+        default: true
+    },
+    autoInstallUpdates: {
+        type: OptionType.BOOLEAN,
+        description: "Automatically download, rebuild Equicord, and restart Discord when a new update is found",
+        default: false
+    },
+    equicordDir: {
+        type: OptionType.STRING,
+        description: "Optional path to local Equicord repository folder for 1-click self-update rebuilds (auto-detected if blank)",
+        default: ""
     }
 });
 

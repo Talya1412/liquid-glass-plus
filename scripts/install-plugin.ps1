@@ -38,6 +38,10 @@ if (-not (Test-Path (Join-Path $EquicordDir 'package.json'))) {
 $destPluginDir = Join-Path $EquicordDir 'src\userplugins\VideoWallpaper'
 New-Item -ItemType Directory -Force -Path $destPluginDir | Out-Null
 
+$markerDir = Join-Path $env:APPDATA 'Equicord\VideoWallpaper'
+New-Item -ItemType Directory -Force -Path $markerDir | Out-Null
+Set-Content -Path (Join-Path $markerDir 'equicord-dir.txt') -Value (Resolve-Path $EquicordDir).Path -Encoding UTF8
+
 Get-ChildItem -File $srcPluginDir | ForEach-Object {
     Copy-Item -Force $_.FullName (Join-Path $destPluginDir $_.Name)
 }

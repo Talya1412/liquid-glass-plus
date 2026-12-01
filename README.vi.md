@@ -72,8 +72,9 @@
     <td width="50%" valign="top">
 
 ### Plugin VideoWallpaper (`plugins/VideoWallpaper/`)
-- **VideoWallpaper Studio đồng nhất trong Equicord Settings & Plugin Modal**: Tích hợp tab **VideoWallpaper** chuyên biệt ngay dưới mục **Equicord Settings** (đồng nhất tên gọi & giao diện 5 tab với **Plugins -> VideoWallpaper**): thư viện **Wallpaper Engine** (gắn sao Yêu thích + xoay riêng mục yêu thích, lọc tag, đổi màn hình, nút **Ra Desktop**, mở thư mục), duyệt/tải **Steam Workshop** (lọc theo thể loại tag, tự tải/xóa gói tải), **Thuộc tính** live, **Bộ lọc & Thư viện**, và **Cấu hình & Quang học** kèm chẩn đoán & dọn Cache / khởi động lại WASAPI.
+- **VideoWallpaper Studio & Tự Động Cập Nhật tích hợp sẵn**: Tích hợp tab **VideoWallpaper** ngay trong **Equicord Settings** (đồng bộ hoàn toàn với **Plugins -> VideoWallpaper**) gồm 5 tab: thư viện **Wallpaper Engine** (gắn sao Yêu thích, nhãn `AUDIO` cho scene nhảy theo nhạc, lọc tag, đổi màn hình, nút **Ra Desktop**, mở thư mục), duyệt/tải **Steam Workshop** (lọc theo thể loại tag, tự tải/xóa gói tải), **Thuộc tính** live (hỗ trợ cả `file`/`directory`/`usershortcut`), **Bộ lọc & Thư viện**, và **Cấu hình & Quang học** kèm dọn Cache, WASAPI và **Auto-Updater 1 chạm** tự tải Release mới, build lại Equicord và mở lại Discord.
 - **Duyệt & Tải Steam Workshop trực tiếp (App `431960`)**: Tìm kiếm Steam Workshop (`Thịnh hành` / `Top đánh giá` / `Phổ biến` / `Mới nhất`) hoặc dán trực tiếp Workshop ID / link Steam trong Discord. Tự tải file trực tiếp từ Steam CDN khi có `file_url`, hoặc mở Steam Subscribe rồi tự động nhập & áp dụng ngay khi Steam tải xong.
+- **Chuyển cảnh sạch không kẹt hình nền cũ**: Nâng tầng z-index động (`promoteStageLayer`), xả buffer `<video>`/`<img>`, watchdog chống treo chuyển cảnh và mã `loadId` tăng dần ngăn kẹt layer cũ khi đổi nhanh.
 - **Scene Live WebGL, Video, GIF & Web**: chạy tương tác các hình nền Steam Wallpaper Engine `scene.pkg` / `scene.json` qua **WebWallGL v3.1.1**, giữ nguyên xung click (`>= 20ms`), cuộn chuột và cơ chế trả focus thông minh.
 - **Lõi Rust kết hợp**:
   - [`texDecoder.wasm`](plugins/VideoWallpaper/rust-wasm/src/lib.rs) (`14.2 KB`, `#![no_std]`): tăng tốc `LZ4` + `DXT1`/`DXT3`/`DXT5`/`RGBA`/`RG88`/`R8`, thu nhỏ ảnh dạng box, trích màu chủ đạo 4096 bucket, độ sáng & góc sáng định hướng, tạo PNG thấu kính SDF squircle siêu elip $p=4$ liên tục $G^2$ và CRC32 cho PNG.
@@ -104,7 +105,7 @@ Tải **`VideoWallpaper-Win64-vX.Y.Z.zip`** (hoặc bản đầy đủ **`Liquid
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\install-plugin.ps1 -EquicordDir "C:\duong\dan\toi\Equicord"
 ```
-Discord / Equicord sẽ **tự động khởi động lại** ngay sau khi `pnpm build` xong (thêm `-SkipRestart` nếu muốn tắt). Sau đó bật **`VideoWallpaper`** tại **Settings -> Plugins -> VideoWallpaper**, hoặc mở thẳng **Equicord Settings -> Wallpaper Engine**!
+Discord / Equicord sẽ **tự động khởi động lại** ngay sau khi `pnpm build` xong (thêm `-SkipRestart` nếu muốn tắt). Sau đó bật **`VideoWallpaper`** tại **Settings -> Plugins -> VideoWallpaper**, hoặc mở thẳng **Equicord Settings -> VideoWallpaper** để dùng Studio & tính năng **Tự động cập nhật**!
 
 > **Lưu ý:** [`scripts/install-plugin.ps1`](scripts/install-plugin.ps1) tự dựng `texDecoder.wasm` và `vw-audio-sidecar.exe` khi máy có `cargo` + toolchain `wasm32-unknown-unknown` / Windows GNU. Nếu không có Cargo, bạn vẫn dùng được bản dựng sẵn từ Releases, hoặc plugin chạy ở chế độ dự phòng bình thường.
 

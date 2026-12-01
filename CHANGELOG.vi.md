@@ -2,6 +2,16 @@
 
 [English](CHANGELOG.md) • **Tiếng Việt**
 
+## v2.14.0 — Sửa Kẹt Hình Nền Khi Chuyển, Tự Động Cập Nhật (Auto-Updater) & Nâng Cấp Parser Wallpaper Engine
+- **Sửa triệt để lỗi chuyển sang hình nền mới nhưng bị kẹt hình nền cũ (`vwStage.ts`, `vwWeManager.ts`, `vwState.ts`)**:
+  - Thêm nâng tầng `promoteStageLayer` thay cho xếp lớp `zIndex: 0` đồng hạng để lớp đang chuyển vào (`video`, `img`, `web`) luôn nằm trên lớp cũ và thu dọn sạch lớp không dùng.
+  - Sửa lỗi treo `requestVideoFrameCallback` khi `<video>` đang tạm dừng (`paused` / mất focus / giảm chuyển động), xả sạch buffer `<video>`/`<img>` giữa hai lần phát, thêm `stageReadyWatchdogTimer` chống treo và mã `loadId` tăng dần kèm `weLastDesktopDir` để `weAutoSync` không giật lùi về hình nền cũ.
+- **Tính năng Tự Động Cập Nhật tích hợp sẵn (`updaterBridge.ts`, `native.ts`, `vwStudioControls.tsx`, `vwControlDeck.tsx`, `install-plugin.ps1`)**:
+  - Tự kiểm tra GitHub Releases khi mở Discord (`autoCheckUpdates`), hiện banner cập nhật trong Control Deck và cho phép bật tự cài (`autoInstallUpdates`).
+  - Tự cập nhật `LiquidGlass-Plus.theme.css`, `vw-audio-sidecar.exe` và chạy script nền đồng bộ mã nguồn vào Equicord, rebuild `pnpm build` và tự khởi động lại Discord qua `Update.exe` (tự nhận diện thư mục Equicord qua `equicord-dir.txt`).
+- **Học hỏi từ mã nguồn mở Wallpaper Engine (`weDiscovery.ts`, `nativeTypes.ts`, `vwControlDeck.tsx`)**:
+  - Học hỏi từ `linux-wallpaperengine`: nhận diện `general.supportsaudioprocessing` (hiển thị nhãn `AUDIO` trên thẻ thư viện) và hỗ trợ chuẩn hóa thuộc tính `file`, `directory`, `usershortcut` trong `extractImportedWeSettings()`.
+
 ## v2.13.0 — Tối ưu Toàn diện, Mục Yêu thích WE, Đồng bộ Ra Desktop & Quản lý Cache
 - **Mục Yêu thích & Đồng bộ ra Desktop WE (`vwWeManager.ts`, `vwControlDeck.tsx`, `weDiscovery.ts`, `native.ts`)**:
   - Thêm ghim sao Yêu thích (`WE_FAVORITES_KEY`) trên từng thẻ hình nền, bộ lọc **Yêu thích** ưu tiên đầu danh sách và tùy chọn **`weRotationFavoritesOnly`** chỉ xoay vòng các hình nền đã gắn sao (Việt hóa đầy đủ).

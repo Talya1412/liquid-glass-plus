@@ -375,14 +375,16 @@ function extractImportedWeSettings(
                 continue;
             }
 
-            if (propType !== "bool" && propType !== "slider" && propType !== "combo" && propType !== "color" && propType !== "textinput") {
+            const isTextInputLike = propType === "textinput" || propType === "file" || propType === "directory" || propType === "usershortcut";
+            const normalizedType = isTextInputLike ? "textinput" : propType;
+            if (normalizedType !== "bool" && normalizedType !== "slider" && normalizedType !== "combo" && normalizedType !== "color" && normalizedType !== "textinput") {
                 continue;
             }
             if (effectiveVal === undefined && defaultVal === undefined) continue;
 
             const desc: WePropertyDescriptor = {
                 key,
-                type: propType,
+                type: normalizedType,
                 label: resolveWePropLabel(proj, def.text, key),
                 value: effectiveVal ?? defaultVal!,
                 defaultValue: defaultVal ?? effectiveVal!,
@@ -669,6 +671,11 @@ function resolveWallpaperItem(
         registerAllowedRoots([itemDir]);
     }
 
+    const supportsAudio = Boolean(
+        proj.general?.supportsaudioprocessing
+        || (tags && tags.some(t => /audio\s*responsive/i.test(t)))
+    );
+
     return {
         id,
         title,
@@ -696,6 +703,7 @@ function resolveWallpaperItem(
         fileSize,
         folderPath: itemDir,
         tags,
+        supportsAudio,
         isActive: activeDirSet.has(normItemDir),
         importedSettings
     };

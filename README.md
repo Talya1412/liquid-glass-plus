@@ -72,8 +72,9 @@
     <td width="50%" valign="top">
 
 ### VideoWallpaper Plugin (`plugins/VideoWallpaper/`)
-- **Unified VideoWallpaper Studio in Equicord Settings & Plugin Modal**: Registers a dedicated **VideoWallpaper** tab right inside **Equicord Settings** (matching **Plugins -> VideoWallpaper**) with 5 synchronized tabs: **Wallpaper Engine** library (favorites star & rotation filter, tags, monitor picker, **Desktop WE** sync CLI, Explorer folder open), **Steam Workshop** online browser/downloader (category tags, CDN/Steam subscribe auto-import, managed uninstall), live **Properties**, **Looks & Library**, and inline **Engine & Optics** studio settings with cache diagnostics (`Clear Cache` + `Restart WASAPI`).
+- **Unified VideoWallpaper Studio & Built-in Auto-Updater**: Registers a dedicated **VideoWallpaper** tab inside **Equicord Settings** and **Plugins -> VideoWallpaper** with 5 synchronized tabs: **Wallpaper Engine** library (favorites star & rotation filter, tags, `AUDIO`-reactive badges, monitor picker, **Desktop WE** sync CLI, Explorer folder open), **Steam Workshop** online browser/downloader (category tags, CDN/Steam subscribe auto-import, managed uninstall), live **Properties** (including `file`/`directory`/`usershortcut` WE properties), **Looks & Library**, and inline **Engine & Optics** studio settings (cache diagnostics + built-in **GitHub Releases Auto-Updater** with 1-click Equicord rebuild & restart).
 - **Direct Steam Workshop Browse & Download (App `431960`)**: Search Steam Workshop (`Trending` / `Top Rated` / `Most Subscribed` / `Newest`) or paste any Workshop ID / URL inside Discord. Downloads direct Steam CDN assets immediately or launches `steam://url/CommunityFilePage/<id>` and auto-imports + applies the wallpaper once Steam finishes subscribing.
+- **Flicker-Free Transition Gate & Watchdogs**: Dynamic stage z-index promotion, frame-buffer flushing, paused-safe video reveal, `stageReadyWatchdogTimer`, and monotonic `loadId` guards prevent stale `web`/`video`/`image` layers from sticking during fast switches.
 - **Live WebGL, Video, GIF & Web Scenes**: Runs Steam Wallpaper Engine `scene.pkg` / `scene.json` wallpapers interactively via **WebWallGL v3.1.1**, preserving click pulses (`>= 20ms`), mouse wheels, and smart focus handback.
 - **Hybrid Rust Core**:
   - [`texDecoder.wasm`](plugins/VideoWallpaper/rust-wasm/src/lib.rs) (`14.2 KB`, `#![no_std]`): Accelerates `LZ4` + `DXT1`/`DXT3`/`DXT5`/`RGBA`/`RG88`/`R8`, box downsampling, 4096-bucket dominant-color, luminance & directional light-angle extraction, G²-continuous $p=4$ superellipse squircle 2D SDF lens PNG generation, and PNG CRC32.
@@ -104,7 +105,7 @@ Grab **`VideoWallpaper-Win64-vX.Y.Z.zip`** (or the full **`LiquidGlass-Plus-vX.Y
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\install-plugin.ps1 -EquicordDir "C:\path\to\Equicord"
 ```
-Discord / Equicord automatically restarts after `pnpm build` (pass `-SkipRestart` to skip auto-restart). Then enable **`VideoWallpaper`** in **Settings -> Plugins -> VideoWallpaper**, or open **Equicord Settings -> Wallpaper Engine** directly for the full Studio!
+Discord / Equicord automatically restarts after `pnpm build` (pass `-SkipRestart` to skip auto-restart). Then enable **`VideoWallpaper`** in **Settings -> Plugins -> VideoWallpaper**, or open **Equicord Settings -> VideoWallpaper** directly for the full Studio + built-in **Auto-Updater**!
 
 > **Note:** [`scripts/install-plugin.ps1`](scripts/install-plugin.ps1) automatically builds `texDecoder.wasm` and `vw-audio-sidecar.exe` when `cargo` + `wasm32-unknown-unknown` / Windows GNU toolchain are present. Without Cargo, prebuilt binaries can still be used from Releases or fallback mode runs cleanly.
 

@@ -505,6 +505,31 @@
     background: rgba(28, 22, 6, 0.90);
 }
 
+.vc-vw-update-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 9px 12px;
+    border-radius: 13px;
+    background: color-mix(in srgb, var(--dapple-accent, #0a84ff) 20%, rgba(16, 22, 38, 0.68));
+    border: 1px solid color-mix(in srgb, var(--dapple-accent, #0a84ff) 55%, rgba(255, 255, 255, 0.2));
+}
+
+.vc-vw-update-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.vc-vw-update-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--header-primary);
+}
+
 .vc-vw-props-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));

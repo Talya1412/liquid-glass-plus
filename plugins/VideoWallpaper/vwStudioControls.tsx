@@ -18,10 +18,12 @@ import { pushCurrentMediaSnapshot, syncAudioSidecarState, syncSceneFrameState } 
 import { settings } from "./vwSettings";
 import { kickParallaxLoop, clearFxVisuals } from "./vwInteraction";
 import { apply, updatePlaybackState } from "./vwStage";
-import { formatBytes } from "./vwState";
-import { Native, type StatusSnapshot } from "./vwTypes";
+import { formatBytes, vwState } from "./vwState";
+import { Native, VW_PLUGIN_VERSION, type StatusSnapshot } from "./vwTypes";
 import {
     applyWallpaperEngineItem,
+    checkPluginUpdate,
+    installPluginUpdate,
     reapplyCurrentWeWallpaper,
     resetVisualFilters,
     syncFromWallpaperEngine,
@@ -544,6 +546,66 @@ export function EngineSettingsTab({ t, s, snap }: { t: TranslateFn; s: any; snap
                         }}
                     >
                         {t("Restart WASAPI Audio", "Kh\u1EDFi \u0111\u1ED9ng l\u1EA1i WASAPI")}
+                    </Button>
+                </div>
+            </div>
+
+            <div className="vc-vw-studio-section">
+                <div className="vc-vw-studio-header">
+                    <div>
+                        <div className="vc-vw-studio-title">{t(`Auto-Updater & Release (v${VW_PLUGIN_VERSION})`, `T\u1EF1 \u0110\u1ED9ng C\u1EADp Nh\u1EADt (v${VW_PLUGIN_VERSION})`)}</div>
+                        <div className="vc-vw-studio-desc">
+                            {vwState.updateInfo?.hasUpdate
+                                ? t(
+                                    `New version v${vwState.updateInfo.latestVersion} is ready (${vwState.updateInfo.publishedAt?.slice(0, 10) || "latest"}). Click below to sync, rebuild, and restart Discord automatically.`,
+                                    `C\u00F3 b\u1EA3n m\u1EDBi v${vwState.updateInfo.latestVersion} (${vwState.updateInfo.publishedAt?.slice(0, 10) || "latest"}). B\u1EA5m b\u00EAn d\u01B0\u1EDBi \u0111\u1EC3 t\u1EA3i, build l\u1EA1i v\u00E0 kh\u1EDFi \u0111\u1ED9ng l\u1EA1i Discord t\u1EF1 \u0111\u1ED9ng.`
+                                )
+                                : t(
+                                    "Checks GitHub Releases automatically, updates Theme & Audio Sidecar, and rebuilds your Equicord plugin.",
+                                    "T\u1EF1 ki\u1EC3m tra GitHub Releases, c\u1EADp nh\u1EADt Theme & WASAPI Sidecar, r\u1ED3i t\u1EF1 build l\u1EA1i plugin Equicord."
+                                )}
+                        </div>
+                    </div>
+                </div>
+                <ToggleCard
+                    label={t("Auto Check Updates on Startup", "T\u1EF1 Ki\u1EC3m Tra B\u1EA3n M\u1EDBi Khi M\u1EDF Discord")}
+                    desc={t("Check GitHub Releases silently 8s after launch and show an update banner when ready.", "T\u1EF1 \u0111\u1ED9ng ki\u1EC3m tra GitHub Releases sau khi m\u1EDF Discord 8s.")}
+                    checked={settings.store.autoCheckUpdates !== false}
+                    onToggle={v => { settings.store.autoCheckUpdates = v; }}
+                />
+                <ToggleCard
+                    label={t("Auto Install Updates Silently", "T\u1EF1 C\u00E0i \u0110\u1EB7t Khi C\u00F3 B\u1EA3n M\u1EDBi")}
+                    desc={t("Automatically download, rebuild Equicord, and relaunch Discord without asking first.", "T\u1EF1 \u0111\u1ED9ng t\u1EA3i b\u1EA3n c\u1EADp nh\u1EADt, build l\u1EA1i Equicord v\u00E0 kh\u1EDFi \u0111\u1ED9ng l\u1EA1i Discord.")}
+                    checked={Boolean(settings.store.autoInstallUpdates)}
+                    onToggle={v => { settings.store.autoInstallUpdates = v; }}
+                />
+                <TextCard
+                    label={t("Equicord Source Folder Override", "Th\u01B0 M\u1EE5c M\u00E3 Ngu\u1ED3n Equicord")}
+                    desc={t("Optional path to your local Equicord clone for in-place source rebuilds (leave empty for auto-detect).", "\u0110\u01B0\u1EDDng d\u1EABn th\u01B0 m\u1EE5c Equicord \u0111\u1EC3 t\u1EF1 build l\u1EA1i (\u0111\u1EC3 tr\u1ED1ng \u0111\u1EC3 t\u1EF1 nh\u1EADn di\u1EC7n).")}
+                    value={settings.store.equicordDir || ""}
+                    placeholder="C:\\path\\to\\Equicord"
+                    onChange={v => { settings.store.equicordDir = v; }}
+                />
+                <div className="vc-vw-studio-btnrow">
+                    <Button
+                        variant="secondary"
+                        size="xs"
+                        disabled={vwState.updateInProgress}
+                        onClick={() => void checkPluginUpdate(false)}
+                    >
+                        {t("Check for Updates", "Ki\u1EC3m Tra B\u1EA3n M\u1EDBi")}
+                    </Button>
+                    <Button
+                        variant={vwState.updateInfo?.hasUpdate ? "primary" : "secondary"}
+                        size="xs"
+                        disabled={vwState.updateInProgress}
+                        onClick={() => void installPluginUpdate()}
+                    >
+                        {vwState.updateInProgress
+                            ? t("Updating...", "\u0110ang c\u1EADp nh\u1EADt...")
+                            : vwState.updateInfo?.hasUpdate
+                                ? t(`Update to v${vwState.updateInfo.latestVersion} & Restart`, `C\u1EADp Nh\u1EADt L\u00EAn v${vwState.updateInfo.latestVersion}`)
+                                : t("Reinstall / Sync Latest", "C\u00E0i L\u1EA1i / \u0110\u1ED3ng B\u1ED9 M\u1EDBi Nh\u1EA5t")}
                     </Button>
                 </div>
             </div>

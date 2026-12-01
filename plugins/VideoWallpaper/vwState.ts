@@ -4,7 +4,7 @@
  */
 
 import { ThemeStore } from "@webpack/common";
-import type { WallpaperEngineItem } from "./native";
+import type { UpdateCheckResult, WallpaperEngineItem } from "./native";
 import { settings } from "./vwSettings";
 import type {
     FilterSnapshot,
@@ -38,6 +38,7 @@ export const vwState = {
     weLastMtime: 0,
     weStatusInfo: { found: false, monitor: "", monitors: [], activeTitle: "", activeType: "" } as WeStatusInfo,
     weWatchTimer: null as number | null,
+    weLastDesktopDir: "",
     wePropOverrides: {} as Record<string, Record<string, boolean | number | string>>,
     wePropsSaveTimer: null as number | null,
     activeAccentColor: null as string | null,
@@ -48,6 +49,13 @@ export const vwState = {
     failedWebglFolders: new Set<string>(),
     activeSceneItemCache: null as WallpaperEngineItem | null,
     activeSceneLoadId: "",
+    sceneLoadSeq: 0,
+    stageTransitionGen: 0,
+    videoRevealedForGen: -1,
+    stageReadyWatchdogTimer: null as number | null,
+    updateInfo: null as UpdateCheckResult | null,
+    updateInProgress: false,
+    autoUpdateTimer: null as number | null,
     pointerRafId: null as number | null,
     pendingPointerCoords: null as { u: number; v: number; buttons: number; } | null,
     retireStageTimer: null as number | null,

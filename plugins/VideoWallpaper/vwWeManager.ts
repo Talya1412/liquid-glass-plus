@@ -33,6 +33,7 @@ import {
     WE_FAVORITES_KEY,
     WE_PROP_OVERRIDES_KEY,
     WE_SYNC_KEY,
+    VW_PLUGIN_VERSION,
     type ExportablePreset,
     type LibraryPreset,
     type StageKind,
@@ -129,13 +130,12 @@ export async function clearWeOverride(silent = true) {
     notifyUi();
 }
 
-function buildSceneLiveFrameUrl(item: WallpaperEngineItem): string {
+function buildSceneLiveFrameUrl(item: WallpaperEngineItem, loadId: string): string {
     if (!item.sceneLiveUrl) return "";
     const fit = getWebWallGlFit(item.sceneResolution);
     const paused = shouldPause().paused ? "1" : "0";
     const opts = getWebWallGlOptions();
     const timeoutMs = Math.max(20000, Math.min(60000, 20000 + Math.round(((item.fileSize || 0) / (1024 * 1024)) * 120)));
-    const loadId = item.id || item.folderPath.toLowerCase();
     const vol = shouldPause().paused ? 0 : getEffectiveVolume();
     let url = `${item.sceneLiveUrl.replace(/&audioUrl=[^&]*/g, "")}&fit=${fit}&fps=${opts.fps}&renderDpr=${opts.renderDpr}&videoTexScale=${opts.videoTexScale}&volume=${vol}`
         + `&aa=${opts.quality.antiAliasing}&particles=${opts.quality.particles}&post=${opts.quality.postProcessing}`
@@ -159,8 +159,9 @@ function buildSceneLiveFrameUrl(item: WallpaperEngineItem): string {
 
 export function resolveWeMediaSelection(
     item: WallpaperEngineItem,
-    skipWebgl = false
-): { url: string; kind: StageKind; livingDrift: boolean; isWebWallGl?: boolean; modeTag: string; } | null {
+    skipWebgl = false,
+    sceneLoadId?: string
+): { url: string; kind: StageKind; livingDrift: boolean; isWebWallGl?: boolean; loadId?: string; modeTag: string; } | null {
     const sceneMode = (settings.store.weSceneMode || "webgl") as "webgl" | "living" | "animated" | "static";
     const folderKey = item.folderPath.toLowerCase();
 
@@ -174,11 +175,13 @@ export function resolveWeMediaSelection(
 
     if (item.weType === "scene") {
         if (!skipWebgl && sceneMode === "webgl" && item.sceneLiveUrl && !vwState.failedWebglFolders.has(folderKey)) {
+            const lid = sceneLoadId || `${item.id || folderKey}:${++vwState.sceneLoadSeq}`;
             return {
-                url: buildSceneLiveFrameUrl(item),
+                url: buildSceneLiveFrameUrl(item, lid),
                 kind: "web",
                 livingDrift: false,
                 isWebWallGl: true,
+                loadId: lid,
                 modeTag: "Live WebGL"
             };
         }
@@ -259,16 +262,17 @@ export async function applyWallpaperEngineItem(item: WallpaperEngineItem, silent
         return false;
     }
 
-    vwState.activeSceneItemCache = item;
-    vwState.activeSceneLoadId = chosen.isWebWallGl ? (item.id || item.folderPath.toLowerCase()) : "";
-
+    const stripLoadId = (u: string) => u.replace(/&loadId=[^&]*/g, "");
     const sameSelection = vwState.activeWeOverride
         && vwState.activeWeOverride.folderPath.toLowerCase() === item.folderPath.toLowerCase()
-        && vwState.activeWeStreamUrl === chosen.url
+        && stripLoadId(vwState.activeWeStreamUrl) === stripLoadId(chosen.url)
         && vwState.activeWeOverride.mediaKind === chosen.kind
         && Boolean(vwState.activeWeOverride.isWebWallGl) === Boolean(chosen.isWebWallGl)
         && Boolean(vwState.activeWeOverride.livingDrift) === Boolean(chosen.livingDrift);
     if (sameSelection) return true;
+
+    vwState.activeSceneItemCache = item;
+    vwState.activeSceneLoadId = chosen.isWebWallGl ? (chosen.loadId || "") : "";
 
     const override: StoredWeOverride = {
         itemId: item.id,
@@ -393,11 +397,19 @@ export async function syncFromWallpaperEngine(opts?: { silent?: boolean; forceRe
             return false;
         }
 
-        if (vwState.activeWeOverride?.folderPath?.toLowerCase() === item.folderPath.toLowerCase() && vwState.activeWeStreamUrl) {
+        const desktopFolderLower = item.folderPath.toLowerCase();
+        const desktopChanged = desktopFolderLower !== vwState.weLastDesktopDir;
+        vwState.weLastDesktopDir = desktopFolderLower;
+
+        if (silent && !opts?.forceRefresh && !desktopChanged && vwState.activeWeOverride && vwState.activeWeOverride.folderPath.toLowerCase() !== desktopFolderLower) {
+            return true;
+        }
+
+        if (vwState.activeWeOverride?.folderPath?.toLowerCase() === desktopFolderLower && vwState.activeWeStreamUrl) {
             vwState.activeSceneItemCache = item;
             const chosen = resolveWeMediaSelection(item);
             const propsChanged = JSON.stringify(vwState.activeWeOverride.importedSettings || {}) !== JSON.stringify(item.importedSettings || {});
-            const stripTransientParams = (u: string) => u.replace(/&(fit|paused|props|fps|renderDpr|videoTexScale|aa|particles|post|timeoutMs|audioUrl)=[^&]*/g, "");
+            const stripTransientParams = (u: string) => u.replace(/&(fit|paused|props|fps|renderDpr|videoTexScale|aa|particles|post|timeoutMs|audioUrl|loadId)=[^&]*/g, "");
             const sourceChanged = chosen
                 ? (chosen.kind !== vwState.activeWeOverride.mediaKind
                     || Boolean(chosen.isWebWallGl) !== Boolean(vwState.activeWeOverride.isWebWallGl)
@@ -406,7 +418,9 @@ export async function syncFromWallpaperEngine(opts?: { silent?: boolean; forceRe
                 : false;
 
             if (chosen && (sourceChanged || propsChanged)) {
-                vwState.activeSceneLoadId = chosen.isWebWallGl ? (item.id || item.folderPath.toLowerCase()) : "";
+                if (sourceChanged) {
+                    vwState.activeSceneLoadId = chosen.isWebWallGl ? (chosen.loadId || "") : "";
+                }
                 vwState.activeWeOverride = {
                     ...vwState.activeWeOverride,
                     mediaKind: chosen.kind,
@@ -561,7 +575,7 @@ export async function loadStoredData() {
                 const chosen = resolveWeMediaSelection(resolved.item);
                 if (chosen) {
                     vwState.activeSceneItemCache = resolved.item;
-                    vwState.activeSceneLoadId = chosen.isWebWallGl ? (resolved.item.id || resolved.item.folderPath.toLowerCase()) : "";
+                    vwState.activeSceneLoadId = chosen.isWebWallGl ? (chosen.loadId || "") : "";
                     vwState.activeWeOverride = {
                         itemId: resolved.item.id,
                         title: resolved.item.title,
@@ -807,4 +821,53 @@ export function resetVisualFilters() {
     applyFilterValues(DEFAULT_FILTERS);
     apply();
     showToast({ text: "Reset VideoWallpaper visual filters", variant: "success" });
+}
+
+export async function checkPluginUpdate(silent = false, force = false) {
+    if (!Native?.checkVideoWallpaperUpdate) return null;
+    try {
+        const res = await Native.checkVideoWallpaperUpdate(VW_PLUGIN_VERSION, settings.store.equicordDir, force);
+        vwState.updateInfo = res;
+        notifyUi();
+        if (!silent) {
+            if (!res.ok) {
+                showToast({ text: res.error || "Failed to check updates", variant: "critical" });
+            } else if (res.hasUpdate) {
+                showToast({ text: `Update available: v${res.latestVersion}`, variant: "success" });
+            } else {
+                showToast({ text: `You are on the latest version (v${res.currentVersion})`, variant: "default" });
+            }
+        }
+        if (res.ok && res.hasUpdate && settings.store.autoInstallUpdates && res.equicordDir && !vwState.updateInProgress) {
+            void installPluginUpdate(true);
+        }
+        return res;
+    } catch (err) {
+        if (!silent) showToast({ text: String(err), variant: "critical" });
+        return null;
+    }
+}
+
+export async function installPluginUpdate(autoTriggered = false) {
+    if (!Native?.installVideoWallpaperUpdate || vwState.updateInProgress) return false;
+    vwState.updateInProgress = true;
+    notifyUi();
+    if (autoTriggered) {
+        showToast({ text: "Downloading VideoWallpaper update & rebuilding Equicord...", variant: "default" });
+    }
+    try {
+        const res = await Native.installVideoWallpaperUpdate(VW_PLUGIN_VERSION, settings.store.equicordDir);
+        if (res?.ok) {
+            showToast({ text: res.message || "Update started. Discord will restart shortly.", variant: "success" });
+            return true;
+        }
+        showToast({ text: res?.error || "Update failed", variant: "critical" });
+        return false;
+    } catch (err) {
+        showToast({ text: String(err), variant: "critical" });
+        return false;
+    } finally {
+        vwState.updateInProgress = false;
+        notifyUi();
+    }
 }

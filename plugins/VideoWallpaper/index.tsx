@@ -74,6 +74,7 @@ import { getSnapshot, notifyUi, vwState } from "./vwState";
 import { Native } from "./vwTypes";
 import {
     activateLibraryPreset,
+    checkPluginUpdate,
     clearWeOverride,
     handleVisibilityOrFocusSync,
     handleWebglRuntimeFallback,
@@ -135,6 +136,10 @@ function cleanup() {
     window.removeEventListener("blur", handlePointerLeaveForScene);
     vwState.reducedMotionQuery?.removeEventListener("change", updatePlaybackState);
     vwState.reducedMotionQuery = null;
+    if (vwState.autoUpdateTimer !== null) {
+        clearTimeout(vwState.autoUpdateTimer);
+        vwState.autoUpdateTimer = null;
+    }
 
     removeFromArray(SettingsPlugin.customEntries, e => e.key === "equicord_video_wallpaper");
     resetStageStateAndDom();
@@ -340,6 +345,14 @@ export default definePlugin({
             syncWeAutoWatcher();
             syncWeRotationTimer();
             void syncAudioSidecarState(true);
+            if (settings.store.autoCheckUpdates !== false) {
+                vwState.autoUpdateTimer = window.setTimeout(() => {
+                    vwState.autoUpdateTimer = null;
+                    if (vwState.isPluginRunning) {
+                        void checkPluginUpdate(true);
+                    }
+                }, 8500);
+            }
         };
 
         if (document.body) init();

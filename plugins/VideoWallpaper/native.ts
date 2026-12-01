@@ -16,6 +16,8 @@ import type {
     SteamWorkshopDownloadResult,
     SteamWorkshopItem,
     SteamWorkshopSort,
+    UpdateCheckResult,
+    UpdateInstallResult,
     WallpaperEngineActiveResult,
     WallpaperEngineImportedSettings,
     WallpaperEngineItem,
@@ -23,6 +25,7 @@ import type {
     WePropertyDescriptor,
     WePropertyOption
 } from "./nativeTypes";
+import { checkLatestRelease, installReleaseUpdate } from "./updaterBridge";
 import {
     checkSteamWorkshopDownloadStatus,
     deleteManagedWorkshopItem,
@@ -62,6 +65,8 @@ export type {
     SteamWorkshopDownloadResult,
     SteamWorkshopItem,
     SteamWorkshopSort,
+    UpdateCheckResult,
+    UpdateInstallResult,
     WallpaperEngineActiveResult,
     WallpaperEngineImportedSettings,
     WallpaperEngineItem,
@@ -220,4 +225,21 @@ export async function clearVideoWallpaperCache(_?: IpcMainInvokeEvent) {
 
 export async function deleteDownloadedWorkshopItem(_?: IpcMainInvokeEvent, idOrUrl = "") {
     return deleteManagedWorkshopItem(idOrUrl);
+}
+
+export async function checkVideoWallpaperUpdate(
+    _: IpcMainInvokeEvent,
+    currentVersion: string,
+    explicitEquicordDir?: string,
+    force = false
+): Promise<UpdateCheckResult> {
+    return checkLatestRelease(currentVersion, explicitEquicordDir, force);
+}
+
+export async function installVideoWallpaperUpdate(
+    _: IpcMainInvokeEvent,
+    currentVersion: string,
+    explicitEquicordDir?: string
+): Promise<UpdateInstallResult> {
+    return installReleaseUpdate(currentVersion, explicitEquicordDir);
 }

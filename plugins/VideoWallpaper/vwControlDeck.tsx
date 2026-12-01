@@ -27,6 +27,7 @@ import {
     deleteLibraryPreset,
     exportUrlPresets,
     importUrlPresets,
+    installPluginUpdate,
     isWeFavorite,
     reapplyCurrentWeWallpaper,
     resetVisualFilters,
@@ -530,7 +531,9 @@ function WeLibraryTab({
                                                 {(item.previewUrl || item.sceneFullUrl) && (
                                                     <img className="vc-vw-we-thumb" src={item.previewUrl || item.sceneFullUrl} alt="" loading="lazy" decoding="async" />
                                                 )}
-                                                <span className="vc-vw-we-kind" data-kind={badgeKind}>{badgeText}</span>
+                                                <span className="vc-vw-we-kind" data-kind={badgeKind}>
+                                                    {item.supportsAudio ? `${badgeText} \u2022 AUDIO` : badgeText}
+                                                </span>
                                             </div>
                                             <div className="vc-vw-we-card-meta">
                                                 <span className="vc-vw-lib-name">{item.title}</span>
@@ -915,7 +918,10 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
         "weMonitor",
         "weCustomPath",
         "standaloneGlassShell",
-        "uiLanguage"
+        "uiLanguage",
+        "autoCheckUpdates",
+        "autoInstallUpdates",
+        "equicordDir"
     ]);
     const lang = getUiLang();
     const t = React.useCallback((en: string, vi: string) => tr(lang, en, vi), [lang]);
@@ -1176,6 +1182,47 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
                     </Tooltip>
                 </div>
             </div>
+
+            {vwState.updateInfo?.hasUpdate && (
+                <div className="vc-vw-update-banner">
+                    <div className="vc-vw-update-copy">
+                        <div className="vc-vw-update-title">
+                            {t(
+                                `Update Available: v${vwState.updateInfo.latestVersion} (Current: v${vwState.updateInfo.currentVersion})`,
+                                `C\u00F3 B\u1EA3n M\u1EDBi: v${vwState.updateInfo.latestVersion} (Hi\u1EC7n t\u1EA1i: v${vwState.updateInfo.currentVersion})`
+                            )}
+                        </div>
+                        <div className="vc-vw-subcopy">
+                            {vwState.updateInfo.equicordDir
+                                ? t(
+                                    "Click to download, sync plugin/theme/WASAPI, rebuild Equicord & restart Discord.",
+                                    "B\u1EA5m \u0111\u1EC3 t\u1EA3i, \u0111\u1ED3ng b\u1ED9 plugin/theme/WASAPI, build l\u1EA1i Equicord & kh\u1EDFi \u0111\u1ED9ng l\u1EA1i Discord."
+                                )
+                                : t(
+                                    "Updates Theme & WASAPI automatically (set Equicord Source folder in Studio tab for full source rebuild).",
+                                    "T\u1EF1 \u0111\u1ED9ng c\u1EADp nh\u1EADt Theme & WASAPI (ho\u1EB7c ch\u1ECDn th\u01B0 m\u1EE5c Equicord trong tab Studio \u0111\u1EC3 build c\u1EA3 plugin)."
+                                )}
+                        </div>
+                    </div>
+                    <div className="vc-vw-studio-btnrow">
+                        <Button
+                            variant="primary"
+                            size="xs"
+                            disabled={vwState.updateInProgress}
+                            onClick={() => void installPluginUpdate()}
+                        >
+                            {vwState.updateInProgress
+                                ? t("Updating...", "\u0110ang c\u1EADp nh\u1EADt...")
+                                : t("Update & Restart", "C\u1EADp Nh\u1EADt & M\u1EDF L\u1EA1i")}
+                        </Button>
+                        <MaskedLink href={vwState.updateInfo.releaseUrl || REPO_URL}>
+                            <Button variant="secondary" size="xs">
+                                {t("Release Notes", "Chi Ti\u1EBFt")}
+                            </Button>
+                        </MaskedLink>
+                    </div>
+                </div>
+            )}
 
             <Tooltip text={t(
                 "Live preview with your current optical filters applied. Drag & drop any .mp4, .webm, or .mov file right here!",

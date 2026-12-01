@@ -80,8 +80,34 @@ export interface WallpaperEngineItem {
     fileSize: number;
     folderPath: string;
     tags?: string[];
+    supportsAudio?: boolean;
     isActive: boolean;
     importedSettings: WallpaperEngineImportedSettings;
+}
+
+export interface UpdateCheckResult {
+    ok: boolean;
+    currentVersion: string;
+    latestVersion: string;
+    hasUpdate: boolean;
+    releaseUrl?: string;
+    releaseNotes?: string;
+    publishedAt?: string;
+    fullZipUrl?: string;
+    win64ZipUrl?: string;
+    equicordDir?: string | null;
+    themeInstalled?: boolean;
+    error?: string;
+}
+
+export interface UpdateInstallResult {
+    ok: boolean;
+    updatedTheme?: boolean;
+    updatedSidecar?: boolean;
+    rebuildingEquicord?: boolean;
+    restartingDiscord?: boolean;
+    message?: string;
+    error?: string;
 }
 
 export interface WallpaperEngineActiveResult {

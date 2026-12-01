@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.14.0 — Transition Stuck-Wallpaper Fix, Built-in Auto-Updater & Wallpaper Engine Parser Upgrades
+- **Fixed Stuck Previous Wallpaper When Switching (`vwStage.ts`, `vwWeManager.ts`, `vwState.ts`)**:
+  - Replaced equal `zIndex: 0` sibling stacking with dynamic layer elevation (`promoteStageLayer`), guaranteeing incoming `video`, `img`, or `web` stages sit strictly above outgoing layers and retiring inactive layers cleanly.
+  - Fixed stalled transitions when `<video>` is paused (`paused` / unfocused / reduced motion) so `revealVideoStage` no longer waits indefinitely on `requestVideoFrameCallback`.
+  - Flushed `<video>` / `<img>` buffers cleanly (`removeAttribute("src"); load()`) between same-element switches, added a parent-side `stageReadyWatchdogTimer`, and enforced monotonic `loadId` generation so rapid switches or `weAutoSync` polling (`weLastDesktopDir`) never revert or stick on a prior wallpaper.
+- **Built-in One-Click Auto-Updater (`updaterBridge.ts`, `native.ts`, `vwStudioControls.tsx`, `vwControlDeck.tsx`, `install-plugin.ps1`)**:
+  - Added automatic GitHub Releases update detection (`autoCheckUpdates` on startup, optional silent `autoInstallUpdates`, configurable `equicordDir`, and live Control Deck update banner).
+  - Automatically syncs local `LiquidGlass-Plus.theme.css`, updates `vw-audio-sidecar.exe`, and triggers a detached Equicord source sync + `pnpm build` + clean Discord restart via `Update.exe` (with auto-detected clone path saved via `equicord-dir.txt`).
+- **Wallpaper Engine Open-Source Learnings (`weDiscovery.ts`, `nativeTypes.ts`, `vwControlDeck.tsx`)**:
+  - Inspired by `linux-wallpaperengine`, added `supportsAudio` detection (`general.supportsaudioprocessing` / `Audio responsive` tags) with `[AUDIO]` library card badges, plus `file`, `directory`, and `usershortcut` property normalization in `extractImportedWeSettings()`.
+
 ## v2.13.0 — Comprehensive Performance Pass, Favorites Rotation, Desktop WE Sync & Cache Diagnostics
 - **Wallpaper Engine Favorites & Desktop Sync (`vwWeManager.ts`, `vwControlDeck.tsx`, `weDiscovery.ts`, `native.ts`)**:
   - Added per-wallpaper Star/Favorite pinning (`WE_FAVORITES_KEY`), pinned sorting + **Favorites** library filter chip, and **`weRotationFavoritesOnly`** auto-rotation setting (EN/VI localized).

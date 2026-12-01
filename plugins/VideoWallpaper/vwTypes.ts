@@ -27,6 +27,7 @@ export const WE_FAVORITES_KEY = "VideoWallpaper_weFavorites";
 export const DEFAULT_VIDEO_URL = "https://v1.pinimg.com/videos/iht/expMp4/45/da/55/45da55b6bb1e2758e51fb1c9446d8a8e_720w.mp4";
 export const REPO_URL = "https://github.com/Talya1412/liquid-glass-plus";
 export const PLUGIN_SOURCE_URL = "https://github.com/Talya1412/liquid-glass-plus/tree/main/plugins/VideoWallpaper";
+export const VW_PLUGIN_VERSION = "2.14.0";
 
 export type FitMode = "cover" | "contain" | "fill";
 export type FocalPosition = "center" | "top" | "bottom" | "left" | "right";

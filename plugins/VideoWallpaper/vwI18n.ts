@@ -146,7 +146,10 @@ export const VI_SETTINGS: Record<string, { d: string; o?: Record<string, string>
         "auto": "T\u1EF1 \u0111\u1ED9ng (Theo h\u1EC7 th\u1ED1ng / Discord)",
         "en": "English",
         "vi": "Ti\u1EBFng Vi\u1EC7t"
-    } }
+    } },
+    autoCheckUpdates: { d: "T\u1EF1 \u0111\u1ED9ng ki\u1EC3m tra b\u1EA3n c\u1EADp nh\u1EADt VideoWallpaper & Liquid Glass+ t\u1EEB GitHub khi kh\u1EDFi \u0111\u1ED9ng Discord" },
+    autoInstallUpdates: { d: "T\u1EF1 \u0111\u1ED9ng t\u1EA3i v\u1EC1, build l\u1EA1i Equicord v\u00E0 kh\u1EDFi \u0111\u1ED9ng l\u1EA1i Discord ngay khi ph\u00E1t hi\u1EC7n c\u1EADp nh\u1EADt m\u1EDBi" },
+    equicordDir: { d: "\u0110\u01B0\u1EDDng d\u1EABn th\u01B0 m\u1EE5c Equicord tr\u00EAn m\u00E1y \u0111\u1EC3 auto-update build l\u1EA1i (\u0111\u1EC3 tr\u1ED1ng \u0111\u1EC3 t\u1EF1 d\u00F2)" }
 };
 
 const VI_EXACT: Record<string, string> = {
