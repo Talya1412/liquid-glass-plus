@@ -65,7 +65,7 @@
 ### Theme Liquid Glass+ (`themes/`)
 - **Viền Fresnel theo hướng sáng, Ánh xiên & Viền Prism bám chuột**: viền pha lê chéo cong `1px` (`--lg-fresnel-edge`), ánh sáng định hướng `172deg` (`--lg-sheen`), viền khắc đáy (`--lg-edge-bottom`), viền tán sắc Prism bám vị trí chuột (`--vw-px` / `--vw-py`) không gây reflow trên khung chat & thẻ Studio, kèm đường cong spring (`--lg-spring-indicator`).
 - **Chất liệu Thường & Trong (`glassMaterial`)**: thấu kính mờ cân bằng `Regular` hoặc kính media trong suốt cao `Clear`, dùng độ trễ (hysteresis) độ sáng khung hình do Rust WASM tính (`0.45` / `0.60`).
-- **Không giật hình & cắt viền sạch**: bỏ backdrop-filter lồng nhau ở thanh hover tin nhắn (`buttonsInner_`), không có vòng lặp keyframe/box-shadow lúc rảnh, làm mờ dần ở mép cuộn sau tiêu đề chat, bo gọn `.panels_` / nameplate, popout `lg-fade-in`.
+- **Chuyển động GPU mượt & Quang học chạm (học từ `TSN_Misono`)**: Hệ thống đường cong chuyển động `--lg-curve-snappy` / `--lg-curve-slash` / `--lg-curve-bounce`, hiệu ứng chiều sâu khi mở Modal (Focus Depth `0.982`), bật cửa sổ Settings `lg-layer-pop`, trượt mượt khi gửi tin nhắn, bỏ backdrop-filter lồng nhau ở thanh hover và làm mờ dần mép cuộn.
 - **Đồng nhất Dark, Darker, Midnight & Light**: cân bằng độ tương phản trên mọi theme Discord, kèm tinh chỉnh Expression Picker và Profile Popout.
 
     </td>

@@ -2,6 +2,14 @@
 
 [English](CHANGELOG.md) • **Tiếng Việt**
 
+## v2.16.0 — Nâng Cấp Toàn Diện Animation, Motion & Hiệu Ứng Quang Học (Học Từ TSN_Misono)
+- **Hệ thống đường cong chuyển động GPU (`themes/LiquidGlass-Plus.theme.css`, `themes/QuickCSS-Snippet.css`)**:
+  - Bổ sung bộ biến tốc độ & đường cong mượt học từ `TSN_Misono` (`--lg-curve-snappy`, `--lg-curve-slash`, `--lg-curve-bounce`, `--lg-t-fast/med/slow`) đồng bộ cho menu, tooltip, popout, reaction và danh sách kênh/thành viên.
+  - Thêm hiệu ứng **Focus Depth** (`scale(0.982)` lùi nền mượt khi mở modal / xem ảnh toàn màn hình), **Layer Pop-In** (`lg-layer-pop` cho cửa sổ Settings), **Trượt tin nhắn & trạng thái gửi** (`lg-msg-glide` + `.isSending_` không gây giật khi cuộn), và badge pop (`lg-badge-pop`), đều tôn trọng `prefers-reduced-motion` và `html:not(.full-motion)`.
+- **Nâng cấp chuyển động Studio & Hiệu ứng con trỏ (`plugins/VideoWallpaper/styles.css`, `vwStage.ts`, `vwInteraction.ts`)**:
+  - Thêm hiệu ứng chuyển tab `vw-surface-enter`, chấm tải `vw-dot-pulse`, độ nảy khi bấm nút, và bảo vệ giảm chuyển động trong `styles.css`.
+  - Làm mượt chuyển cảnh hình nền (`520ms` cubic-bezier) trong `vwStage.ts` và nâng cấp vệt sáng chuột dạng đường cong Bezier bậc 2 + vòng xung kép hài hòa trong `vwInteraction.ts`.
+
 ## v2.15.0 — Cache Thư Viện WE, Bảo Vệ CPU Khi WebGL Phần Mềm, Snapshot Cold-Boot & Bộ Lọc Nhạc
 - **Tăng tốc quét thư viện Wallpaper Engine (`weDiscovery.ts`)**:
   - Bổ sung `weResolvedItemCache` theo dấu thời gian `mtimeMs` của `project.json` / `scene.pkg` giúp mở lại Control Deck hoặc đồng bộ lại không phải đọc/giải mã lại hàng trăm header `.pkg`/`.tex` chưa thay đổi, nhưng vẫn cập nhật tức thì `isActive` và `wproperties` theo màn hình. Tự xóa sạch khi `invalidateDiscoveryCache()`.

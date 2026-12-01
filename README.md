@@ -65,7 +65,7 @@
 ### Liquid Glass+ Theme (`themes/`)
 - **Directional Fresnel Rims, Sheen & Pointer-Tracking Prism Rim**: Curved `1px` `padding-box`/`border-box` diagonal crystal rims (`--lg-fresnel-edge`), `172deg` directional light sheen (`--lg-sheen`), bottom inner etch (`--lg-edge-bottom`), zero-layout-recalc pointer-tracking Spectral Prism Rim (`--vw-px` / `--vw-py`) on composer & studio cards, plus spring indicator curves (`--lg-spring-indicator`).
 - **Regular & Clear Materials (`glassMaterial`)**: Balanced `Regular` frosted lens vs high-transparency `Clear` media glass with Rust WASM frame luminance hysteresis (`0.45` / `0.60`).
-- **Zero-Paint-Churn & Clean Clipping**: Nested backdrop-filter readback removed from message hover bars (`buttonsInner_`), zero idle keyframe/box-shadow loops, progressive scroll-edge blur behind chat headers, cleanly clipped rounded `.panels_` / nameplates, and `lg-fade-in` popouts.
+- **Misono-Inspired GPU Motion & Tactile Optics**: Crisp kinetic spring curves (`--lg-curve-snappy`, `--lg-curve-slash`, `--lg-curve-bounce`), GPU Modal Focus Depth (`0.982` app recess), overlay pop-ins, non-janky message send micro-glides, `lg-fade-in` popouts, nested blur removal, and progressive scroll-edge feathering.
 - **Dark, Darker, Midnight & Light Parity**: Balanced contrast tokens across all Discord themes plus Expression Picker and Profile Popout polish.
 
     </td>

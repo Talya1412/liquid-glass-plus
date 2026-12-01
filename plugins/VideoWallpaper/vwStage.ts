@@ -433,7 +433,7 @@ function retireInactiveStages(keep: StageKind) {
         web.style.opacity = "0";
     }
 
-    const delayMs = settings.store.fadeTransition ? 480 : 0;
+    const delayMs = settings.store.fadeTransition ? 540 : 0;
     const clearUnused = () => {
         vwState.retireStageTimer = null;
         if (vwState.currentActiveKind !== "video") {
@@ -844,7 +844,7 @@ export function apply() {
     const filterCss = buildFilterCss();
     const transformCss = buildTransformCss();
     const transitionCss = settings.store.fadeTransition
-        ? "opacity 450ms ease, filter 180ms ease, transform 180ms ease"
+        ? "opacity 520ms cubic-bezier(0.22, 1, 0.36, 1), filter 240ms cubic-bezier(0.22, 1, 0.36, 1), transform 260ms cubic-bezier(0.05, 0.9, 0.1, 1.05)"
         : "none";
 
     vwState.isLivingDriftActive = Boolean(target.livingDrift);

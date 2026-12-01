@@ -122,20 +122,24 @@ function kickFxLoop() {
             ctx.lineCap = "round";
             ctx.lineJoin = "round";
             const bands = 4;
-            const n = vwState.fxTrailPoints.length - 1;
+            const pts = vwState.fxTrailPoints;
+            const n = pts.length - 1;
             for (let b = 0; b < bands; b++) {
                 const start = Math.floor((b * n) / bands);
                 const end = Math.floor(((b + 1) * n) / bands);
                 if (end <= start) continue;
                 const progress = (b + 1) / bands;
                 ctx.beginPath();
-                ctx.moveTo(vwState.fxTrailPoints[start].x, vwState.fxTrailPoints[start].y);
-                for (let i = start + 1; i <= end; i++) {
-                    ctx.lineTo(vwState.fxTrailPoints[i].x, vwState.fxTrailPoints[i].y);
+                ctx.moveTo(pts[start].x, pts[start].y);
+                for (let i = start + 1; i < end; i++) {
+                    const mx = (pts[i].x + pts[i + 1].x) * 0.5;
+                    const my = (pts[i].y + pts[i + 1].y) * 0.5;
+                    ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
                 }
+                ctx.lineTo(pts[end].x, pts[end].y);
                 ctx.strokeStyle = accent;
-                ctx.globalAlpha = progress * 0.42;
-                ctx.lineWidth = 1.2 + progress * 3.8;
+                ctx.globalAlpha = progress * 0.44;
+                ctx.lineWidth = 1.4 + progress * 3.8;
                 ctx.stroke();
             }
         }
@@ -148,9 +152,20 @@ function kickFxLoop() {
             ctx.beginPath();
             ctx.arc(r.x, r.y, 8 + ease * 46, 0, Math.PI * 2);
             ctx.strokeStyle = accent;
-            ctx.globalAlpha = (1 - age) * 0.55;
+            ctx.globalAlpha = (1 - age) * 0.58;
             ctx.lineWidth = 2.2 * (1 - age * 0.65);
             ctx.stroke();
+
+            if (age < 0.78) {
+                const innerAge = age / 0.78;
+                const innerEase = 1 - Math.pow(1 - innerAge, 3);
+                ctx.beginPath();
+                ctx.arc(r.x, r.y, 4 + innerEase * 24, 0, Math.PI * 2);
+                ctx.strokeStyle = "#ffffff";
+                ctx.globalAlpha = (1 - innerAge) * 0.34;
+                ctx.lineWidth = 1.3 * (1 - innerAge * 0.5);
+                ctx.stroke();
+            }
         }
         ctx.globalAlpha = 1;
 

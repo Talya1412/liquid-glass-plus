@@ -1,15 +1,15 @@
-﻿/**
+/**
  * @name Liquid Glass+
  * @description Tactile macOS Liquid Glass+ UI upgrade (curved Fresnel crystal bevels, Rust-extracted directional lighting, adaptive caustic vibrancy, single-pass frosted optics, Regular/Clear materials, and VideoWallpaper integration).
  * @author Talya1412
- * @version 2.15.0
+ * @version 2.16.0
  * @website https://github.com/Talya1412/liquid-glass-plus
  * @source https://github.com/Talya1412/liquid-glass-plus
  * @updateUrl https://raw.githubusercontent.com/Talya1412/liquid-glass-plus/main/themes/LiquidGlass-Plus.theme.css
  */
 
 /* ==========================================================================
-   Liquid Glass+ v2.15.0 (Equicord / Vencord / BetterDiscord Theme Add-On)
+   Liquid Glass+ v2.16.0 (Equicord / Vencord / BetterDiscord Theme Add-On)
    - Curved 1px Fresnel crystal bevels tracking Rust-extracted light direction
    - Pointer-tracking 1px Obsidian-Prism spectral specular rim on composer
    - Directional 172deg top-edge sheen, etched bottom hairline & spring physics
@@ -32,6 +32,12 @@ html:root {
   --lg-dim: 0;
   --lg-light-angle: 135deg;
   --lg-spring-indicator: cubic-bezier(0.22, 1.25, 0.36, 1);
+  --lg-curve-snappy: cubic-bezier(0.05, 0.9, 0.1, 1.05);
+  --lg-curve-slash: cubic-bezier(0.5, 0, 0.1, 1);
+  --lg-curve-bounce: cubic-bezier(0.5, 0, 0.1, 1.05);
+  --lg-t-fast: 140ms;
+  --lg-t-med: 240ms;
+  --lg-t-slow: 360ms;
 
   /* Fast single-pass blur + saturation for Liquid Glass controls (SDF lenses opt-in via plugin) */
   --dp-control-filter: blur(calc(8px * var(--lg-blur-scale, 1))) saturate(calc(2.15 * var(--dp-sat)));
@@ -780,16 +786,16 @@ button[data-mana-component="button"]:is([class^="critical-primary_"], [class*=" 
 [role="menu"] {
   border-radius: var(--dp-r-menu) !important;
   corner-shape: squircle;
-  animation: lg-fade-in 140ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+  animation: lg-fade-in 150ms var(--lg-curve-snappy) !important;
 }
 [role="menu"] [role^="menuitem"] {
   border-radius: var(--dp-r-menu-row) !important;
   corner-shape: squircle;
-  transition: background-color var(--dp-snap-t) var(--dp-snap), transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: background-color var(--lg-t-fast) var(--lg-curve-slash), transform 190ms var(--lg-curve-snappy);
 }
 [role="menu"] [role^="menuitem"]:is([class^="focused_"], [class*=" focused_"]),
 [role="menu"] [role^="menuitem"]:hover {
-  transform: translateX(3px);
+  transform: translate3d(3px, 0, 0);
 }
 [role="menu"] [role="separator"] {
   margin-block: 4px;
@@ -798,13 +804,13 @@ button[data-mana-component="button"]:is([class^="critical-primary_"], [class*=" 
 [role="tooltip"] {
   border-radius: 12px !important;
   corner-shape: squircle;
-  animation: lg-fade-in 140ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+  animation: lg-fade-in 140ms var(--lg-curve-snappy) !important;
 }
 [data-mana-component$="modal"] {
   border-radius: var(--dp-r-sheet) !important;
   corner-shape: squircle;
   overflow: hidden;
-  animation: lg-sheet-spring 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: lg-sheet-spring 260ms var(--lg-curve-snappy);
 }
 
 :is([class*="roles_"], [class*="rolesList_"], [class*="roleListContainer_"]) :is([class^="role_"], [class*=" role_"]),
@@ -1186,11 +1192,33 @@ html[data-vw-active="true"]:is(.theme-dark, .theme-darker, .theme-midnight) [dat
 @keyframes lg-sheet-spring {
   0% {
     opacity: 0;
-    transform: translateY(8px) scale(0.972);
+    transform: translate3d(0, 10px, 0) scale(0.962);
   }
   100% {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes lg-layer-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.955);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes lg-msg-glide {
+  0% {
+    opacity: 0;
+    transform: translate3d(-10px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -1204,6 +1232,51 @@ html[data-vw-active="true"]:is(.theme-dark, .theme-darker, .theme-midnight) [dat
   100% {
     transform: scale(1);
   }
+}
+
+/* --------------------------------------------------------------------------
+   15b. Misono-Inspired GPU Motion Choreography & Focus Depth
+   -------------------------------------------------------------------------- */
+div[class*="appAsidePanelWrapper_"] div[class*="notAppAsidePanel_"] > div[class*="app_"] {
+  transition: transform var(--lg-t-slow) var(--lg-curve-bounce);
+  transform-origin: center center;
+}
+div[class*="appAsidePanelWrapper_"] div[class*="notAppAsidePanel_"]:not(:has(div[id^="popout_"])):has(div[class*="layerContainer_"] div[aria-modal="true"]) > div[class*="app_"],
+div[class*="appAsidePanelWrapper_"] div[class*="notAppAsidePanel_"]:has(div[class*="layerContainer_"] div[class*="carouselModal_"]) > div[class*="app_"] {
+  transform: scale(0.982);
+}
+
+:is([class^="layers_"], [class*=" layers_"]) > :is([class^="layer_"], [class*=" layer_"]):not(:is([class^="baseLayer_"], [class*=" baseLayer_"])) {
+  animation: lg-layer-pop 280ms var(--lg-curve-snappy);
+  transform-origin: center center;
+}
+
+[data-list-id="chat-messages"] > :is([class^="messageListItem_"], [class*=" messageListItem_"]):has([class*="isSending_"]) {
+  transform: translate3d(-10px, 0, 0);
+  opacity: 0.72;
+  transition: transform 220ms var(--lg-curve-snappy), opacity 220ms ease;
+}
+[data-list-id="chat-messages"] > :is([class^="messageListItem_"], [class*=" messageListItem_"]):not(:has([class*="isSending_"])) {
+  animation: lg-msg-glide 190ms var(--lg-curve-snappy);
+}
+
+:is([class^="numberBadge_"], [class*=" numberBadge_"]),
+:is([class^="mentionsBar_"], [class*=" mentionsBar_"]) {
+  animation: lg-badge-pop 240ms var(--lg-spring-indicator);
+}
+
+:is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="link_"], [class*=" link_"]),
+:is([class^="member_"], [class*=" member_"]),
+:is([class*="channel_"][class*="container_"]),
+:is([class*="reaction_"], [class*="reactionInner_"]) {
+  transition: transform 180ms var(--lg-curve-snappy), background-color var(--lg-t-fast) var(--lg-curve-slash), border-color var(--lg-t-fast) ease;
+}
+:is([class*="reaction_"], [class*="reactionInner_"]):hover {
+  transform: translateY(-1px) scale(1.04);
+}
+:is([class*="reaction_"], [class*="reactionInner_"]):active {
+  transform: scale(0.94);
+  transition-duration: 85ms;
 }
 
 @media (prefers-reduced-transparency: reduce) {
@@ -1436,6 +1509,9 @@ html:not(.full-motion) * {
   transition-duration: 0.01ms !important;
 }
 @media (prefers-reduced-motion: reduce) {
+  div[class*="appAsidePanelWrapper_"] div[class*="notAppAsidePanel_"] > div[class*="app_"] {
+    transform: none !important;
+  }
   form.form :is([class^="channelTextArea_"], [class*=" channelTextArea_"])::before {
     background: linear-gradient(135deg, rgba(76, 141, 246, 0.45), rgba(155, 114, 203, 0.35), rgba(217, 101, 112, 0.25), transparent 65%);
   }

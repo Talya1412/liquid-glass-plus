@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.16.0 — Comprehensive GPU Animation, Motion Curves & Optical Effects Upgrade (TSN_Misono-Inspired)
+- **Kinetic Motion Curves & GPU Choreography (`themes/LiquidGlass-Plus.theme.css`, `themes/QuickCSS-Snippet.css`)**:
+  - Introduced `TSN_Misono`-inspired motion curve tokens (`--lg-curve-snappy`, `--lg-curve-slash`, `--lg-curve-bounce`, `--lg-t-fast/med/slow`) across menus, tooltips, popouts, reactions, and navigation items.
+  - Added GPU-composited **Modal Focus Depth** (`scale(0.982)` smooth app recess behind modals and media carousels), **Overlay Layer Pop-In** (`lg-layer-pop` for Settings/overlay sheets), **Chat Message Micro-Glide & Send State** (`lg-msg-glide` + `.isSending_` offset without virtual-list jump), and **Unread Badge Pop** (`lg-badge-pop`), all gated safely behind `prefers-reduced-motion` and `html:not(.full-motion)`.
+- **VideoWallpaper Studio & Cursor Effects Polish (`plugins/VideoWallpaper/styles.css`, `vwStage.ts`, `vwInteraction.ts`)**:
+  - Added `vw-surface-enter` tab transition, `vw-dot-pulse` loading indicator, spring press feedback, and `prefers-reduced-motion` guards in `styles.css`.
+  - Upgraded stage crossfade (`520ms` cubic-bezier) in `vwStage.ts` and upgraded canvas pointer trails to quadratic-Bezier spline smoothing + dual-ring harmonic shockwaves in `vwInteraction.ts`.
+
 ## v2.15.0 — WE Library Caching, Software-WebGL CPU Guard, Snapshot Cold-Boot & Audio Filter
 - **Fast Wallpaper Engine Library Rescans (`weDiscovery.ts`)**:
   - Added bounded `weResolvedItemCache` (keyed by folder + `project.json`/`scene.pkg` `mtimeMs`) so reopening Settings or syncing avoids re-parsing unchanged `project.json` and `scene.pkg` / `.tex` headers, while keeping live monitor `isActive` and `wproperties` fresh. Cleared cleanly on `invalidateDiscoveryCache()`.

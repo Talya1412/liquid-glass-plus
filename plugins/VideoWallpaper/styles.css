@@ -1,4 +1,6 @@
 .vc-vw-panel {
+    --vw-curve-snappy: cubic-bezier(0.05, 0.9, 0.1, 1.05);
+    --vw-curve-spring: cubic-bezier(0.22, 1.25, 0.36, 1);
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -74,6 +76,7 @@
 .vc-vw-badge[data-state="loading"] .vc-vw-badge-dot {
     background: var(--text-link, #0a84ff);
     box-shadow: 0 0 8px var(--text-link, #0a84ff);
+    animation: vw-dot-pulse 1.1s ease-in-out infinite;
 }
 
 .vc-vw-preview-box {
@@ -1286,4 +1289,52 @@ html.theme-light .vc-vw-hint-inline {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+@keyframes vw-surface-enter {
+    from {
+        opacity: 0;
+        transform: translate3d(0, 6px, 0) scale(0.992);
+    }
+    to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1);
+    }
+}
+
+@keyframes vw-dot-pulse {
+    0%, 100% {
+        transform: scale(0.9);
+        opacity: 0.72;
+    }
+    50% {
+        transform: scale(1.22);
+        opacity: 1;
+    }
+}
+
+.vc-vw-surface {
+    animation: vw-surface-enter 200ms var(--vw-curve-snappy, cubic-bezier(0.05, 0.9, 0.1, 1.05));
+}
+
+.vc-vw-tab:active,
+.vc-vw-seg-btn:active,
+.vc-vw-tag-chip:active,
+.vc-vw-ws-card:active {
+    transform: scale(0.972);
+    transition-duration: 90ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .vc-vw-panel * {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
+}
+
+html:not(.full-motion) .vc-vw-panel * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
 }
