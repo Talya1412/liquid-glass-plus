@@ -96,7 +96,9 @@ export function getWebWallGlOptions() {
     const baseFps = Number(settings.store.webglFps) || 60;
     const guardActive = settings.store.liveUiGuard
         && (vwState.isSoftwareWebgl || vwState.isUiPressureThrottled || vwState.scrollBusyTimer !== null);
-    const fps = guardActive ? Math.min(baseFps, 15) : baseFps;
+    const fps = guardActive
+        ? Math.min(baseFps, vwState.isSoftwareWebgl ? 15 : 30)
+        : baseFps;
     const rawDpr = Number(settings.store.webglRenderScale) || 0;
     let renderDpr = rawDpr > 0
         ? Math.max(0.5, Math.min(2, rawDpr))

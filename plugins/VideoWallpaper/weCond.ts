@@ -146,8 +146,10 @@ function parse(tokens: CondToken[]): CondFn {
             pos++;
             const right = unary();
             const op = t.v;
-            if (op === "==" || op === "===") return values => looseEq(left(values), right(values));
-            if (op === "!=" || op === "!==") return values => !looseEq(left(values), right(values));
+            if (op === "==") return values => looseEq(left(values), right(values));
+            if (op === "!=") return values => !looseEq(left(values), right(values));
+            if (op === "===") return values => left(values) === right(values);
+            if (op === "!==") return values => left(values) !== right(values);
             return values => numCmp(left(values), right(values), op);
         }
         return left;

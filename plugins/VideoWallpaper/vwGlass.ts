@@ -32,6 +32,27 @@ let externalThemeProbeRoot: HTMLElement | null = null;
 let externalThemeProbeObserver: MutationObserver | null = null;
 let transparentShellProbeAt = 0;
 let transparentShellProbeResult = false;
+let materialStyleCaptured = false;
+let previousMaterialStyle: { element: HTMLStyleElement; parent: Node; nextSibling: Node | null; text: string; } | null = null;
+
+type GlassStoreOverrides = {
+    glassAccentMode?: unknown;
+    customGlassAccent?: unknown;
+    glassPanelGap?: unknown;
+    glassPanelCorners?: unknown;
+};
+
+function getGlassStoreOverrides() {
+    return settings.store as typeof settings.store & GlassStoreOverrides;
+}
+
+function normalizeCustomAccent(value: unknown): string | null {
+    if (typeof value !== "string") return null;
+    const color = value.trim();
+    if (!color || /[;{}]/.test(color)) return null;
+    if (typeof CSS !== "undefined" && typeof CSS.supports === "function" && CSS.supports("color", color)) return color;
+    return /^#[0-9a-f]{3,8}$/i.test(color) ? color : null;
+}
 
 /** Build the scoped CSS for vanilla Discord/Equicord when Standalone Glass Shell is active. */
 export function buildStandaloneStageCss(): string {
@@ -291,6 +312,12 @@ export function buildStandaloneStageCss(): string {
 /** Sync Regular/Clear material blur scale, adaptive bright-backdrop dimming, light angle, and opt-in SDF lenses. */
 export function syncGlassMaterialVars() {
     if (!vwState.isPluginRunning || !document.head) return;
+    syncDynamicAccent();
+    const overrides = getGlassStoreOverrides();
+    const gapValue = Number(overrides.glassPanelGap);
+    const cornersValue = Number(overrides.glassPanelCorners);
+    const gap = Number.isFinite(gapValue) ? Math.max(0, Math.min(48, gapValue)) : null;
+    const corners = Number.isFinite(cornersValue) ? Math.max(0, Math.min(64, cornersValue)) : null;
     const mat = (settings.store.glassMaterial || "regular") as "regular" | "clear";
     const blurScale = mat === "clear" ? "0.35" : "1";
     const baseDim = mat === "clear"
@@ -311,17 +338,44 @@ export function syncGlassMaterialVars() {
         `  --lg-blur-scale: ${blurScale} !important;`,
         `  --lg-dim: ${baseDim.toFixed(2)} !important;`,
         `  --lg-light-angle: ${vwState.activeLightAngle}deg !important;`,
+        gap === null ? "" : `  --lg-gap: ${gap}px !important;`,
+        corners === null ? "" : `  --lg-corners: ${corners}px !important;`,
         lensOverride,
         "}"
     ].filter(Boolean).join("\n");
 
     let el = document.getElementById(MATERIAL_STYLE_ID) as HTMLStyleElement | null;
+    if (!materialStyleCaptured) {
+        previousMaterialStyle = el?.parentNode
+            ? { element: el, parent: el.parentNode, nextSibling: el.nextSibling, text: el.textContent || "" }
+            : null;
+        materialStyleCaptured = true;
+    }
     if (!el) {
         el = document.createElement("style");
         el.id = MATERIAL_STYLE_ID;
         document.head.appendChild(el);
     }
     if (el.textContent !== css) el.textContent = css;
+}
+
+export function restoreGlassMaterialVars() {
+    if (!materialStyleCaptured) return;
+    const current = document.getElementById(MATERIAL_STYLE_ID);
+    if (previousMaterialStyle) {
+        if (current && current !== previousMaterialStyle.element) current.remove();
+        previousMaterialStyle.element.textContent = previousMaterialStyle.text;
+        if (!previousMaterialStyle.element.isConnected) {
+            const next = previousMaterialStyle.nextSibling?.parentNode === previousMaterialStyle.parent
+                ? previousMaterialStyle.nextSibling
+                : null;
+            previousMaterialStyle.parent.insertBefore(previousMaterialStyle.element, next);
+        }
+    } else {
+        current?.remove();
+    }
+    materialStyleCaptured = false;
+    previousMaterialStyle = null;
 }
 
 /** Update luminance hysteresis (0.45 / 0.60) and light direction vector from Rust WASM analysis. */
@@ -424,17 +478,22 @@ export function removeSdfSvgLenses() {
 }
 
 export function syncDynamicAccent() {
+    const overrides = getGlassStoreOverrides();
+    const customAccent = overrides.glassAccentMode === "custom"
+        ? normalizeCustomAccent(overrides.customGlassAccent)
+        : null;
     const rawProps = getEffectiveWeRawProperties();
     const rawScheme = rawProps?.schemecolor ?? rawProps?.schemeColor;
     const explicitColor = rawScheme !== undefined
         ? rgbTripletToHex(rawScheme)
         : (vwState.activeWeOverride?.importedSettings?.schemeColor || null);
     const normalizedExplicit = explicitColor && explicitColor.toLowerCase() !== "#000000" ? explicitColor : null;
-    vwState.activeAccentColor = normalizedExplicit
+    vwState.activeAccentColor = customAccent
+        || normalizedExplicit
         || (settings.store.dominantAccentFallback ? vwState.extractedDominantColor : null);
 
     const existing = document.getElementById(ACCENT_STYLE_ID) as HTMLStyleElement | null;
-    if (!vwState.isPluginRunning || !settings.store.weSyncAccentColor || !vwState.activeAccentColor) {
+    if (!vwState.isPluginRunning || (!customAccent && !settings.store.weSyncAccentColor) || !vwState.activeAccentColor) {
         existing?.remove();
         return;
     }

@@ -2,7 +2,7 @@
  * @name Liquid Glass+
  * @description Tactile macOS Liquid Glass+ UI upgrade (100% standalone transparent panels, curved Fresnel crystal bevels, Rust-extracted directional lighting, single-pass frosted optics, Regular/Clear materials, and VideoWallpaper integration).
  * @author Talya1412
- * @version 3.0.0
+ * @version 3.1.0
  * @website https://github.com/Talya1412/liquid-glass-plus
  * @source https://github.com/Talya1412/liquid-glass-plus
  * @updateUrl https://raw.githubusercontent.com/Talya1412/liquid-glass-plus/main/themes/LiquidGlass-Plus.theme.css
@@ -11,7 +11,7 @@
 @import url("https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap");
 
 /* ==========================================================================
-   Liquid Glass+ v3.0.0 - 100% Standalone Liquid Glass UI + Optical Enhancements
+   Liquid Glass+ v3.1.0 - 100% Standalone Liquid Glass UI + Optical Enhancements
    Zero external base theme dependencies. Pure --lg-* design tokens.
    ========================================================================== */
 
@@ -917,8 +917,7 @@ html:not(.app-focused) :is([class^="winButtons_"], [class*=" winButtons_"]):not(
   z-index: 2;
 }
 
-[data-list-id="guildsnav"] :is([class^="listItem_"], [class*=" listItem_"]):hover + :is([class^="listItem_"], [class*=" listItem_"]),
-[data-list-id="guildsnav"] :is([class^="listItem_"], [class*=" listItem_"]):has(+ :is([class^="listItem_"], [class*=" listItem_"]):hover) {
+[data-list-id="guildsnav"] :is([class^="listItem_"], [class*=" listItem_"]):hover + :is([class^="listItem_"], [class*=" listItem_"]) {
   transform: scale(1.05);
 }
 
@@ -1515,14 +1514,7 @@ button,
    ========================================================================== */
 
 html:root {
-  /* Optional custom wallpapers */
-  /* --lg-wallpaper-dark: url("https://example.com/dark.jpg"); */
-  /* --lg-wallpaper-light: url("https://example.com/light.jpg"); */
-
-  /* Accent, material, light angle, spacing & corner overrides */
-  --lg-accent: #0071e3;
-  --lg-gap: 9px;
-  --lg-corners: 22px;
+  /* Optical motion, directional lighting & single-pass blur tokens */
   --lg-blur-scale: 1;
   --lg-dim: 0;
   --lg-light-angle: 135deg;
@@ -1534,7 +1526,7 @@ html:root {
   --lg-t-med: 240ms;
   --lg-t-slow: 360ms;
 
-  /* Fast single-pass blur + saturation for Liquid Glass controls (SDF lenses opt-in via plugin) */
+  /* Fast single-pass blur + saturation for Liquid Glass controls */
   --lg-control-filter: blur(calc(8px * var(--lg-blur-scale, 1))) saturate(calc(2.15 * var(--lg-sat)));
   --lg-control-filter-tall: blur(calc(10px * var(--lg-blur-scale, 1))) saturate(calc(2.1 * var(--lg-sat)));
   --lg-chip-filter: blur(calc(11px * var(--lg-blur-scale, 1))) saturate(calc(2.05 * var(--lg-sat)));
@@ -1861,20 +1853,6 @@ html.theme-light {
 }
 :is([class^="upperContainer_"], [class*=" upperContainer_"]) :is([class^="toolbar_"], [class*=" toolbar_"]) :is([class^="iconWrapper_"], [class*=" iconWrapper_"]):active {
   transform: scale(0.92);
-}
-
-/* Progressive Scroll Edge Blur behind chat header (ScrollEdgeBlur-style) */
-:is([class^="chat_"], [class*=" chat_"]) > :is([class^="subtitleContainer_"], [class*=" subtitleContainer_"])::after {
-  content: "";
-  position: absolute;
-  inset: 0 0 -22px;
-  z-index: -1;
-  pointer-events: none;
-  border-start-start-radius: var(--lg-r-panel);
-  border-start-end-radius: var(--lg-r-panel);
-  backdrop-filter: blur(calc(7px * var(--lg-blur-scale, 1)));
-  -webkit-mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.65) 48%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.65) 48%, transparent 100%);
 }
 
 :is([class^="chatHeaderBar_"], [class*=" chatHeaderBar_"]) {
@@ -2635,18 +2613,6 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
   text-shadow: 0 0 14px rgba(255, 255, 255, 0.38), 0 1px 6px rgba(0, 0, 0, 0.3);
 }
 
-:is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="message_"], [class*=" message_"]) :is([class^="username_"], [class*=" username_"]),
-:is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="member_"], [class*=" member_"]) :is([class^="username_"], [class*=" username_"]) {
-  text-shadow: 0 0 12px color-mix(in srgb, currentColor 45%, transparent);
-}
-
-:is(html.theme-dark, html.theme-darker, html.theme-midnight) .mention,
-:is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="mention_"], [class*=" mention_"]),
-:is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="roleMention_"], [class*=" roleMention_"]),
-:is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="markup_"], [class*=" markup_"]) a {
-  text-shadow: 0 0 10px color-mix(in srgb, currentColor 45%, transparent);
-}
-
 :is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="lookFilled_"], [class*=" lookFilled_"]):is([class^="colorBrand_"], [class*=" colorBrand_"]),
 :is(html.theme-dark, html.theme-darker, html.theme-midnight) button[data-mana-component="button"]:is([class^="primary_"], [class*=" primary_"]),
 :is(html.theme-dark, html.theme-darker, html.theme-midnight) :is([class^="numberBadge_"], [class*=" numberBadge_"]),
@@ -2664,15 +2630,6 @@ html.theme-light :is([class^="modeSelected_"], [class*=" modeSelected_"]) :is([c
 html.theme-light :is([class^="lookFilled_"], [class*=" lookFilled_"]):is([class^="colorBrand_"], [class*=" colorBrand_"]),
 html.theme-light button[data-mana-component="button"]:is([class^="primary_"], [class*=" primary_"]) {
   text-shadow: 0 0 10px rgba(255, 255, 255, 0.45);
-}
-html.theme-light :is([class^="message_"], [class*=" message_"]) :is([class^="username_"], [class*=" username_"]),
-html.theme-light .mention,
-html.theme-light :is([class^="markup_"], [class*=" markup_"]) a {
-  text-shadow: 0 0 8px color-mix(in srgb, currentColor 20%, transparent);
-}
-html[data-vw-active="true"]:is(.theme-dark, .theme-darker, .theme-midnight) [data-fullscreen] :is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="name_"], [class*=" name_"]),
-html[data-vw-active="true"]:is(.theme-dark, .theme-darker, .theme-midnight) [data-fullscreen] :is([class^="message_"], [class*=" message_"]) :is([class^="timestamp_"], [class*=" timestamp_"]) {
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
 }
 
 /* --------------------------------------------------------------------------
@@ -2706,17 +2663,6 @@ html[data-vw-active="true"]:is(.theme-dark, .theme-darker, .theme-midnight) [dat
   }
 }
 
-@keyframes lg-msg-glide {
-  0% {
-    opacity: 0;
-    transform: translate3d(-10px, 0, 0);
-  }
-  100% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
 @keyframes lg-badge-pop {
   0% {
     transform: scale(0.7);
@@ -2730,29 +2676,16 @@ html[data-vw-active="true"]:is(.theme-dark, .theme-darker, .theme-midnight) [dat
 }
 
 /* --------------------------------------------------------------------------
-   15b. Misono-Inspired GPU Motion Choreography & Focus Depth
+   15b. GPU Motion Choreography (scroll-safe, zero subtree :has() thrash)
    -------------------------------------------------------------------------- */
-div[class*="appAsidePanelWrapper_"] div[class*="notAppAsidePanel_"] > div[class*="app_"] {
-  transition: transform var(--lg-t-slow) var(--lg-curve-bounce);
-  transform-origin: center center;
-}
-div[class*="appAsidePanelWrapper_"] div[class*="notAppAsidePanel_"]:not(:has(div[id^="popout_"])):has(div[class*="layerContainer_"] div[aria-modal="true"]) > div[class*="app_"],
-div[class*="appAsidePanelWrapper_"] div[class*="notAppAsidePanel_"]:has(div[class*="layerContainer_"] div[class*="carouselModal_"]) > div[class*="app_"] {
-  transform: scale(0.982);
-}
-
 :is([class^="layers_"], [class*=" layers_"]) > :is([class^="layer_"], [class*=" layer_"]):not(:is([class^="baseLayer_"], [class*=" baseLayer_"])) {
   animation: lg-layer-pop 280ms var(--lg-curve-snappy);
   transform-origin: center center;
 }
 
-[data-list-id="chat-messages"] > :is([class^="messageListItem_"], [class*=" messageListItem_"]):has([class*="isSending_"]) {
-  transform: translate3d(-10px, 0, 0);
+[data-list-id="chat-messages"] [class*="isSending_"] {
   opacity: 0.72;
-  transition: transform 220ms var(--lg-curve-snappy), opacity 220ms ease;
-}
-[data-list-id="chat-messages"] > :is([class^="messageListItem_"], [class*=" messageListItem_"]):not(:has([class*="isSending_"])) {
-  animation: lg-msg-glide 190ms var(--lg-curve-snappy);
+  transition: opacity 200ms ease;
 }
 
 :is([class^="numberBadge_"], [class*=" numberBadge_"]),
@@ -2834,7 +2767,7 @@ div[class*="appAsidePanelWrapper_"] div[class*="notAppAsidePanel_"]:has(div[clas
 }
 
 /* --------------------------------------------------------------------------
-   16. Scroller Containment, Ambient Particles, Chromatic Aberration & Tactile Feedback
+   16. Scroller Containment, Chromatic Aberration & Tactile Feedback
    -------------------------------------------------------------------------- */
 :is([class*="scrollerBase_"], [class*="scroller_"], [class*="thin_"], [class*="auto_"]),
 [data-list-id="chat-messages"],
@@ -2854,49 +2787,6 @@ html[data-vw-active="true"] body {
 html.theme-light[data-vw-active="true"] body {
   background: #dde5f2 !important;
   background-image: none !important;
-}
-
-#app-mount > :is([class^="app_"], [class*=" app_"]) {
-  position: relative;
-}
-
-#app-mount > :is([class^="app_"], [class*=" app_"])::before,
-#app-mount > :is([class^="app_"], [class*=" app_"])::after {
-  content: "";
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 0;
-  contain: strict;
-}
-
-#app-mount > :is([class^="app_"], [class*=" app_"])::before {
-  opacity: 0.34;
-  background-image:
-    radial-gradient(2px 2px at 14% 22%, rgba(255, 255, 255, 0.72) 50%, transparent 100%),
-    radial-gradient(1.5px 1.5px at 38% 68%, color-mix(in srgb, var(--lg-accent) 65%, #ffffff) 50%, transparent 100%),
-    radial-gradient(2.5px 2.5px at 64% 31%, rgba(120, 225, 255, 0.65) 45%, transparent 100%),
-    radial-gradient(1.8px 1.8px at 82% 76%, rgba(255, 165, 220, 0.58) 50%, transparent 100%),
-    radial-gradient(2px 2px at 26% 88%, rgba(255, 255, 255, 0.62) 50%, transparent 100%),
-    radial-gradient(1.5px 1.5px at 91% 18%, color-mix(in srgb, var(--lg-accent) 70%, #ffffff) 50%, transparent 100%);
-  background-size: 460px 460px;
-}
-
-#app-mount > :is([class^="app_"], [class*=" app_"])::after {
-  opacity: 0.18;
-  background-image:
-    radial-gradient(4px 4px at 22% 40%, color-mix(in srgb, var(--lg-accent) 55%, rgba(255, 255, 255, 0.85)) 0%, transparent 72%),
-    radial-gradient(5px 5px at 72% 55%, rgba(145, 232, 255, 0.72) 0%, transparent 72%),
-    radial-gradient(3.5px 3.5px at 48% 16%, rgba(255, 175, 230, 0.65) 0%, transparent 72%);
-  background-size: 620px 620px;
-}
-
-html.theme-light #app-mount > :is([class^="app_"], [class*=" app_"])::before {
-  opacity: 0.22;
-}
-
-html.theme-light #app-mount > :is([class^="app_"], [class*=" app_"])::after {
-  opacity: 0.14;
 }
 
 /* Chromatic dispersion rims + tactile spring feedback for Dock, Call Dock & Channels */
@@ -2951,13 +2841,6 @@ form.form :is([class^="channelTextArea_"], [class*=" channelTextArea_"]):focus-w
   filter: drop-shadow(-0.8px 0 rgba(75, 225, 255, 0.45)) drop-shadow(0.8px 0 rgba(255, 90, 175, 0.45));
 }
 
-/* Soft optical edge mask on scrollable channel & member lists */
-:is([class^="sidebarList_"], [class*=" sidebarList_"]) :is([class*="scroller_"], [class*="scrollerBase_"]),
-:is([class^="membersWrap_"], [class*=" membersWrap_"]) :is([class*="scroller_"], [class*="scrollerBase_"]) {
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 10px, #000 calc(100% - 14px), transparent 100%);
-  mask-image: linear-gradient(to bottom, transparent 0%, #000 10px, #000 calc(100% - 14px), transparent 100%);
-}
-
 /* Optical tactile click shockwave ripple spawned by VideoWallpaper */
 .vc-lg-ripple {
   position: fixed;
@@ -2991,8 +2874,6 @@ form.form :is([class^="channelTextArea_"], [class*=" channelTextArea_"]):focus-w
 }
 
 @media (prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce) {
-  #app-mount > :is([class^="app_"], [class*=" app_"])::before,
-  #app-mount > :is([class^="app_"], [class*=" app_"])::after,
   .vc-lg-ripple {
     display: none !important;
   }
@@ -3006,9 +2887,6 @@ html.reduce-motion *::after {
   transition-duration: 0.01ms !important;
 }
 @media (prefers-reduced-motion: reduce) {
-  div[class*="appAsidePanelWrapper_"] div[class*="notAppAsidePanel_"] > div[class*="app_"] {
-    transform: none !important;
-  }
   form.form :is([class^="channelTextArea_"], [class*=" channelTextArea_"])::before {
     background: linear-gradient(135deg, rgba(76, 141, 246, 0.45), rgba(155, 114, 203, 0.35), rgba(217, 101, 112, 0.25), transparent 65%);
   }

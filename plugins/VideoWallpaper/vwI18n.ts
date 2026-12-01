@@ -37,7 +37,7 @@ let viSettingsCache: ViSettingDefs | undefined;
 
 function getViSettings(): ViSettingDefs {
     return viSettingsCache || (viSettingsCache = {
-    videoUrl: { d: "Link video l\u1EB7p (mp4/webm) d\u00F9ng cho ch\u1EBF \u0111\u1ED9 T\u1ED1i v\u00E0 l\u00E0m d\u1EF1 ph\u00F2ng" },
+    videoUrl: { d: "Link video l\u1EB7p (mp4/webm/ogg) d\u00F9ng cho ch\u1EBF \u0111\u1ED9 T\u1ED1i v\u00E0 l\u00E0m d\u1EF1 ph\u00F2ng" },
     lightVideoUrl: { d: "Link video ri\u00EAng khi Discord \u1EDF giao di\u1EC7n S\u00E1ng (\u0111\u1EC3 tr\u1ED1ng s\u1EBD d\u00F9ng chung video ch\u00EDnh)" },
     brightness: { d: "\u0110\u1ED9 s\u00E1ng video (gi\u1EA3m xu\u1ED1ng gi\u00FAp ch\u1EEF tr\u00EAn k\u00EDnh d\u1EC5 \u0111\u1ECDc h\u01A1n)" },
     contrast: { d: "\u0110\u1ED9 t\u01B0\u01A1ng ph\u1EA3n video" },
@@ -137,10 +137,19 @@ function getViSettings(): ViSettingDefs {
         "regular": "Th\u01B0\u1EDDng - Th\u1EA5u k\u00EDnh m\u1EDD c\u00E2n b\u1EB1ng (Khuy\u00EAn d\u00F9ng)",
         "clear": "Trong - K\u00EDnh media trong su\u1ED1t cao"
     } },
+    glassAccentMode: { d: "T\u1EF1 \u0111\u1ED9ng l\u1EA5y m\u00E0u nh\u1EA5n t\u1EEB Wallpaper Engine ho\u1EB7c t\u1EF1 ch\u1ECDn m\u00E0u Liquid Glass+", o: {
+        "auto": "T\u1EF1 \u0111\u1ED9ng (Khuy\u00EAn d\u00F9ng)",
+        "custom": "T\u00F9y ch\u1ECDn"
+    } },
+    customGlassAccent: { d: "M\u00E0u nh\u1EA5n Liquid Glass+ t\u00F9y ch\u1ECDn theo \u0111\u1ECBnh d\u1EA1ng #RRGGBB" },
+    glassPanelGap: { d: "Kho\u1EA3ng c\u00E1ch gi\u1EEFa c\u00E1c khung k\u00EDnh Liquid Glass+ (pixel)" },
+    glassPanelCorners: { d: "B\u00E1n k\u00EDnh g\u00F3c c\u1EE7a c\u00E1c khung k\u00EDnh Liquid Glass+ (pixel)" },
     enableSdfRefraction: { d: "B\u1EADt th\u1EA5u k\u00EDnh kh\u00FAc x\u1EA1 vi\u1EC1n SVG (Rust WASM) tr\u00EAn c\u00E1c vi\u00EAn k\u00EDnh v\u00E0 menu (t\u1EAFt s\u1EBD c\u1EA3i thi\u1EC7n hi\u1EC7u n\u0103ng GPU r\u00F5 r\u1EC7t)" },
     enableClickRipple: { d: "Hi\u1EC7n g\u1EE3n s\u00F3ng s\u1ED1c m\u00E0u khi click tr\u00EAn giao di\u1EC7n Discord & Control Deck" },
     weMonitor: { d: "ID m\u00E0n h\u00ECnh Wallpaper Engine c\u1EA7n d\u00F9ng (\u0111\u1EC3 'auto' ho\u1EB7c nh\u1EADp v\u00ED d\u1EE5 Monitor0, Monitor1)" },
     weCustomPath: { d: "\u0110\u01B0\u1EDDng d\u1EABn t\u00F9y ch\u1ECDn t\u1EDBi th\u01B0 m\u1EE5c Wallpaper Engine ho\u1EB7c config.json (\u0111\u1EC3 tr\u1ED1ng \u0111\u1EC3 t\u1EF1 d\u00F2 theo Steam)" },
+    extraScanPaths: { d: "C\u00E1c th\u01B0 m\u1EE5c ho\u1EB7c file media t\u00F9y ch\u1ECDn c\u1EA7n qu\u00E9t th\u00EAm (ng\u0103n c\u00E1ch b\u1EB1ng ';' ho\u1EB7c xu\u1ED1ng d\u00F2ng)" },
+    crawlAllUserPaths: { d: "C\u00E0o to\u00E0n b\u1ED9 th\u01B0 m\u1EE5c ng\u01B0\u1EDDi d\u00F9ng (Videos, Pictures, Downloads, Desktop, OneDrive, Lively/Sucrose) \u0111\u1EC3 t\u00ECm video/\u1EA3nh l\u00E0m h\u00ECnh n\u1EC1n" },
     standaloneGlassShell: { d: "\u0110\u1ED9 trong su\u1ED1t k\u00EDnh Liquid Glass t\u00EDch h\u1EE3p khi kh\u00F4ng d\u00F9ng theme k\u00EDnh b\u00EAn ngo\u00E0i", o: {
         "auto": "T\u1EF1 \u0111\u1ED9ng - T\u1EF1 b\u1EADt khi kh\u00F4ng c\u00F3 theme trong su\u1ED1t n\u00E0o (Khuy\u00EAn d\u00F9ng)",
         "on": "Lu\u00F4n b\u1EADt - Lu\u00F4n d\u00F9ng c\u00E1c khung k\u00EDnh m\u1EDD t\u00EDch h\u1EE3p",
@@ -185,7 +194,8 @@ function getViExact(): Record<string, string> {
     "No video source": "Ch\u01B0a c\u00F3 ngu\u1ED3n video",
     "WebGL scene failed to load": "Kh\u00F4ng t\u1EA3i \u0111\u01B0\u1EE3c scene WebGL",
     "Wallpaper Engine preview image failed to load.": "Kh\u00F4ng t\u1EA3i \u0111\u01B0\u1EE3c \u1EA3nh preview c\u1EE7a Wallpaper Engine.",
-    "Local video could not be decoded. Try an H.264 MP4 or VP9 WebM file.": "Kh\u00F4ng gi\u1EA3i m\u00E3 \u0111\u01B0\u1EE3c video n\u1ED9i b\u1ED9. H\u00E3y th\u1EED file MP4 H.264 ho\u1EB7c WebM VP9.",
+    "Local video could not be decoded. Try an H.264 MP4 or VP9 WebM file.": "Kh\u00F4ng gi\u1EA3i m\u00E3 \u0111\u01B0\u1EE3c video n\u1ED9i b\u1ED9. H\u00E3y th\u1EED file MP4 H.264, WebM VP9 ho\u1EB7c Ogg.",
+    "Local video could not be decoded. Try an H.264 MP4, VP9 WebM, or Ogg file.": "Kh\u00F4ng gi\u1EA3i m\u00E3 \u0111\u01B0\u1EE3c video n\u1ED9i b\u1ED9. H\u00E3y th\u1EED file MP4 H.264, WebM VP9 ho\u1EB7c Ogg.",
     "Video failed to load (blocked by CSP, expired URL, or unsupported format). Check Host Permissions or choose a local file.": "Kh\u00F4ng t\u1EA3i \u0111\u01B0\u1EE3c video (b\u1ECB CSP ch\u1EB7n, link h\u1EBFt h\u1EA1n ho\u1EB7c \u0111\u1ECBnh d\u1EA1ng kh\u00F4ng h\u1ED7 tr\u1EE3). H\u00E3y ki\u1EC3m tra Host Permissions ho\u1EB7c ch\u1ECDn file t\u1EEB m\u00E1y.",
     "Cleared Wallpaper Engine sync override": "\u0110\u00E3 t\u1EAFt ch\u1EBF \u0111\u1ED9 \u0111\u1ED3ng b\u1ED9 Wallpaper Engine",
     "Native bridge unavailable (requires Equicord Desktop rebuild)": "Kh\u00F4ng c\u00F3 Native bridge (c\u1EA7n build l\u1EA1i Equicord Desktop)",
@@ -212,7 +222,15 @@ function getViExact(): Record<string, string> {
     "Auto-Sync Wallpaper Engine": "T\u1EF1 \u0111\u1ED3ng b\u1ED9 Wallpaper Engine",
     "Sync from Wallpaper Engine": "\u0110\u1ED3ng b\u1ED9 t\u1EEB Wallpaper Engine",
     "Next Wallpaper Engine Scene": "Scene Wallpaper Engine k\u1EBF ti\u1EBFp",
-    "Saved Video Wallpapers": "H\u00ECnh n\u1EC1n video \u0111\u00E3 l\u01B0u"
+    "Saved Video Wallpapers": "H\u00ECnh n\u1EC1n video \u0111\u00E3 l\u01B0u",
+    "Checking...": "\u0110ang ki\u1EC3m tra...",
+    "Checking for updates...": "\u0110ang ki\u1EC3m tra c\u1EADp nh\u1EADt...",
+    "Update available": "C\u00F3 b\u1EA3n c\u1EADp nh\u1EADt m\u1EDBi",
+    "Up to date": "\u0110ang d\u00F9ng b\u1EA3n m\u1EDBi nh\u1EA5t",
+    "Failed to check updates": "Kh\u00F4ng th\u1EC3 ki\u1EC3m tra c\u1EADp nh\u1EADt",
+    "Downloading VideoWallpaper update & rebuilding Equicord...": "\u0110ang t\u1EA3i c\u1EADp nh\u1EADt VideoWallpaper v\u00E0 build l\u1EA1i Equicord...",
+    "Update started. Discord will restart shortly.": "C\u1EADp nh\u1EADt \u0111\u00E3 b\u1EAFt \u0111\u1EA7u. Discord s\u1EBD kh\u1EDFi \u0111\u1ED9ng l\u1EA1i trong gi\u00E2y l\u00E1t.",
+    "Update failed": "C\u1EADp nh\u1EADt th\u1EA5t b\u1EA1i"
     });
 }
 
@@ -234,7 +252,12 @@ function getViPatterns(): Array<[RegExp, string]> {
     [/^Imported (\d+) preset\(s\)$/, "\u0110\u00E3 nh\u1EADp $1 preset"],
     [/^Added to WE favorites: (.+)$/, "\u0110\u00E3 th\u00EAm v\u00E0o y\u00EAu th\u00EDch WE: $1"],
     [/^Removed from WE favorites: (.+)$/, "\u0110\u00E3 b\u1ECF kh\u1ECFi y\u00EAu th\u00EDch WE: $1"],
-    [/^Switched Wallpaper Engine scene mode to `(.+)`\.$/, "\u0110\u00E3 chuy\u1EC3n ch\u1EBF \u0111\u1ED9 scene Wallpaper Engine sang `$1`."]
+    [/^Switched Wallpaper Engine scene mode to `(.+)`\.$/, "\u0110\u00E3 chuy\u1EC3n ch\u1EBF \u0111\u1ED9 scene Wallpaper Engine sang `$1`."],
+    [/^Applied downloaded wallpaper: (.+)$/, "\u0110\u00E3 \u00E1p d\u1EE5ng h\u00ECnh n\u1EC1n v\u1EEBa t\u1EA3i: $1"],
+    [/^Update available: v(.+)$/, "C\u00F3 b\u1EA3n c\u1EADp nh\u1EADt m\u1EDBi: v$1"],
+    [/^You are on the latest version \(v(.+)\)$/, "B\u1EA1n \u0111ang d\u00F9ng b\u1EA3n m\u1EDBi nh\u1EA5t (v$1)"],
+    [/^Downloading & building v(.+)\.\.\. Discord will restart automatically\.$/, "\u0110ang t\u1EA3i v\u00E0 build v$1... Discord s\u1EBD t\u1EF1 kh\u1EDFi \u0111\u1ED9ng l\u1EA1i."],
+    [/^Updated Theme\/Sidecar for v(.+)\. Set Equicord Folder in Settings to enable auto-rebuild\.$/, "\u0110\u00E3 c\u1EADp nh\u1EADt Theme/Sidecar l\u00EAn v$1. H\u00E3y ch\u1ECDn th\u01B0 m\u1EE5c Equicord trong C\u00E0i \u0111\u1EB7t \u0111\u1EC3 b\u1EADt t\u1EF1 build l\u1EA1i."]
     ]);
 }
 
@@ -296,7 +319,9 @@ function localizeRuntimeForLang(text: string, lang: UiLang): string {
     const cached = readLruCache(runtimeLocalizationCache, key);
     if (cached !== undefined) return cached;
     let localized = text;
-    if (text && lang === "vi") {
+    if (lang === "en" && text === "Local video could not be decoded. Try an H.264 MP4 or VP9 WebM file.") {
+        localized = "Local video could not be decoded. Try an H.264 MP4, VP9 WebM, or Ogg file.";
+    } else if (text && lang === "vi") {
         const exact = getViExact()[text];
         if (exact) localized = exact;
         else {

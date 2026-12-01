@@ -28,7 +28,6 @@ import {
 import {
     ensureSdfSvgLenses,
     removeSdfSvgLenses,
-    syncDynamicAccent,
     syncGlassMaterialVars,
     syncStandaloneShellState
 } from "./vwGlass";
@@ -67,6 +66,7 @@ import {
     handleWebFrameMessage,
     handleWindowResize,
     resetStageStateAndDom,
+    setStageRuntimeActivitySync,
     setWebglFallbackHandler,
     updatePlaybackState
 } from "./vwStage";
@@ -113,8 +113,46 @@ const clearWeOverride = (...args: Parameters<WeManagerModule["clearWeOverride"]>
     getWeManager().then(module => module.clearWeOverride(...args));
 const handleVisibilityOrFocusSync = (_event: Event) => {
     if (!vwState.isPluginRunning) return;
-    void getWeManager().then(module => module.handleVisibilityOrFocusSync());
+    void getWeManager().then(module => {
+        module.handleVisibilityOrFocusSync();
+        syncBackgroundSyncTimers();
+    });
 };
+
+function syncBackgroundSyncTimers() {
+    const shouldSyncWeb = Boolean(
+        vwState.isPluginRunning
+        && document.visibilityState !== "hidden"
+        && !vwState.cachedPaused
+        && vwState.currentActiveKind === "web"
+        && (vwState.currentStatus === "playing" || vwState.currentStatus === "paused")
+    );
+    const shouldSyncMedia = shouldSyncWeb && Boolean(settings.store.weMediaSync);
+    const shouldPollOcclusion = shouldSyncWeb && Boolean(vwState.activeWeOverride?.isWebWallGl);
+
+    if (shouldSyncMedia && vwState.mediaSyncTimer === null) {
+        vwState.mediaSyncTimer = window.setInterval(() => {
+            if (!vwState.isPluginRunning || document.visibilityState === "hidden" || vwState.cachedPaused || vwState.currentActiveKind !== "web" || !settings.store.weMediaSync) return;
+            pushCurrentMediaSnapshot(false);
+            if (!SpotifyStore?.getTrack?.()) void refreshNativeSmtcCache();
+        }, 1800);
+    } else if (!shouldSyncMedia && vwState.mediaSyncTimer !== null) {
+        window.clearInterval(vwState.mediaSyncTimer);
+        vwState.mediaSyncTimer = null;
+    }
+
+    if (shouldPollOcclusion && vwState.occlusionTimer === null) {
+        vwState.occlusionTimer = window.setInterval(() => {
+            if (!vwState.isPluginRunning || document.visibilityState === "hidden" || vwState.cachedPaused || vwState.currentActiveKind !== "web" || !vwState.activeWeOverride?.isWebWallGl) return;
+            pollOverlayOcclusion();
+        }, 1000);
+    } else if (!shouldPollOcclusion && vwState.occlusionTimer !== null) {
+        window.clearInterval(vwState.occlusionTimer);
+        vwState.occlusionTimer = null;
+    }
+}
+
+setStageRuntimeActivitySync(syncBackgroundSyncTimers);
 const handleWebglRuntimeFallback = (...args: Parameters<WeManagerModule["handleWebglRuntimeFallback"]>) => {
     void getWeManager().then(module => module.handleWebglRuntimeFallback(...args));
 };
@@ -158,6 +196,12 @@ function captureAccentState() {
 }
 
 function syncDynamicAccentIfChanged() {
+    const themeOverrides = settings.store as typeof settings.store & {
+        glassAccentMode?: string;
+        customGlassAccent?: string;
+        glassPanelGap?: number;
+        glassPanelCorners?: number;
+    };
     const signature = [
         settings.store.weSyncAccentColor,
         settings.store.dominantAccentFallback,
@@ -165,11 +209,15 @@ function syncDynamicAccentIfChanged() {
         vwState.activeAccentColor,
         vwState.extractedDominantColor,
         vwState.analyzedColorKey,
+        themeOverrides.glassAccentMode,
+        themeOverrides.customGlassAccent,
+        themeOverrides.glassPanelGap,
+        themeOverrides.glassPanelCorners,
         ThemeStore.theme
     ].join("|");
     if (signature === accentSyncSignature) return;
     accentSyncSignature = signature;
-    syncDynamicAccent();
+    syncGlassMaterialVars();
     const currentToken = document.documentElement.style.getPropertyValue("--lg-accent");
     if (currentToken !== previousAccentToken) lastPluginAccentToken = currentToken;
 }
@@ -447,17 +495,7 @@ export default definePlugin({
         window.addEventListener("blur", handlePointerLeaveForScene);
         startLongTaskGuard();
 
-        vwState.mediaSyncTimer = window.setInterval(() => {
-            if (!vwState.isPluginRunning || vwState.currentActiveKind !== "web" || vwState.cachedPaused || !settings.store.weMediaSync) {
-                return;
-            }
-            pushCurrentMediaSnapshot(false);
-            if (!SpotifyStore?.getTrack?.()) {
-                void refreshNativeSmtcCache();
-            }
-        }, 1800);
-
-        vwState.occlusionTimer = window.setInterval(pollOverlayOcclusion, 1000);
+        syncBackgroundSyncTimers();
 
         void loadStoredData().then(async () => {
             if (settings.store.weAudioSync && vwState.activeSceneItemCache?.supportsAudio) {

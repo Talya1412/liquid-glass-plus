@@ -4,21 +4,55 @@
  */
 
 import { type ChildProcess, spawn } from "node:child_process";
+import { BrowserWindow } from "electron";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { Readable } from "node:stream";
+import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { setAudioSyncEnabled } from "./audioSidecar";
-import type { UpdateCheckResult, UpdateInstallResult } from "./nativeTypes";
+import type {
+    UpdateCheckResult,
+    UpdateInstallResult,
+    UpdateReleaseEntry,
+    UpdateReleasesListResult
+} from "./nativeTypes";
 
 const REPO_LATEST_RELEASE_API = "https://api.github.com/repos/Talya1412/liquid-glass-plus/releases/latest";
-const ALLOWED_RELEASE_HOSTS = new Set(["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"]);
+const REPO_RELEASES_API = "https://api.github.com/repos/Talya1412/liquid-glass-plus/releases?per_page=25";
+const REPO_RELEASE_BY_TAG_API = "https://api.github.com/repos/Talya1412/liquid-glass-plus/releases/tags/";
+const ALLOWED_RELEASE_HOSTS = new Set([
+    "github.com",
+    "api.github.com",
+    "codeload.github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com"
+]);
+const DOWNLOAD_PROGRESS_CHANNEL = "video-wallpaper:download-progress";
 
 let lastUpdateCheck: { at: number; key: string; result: UpdateCheckResult; } | null = null;
 const updateCheckInFlight = new Map<string, Promise<UpdateCheckResult>>();
 const updateCheckFailures = new Map<string, { at: number; result: UpdateCheckResult; }>();
+let lastReleasesList: { at: number; result: UpdateReleasesListResult; } | null = null;
+let releasesListInFlight: Promise<UpdateReleasesListResult> | null = null;
 const UPDATE_CHECK_FAILURE_COOLDOWN_MS = 20_000;
+
+function emitDownloadProgress(progress: {
+    phase: "download" | "extract" | "rebuild";
+    source: "updater";
+    asset: string;
+    receivedBytes?: number;
+    totalBytes?: number;
+    completed?: boolean;
+}): void {
+    try {
+        for (const window of BrowserWindow.getAllWindows()) {
+            if (!window.webContents.isDestroyed()) window.webContents.send(DOWNLOAD_PROGRESS_CHANNEL, progress);
+        }
+    } catch {
+        // Progress reporting must not interrupt an update.
+    }
+}
 
 function parseSemver(v: string): [number, number, number] {
     const clean = v.trim().replace(/^v/i, "").split("-")[0];
@@ -180,7 +214,7 @@ async function fetchLatestRelease(
     }
 }
 
-async function downloadZipToPath(url: string, outPath: string): Promise<void> {
+async function downloadZipToPath(url: string, outPath: string, asset: string): Promise<void> {
     if (!isAllowedDownloadUrl(url)) throw new Error("Untrusted release download URL.");
     const res = await fetch(url, {
         headers: { "User-Agent": "VideoWallpaper-Updater" },
@@ -189,8 +223,26 @@ async function downloadZipToPath(url: string, outPath: string): Promise<void> {
     if (!res.ok) throw new Error(`Download failed: HTTP ${res.status}`);
     if (!res.body) throw new Error("Release archive response has no body.");
 
+    const contentLength = Number(res.headers.get("content-length"));
+    const totalBytes = Number.isFinite(contentLength) && contentLength > 0 ? contentLength : undefined;
+    let receivedBytes = 0;
+    let lastProgressAt = 0;
+    const progressStream = new Transform({
+        transform(chunk, encoding, callback) {
+            const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding as BufferEncoding);
+            receivedBytes += bytes.length;
+            const now = Date.now();
+            if (now - lastProgressAt >= 250 || (totalBytes !== undefined && receivedBytes >= totalBytes)) {
+                lastProgressAt = now;
+                emitDownloadProgress({ phase: "download", source: "updater", asset, receivedBytes, totalBytes });
+            }
+            callback(null, chunk);
+        }
+    });
+    emitDownloadProgress({ phase: "download", source: "updater", asset, receivedBytes: 0, totalBytes });
     try {
-        await pipeline(Readable.fromWeb(res.body as any), fs.createWriteStream(outPath));
+        await pipeline(Readable.fromWeb(res.body as any), progressStream, fs.createWriteStream(outPath));
+        emitDownloadProgress({ phase: "download", source: "updater", asset, receivedBytes, totalBytes, completed: true });
         const stat = await fs.promises.stat(outPath);
         const handle = await fs.promises.open(outPath, "r");
         try {
@@ -378,45 +430,168 @@ function copyDirRecursive(srcDir: string, dstDir: string) {
     }
 }
 
+function mapReleaseRecord(rel: any): UpdateReleaseEntry | null {
+    const tag = String(rel?.tag_name || "").trim();
+    const version = tag.replace(/^v/i, "");
+    if (!tag || !version) return null;
+    const assets: any[] = Array.isArray(rel?.assets) ? rel.assets : [];
+    const fullAsset = assets.find(a => /^LiquidGlass-Plus-v.*\.zip$/i.test(String(a?.name || "")));
+    const winAsset = assets.find(a => /^VideoWallpaper-Win64-v.*\.zip$/i.test(String(a?.name || "")));
+    const rawZipball = String(rel?.zipball_url || `https://github.com/Talya1412/liquid-glass-plus/archive/refs/tags/${encodeURIComponent(tag)}.zip`);
+    return {
+        tag,
+        version,
+        name: String(rel?.name || tag).trim(),
+        publishedAt: String(rel?.published_at || ""),
+        prerelease: Boolean(rel?.prerelease),
+        releaseUrl: String(rel?.html_url || `https://github.com/Talya1412/liquid-glass-plus/releases/tag/${encodeURIComponent(tag)}`),
+        releaseNotes: String(rel?.body || "").slice(0, 1200),
+        fullZipUrl: isAllowedDownloadUrl(fullAsset?.browser_download_url) ? fullAsset.browser_download_url : undefined,
+        win64ZipUrl: isAllowedDownloadUrl(winAsset?.browser_download_url) ? winAsset.browser_download_url : undefined,
+        zipballUrl: isAllowedDownloadUrl(rawZipball) ? rawZipball : undefined
+    };
+}
+
+export async function listAvailableReleases(force = false): Promise<UpdateReleasesListResult> {
+    if (!force && lastReleasesList && Date.now() - lastReleasesList.at < 300_000) {
+        return lastReleasesList.result;
+    }
+    if (releasesListInFlight) return releasesListInFlight;
+    releasesListInFlight = (async (): Promise<UpdateReleasesListResult> => {
+        try {
+            const res = await fetch(REPO_RELEASES_API, {
+                headers: {
+                    "User-Agent": "VideoWallpaper-Updater",
+                    "Accept": "application/vnd.github+json"
+                },
+                signal: AbortSignal.timeout(12_000)
+            });
+            if (!res.ok) throw new Error(`GitHub API HTTP ${res.status}`);
+            const rawList = await res.json();
+            const releases = Array.isArray(rawList)
+                ? rawList.filter((r: any) => !r?.draft).map(mapReleaseRecord).filter((x): x is UpdateReleaseEntry => Boolean(x))
+                : [];
+            const result: UpdateReleasesListResult = { ok: true, releases };
+            lastReleasesList = { at: Date.now(), result };
+            return result;
+        } catch (err) {
+            return { ok: false, releases: [], error: err instanceof Error ? err.message : String(err) };
+        }
+    })().finally(() => { releasesListInFlight = null; });
+    return releasesListInFlight;
+}
+
+function unwrapExtractRoot(extractDir: string): string {
+    if (
+        fs.existsSync(path.join(extractDir, "themes"))
+        || fs.existsSync(path.join(extractDir, "plugins"))
+        || fs.existsSync(path.join(extractDir, "VideoWallpaper"))
+    ) {
+        return extractDir;
+    }
+    try {
+        const entries = fs.readdirSync(extractDir, { withFileTypes: true }).filter(e => e.isDirectory());
+        if (entries.length === 1) {
+            const sub = path.join(extractDir, entries[0].name);
+            if (
+                fs.existsSync(path.join(sub, "themes"))
+                || fs.existsSync(path.join(sub, "plugins"))
+                || fs.existsSync(path.join(sub, "VideoWallpaper"))
+            ) {
+                return sub;
+            }
+        }
+    } catch {}
+    return extractDir;
+}
+
 export async function installReleaseUpdate(
     currentVersion: string,
-    explicitEquicordDir?: string
+    explicitEquicordDir?: string,
+    targetTag?: string
 ): Promise<UpdateInstallResult> {
     let archiveExtractor: ReturnType<typeof createArchiveExtractor> | null = null;
     try {
-        const check = await checkLatestRelease(currentVersion, explicitEquicordDir, true);
-        if (!check.ok) {
-            return { ok: false, error: check.error || "Failed to check release metadata." };
+        let targetVersion = "";
+        let releaseUrl: string | undefined;
+        let fullZipUrl: string | undefined;
+        let win64ZipUrl: string | undefined;
+        let zipballUrl: string | undefined;
+
+        const cleanTag = String(targetTag || "").trim();
+        if (cleanTag) {
+            if (!/^v?\d+\.\d+\.\d+(?:[-+][a-z0-9._-]+)?$/i.test(cleanTag)) {
+                return { ok: false, error: "Invalid release version tag." };
+            }
+            const tagRes = await fetch(`${REPO_RELEASE_BY_TAG_API}${encodeURIComponent(cleanTag)}`, {
+                headers: {
+                    "User-Agent": "VideoWallpaper-Updater",
+                    "Accept": "application/vnd.github+json"
+                },
+                signal: AbortSignal.timeout(12_000)
+            });
+            if (!tagRes.ok) {
+                return { ok: false, error: `Release ${cleanTag} not found (HTTP ${tagRes.status}).` };
+            }
+            const mapped = mapReleaseRecord(await tagRes.json());
+            if (!mapped) {
+                return { ok: false, error: `Invalid release metadata for ${cleanTag}.` };
+            }
+            targetVersion = mapped.version;
+            releaseUrl = mapped.releaseUrl;
+            fullZipUrl = mapped.fullZipUrl;
+            win64ZipUrl = mapped.win64ZipUrl;
+            zipballUrl = mapped.zipballUrl;
+        } else {
+            const check = await checkLatestRelease(currentVersion, explicitEquicordDir, true);
+            if (!check.ok) {
+                return { ok: false, error: check.error || "Failed to check release metadata." };
+            }
+            targetVersion = check.latestVersion;
+            releaseUrl = check.releaseUrl;
+            fullZipUrl = check.fullZipUrl;
+            win64ZipUrl = check.win64ZipUrl;
         }
-        const zipUrl = check.fullZipUrl || check.win64ZipUrl;
+
+        const zipUrl = fullZipUrl || win64ZipUrl || zipballUrl;
         if (!zipUrl) {
             return { ok: false, error: "No compatible ZIP asset found on GitHub Release." };
         }
 
         const stageDir = path.join(os.tmpdir(), `vw-autoupdate-${Date.now()}`);
         const zipPath = path.join(stageDir, "release.zip");
-        const extractDir = path.join(stageDir, "extracted");
-        fs.mkdirSync(extractDir, { recursive: true });
+        const rawExtractDir = path.join(stageDir, "extracted");
+        fs.mkdirSync(rawExtractDir, { recursive: true });
 
-        await downloadZipToPath(zipUrl, zipPath);
+        await downloadZipToPath(zipUrl, zipPath, "release");
         archiveExtractor = createArchiveExtractor();
-        await archiveExtractor.extract(zipPath, extractDir);
+        emitDownloadProgress({ phase: "extract", source: "updater", asset: "release", completed: false });
+        await archiveExtractor.extract(zipPath, rawExtractDir);
+        emitDownloadProgress({ phase: "extract", source: "updater", asset: "release", completed: true });
+        const extractDir = unwrapExtractRoot(rawExtractDir);
 
         let updatedTheme = false;
         let updatedSidecar = false;
         const appData = process.env.APPDATA || os.homedir();
 
         // 1. Update Theme in AppData\Equicord\themes and Liquid Glass+ QuickCSS if present
-        const srcTheme = path.join(extractDir, "themes", "LiquidGlass-Plus.theme.css");
+        const themeCandidates = [
+            path.join(extractDir, "themes", "LiquidGlass-Plus.theme.css"),
+            path.join(extractDir, "LiquidGlass-Plus.theme.css")
+        ];
+        const srcTheme = themeCandidates.find(p => fs.existsSync(p)) || "";
         const dstThemeDir = path.join(appData, "Equicord", "themes");
         const dstTheme = path.join(dstThemeDir, "LiquidGlass-Plus.theme.css");
-        if (fs.existsSync(srcTheme) && fs.existsSync(dstTheme)) {
+        if (srcTheme && fs.existsSync(dstTheme)) {
             fs.copyFileSync(srcTheme, dstTheme);
             updatedTheme = true;
         }
-        const srcQuick = path.join(extractDir, "themes", "QuickCSS-Snippet.css");
+        const srcQuick = [
+            path.join(extractDir, "themes", "QuickCSS-Snippet.css"),
+            path.join(extractDir, "QuickCSS-Snippet.css")
+        ].find(p => fs.existsSync(p)) || "";
         const dstQuick = path.join(appData, "Equicord", "settings", "quickCss.css");
-        if (fs.existsSync(srcQuick) && fs.existsSync(dstQuick)) {
+        if (srcQuick && fs.existsSync(dstQuick)) {
             try {
                 const head = fs.readFileSync(dstQuick, "utf8").slice(0, 600);
                 if (/@name\s+Liquid Glass\+/.test(head)) {
@@ -428,12 +603,14 @@ export async function installReleaseUpdate(
 
         // 2. Update WASAPI sidecar binary if Win64 zip provided or extract includes binary
         let sidecarSrc = path.join(extractDir, "VideoWallpaper", "vw-audio-sidecar.exe");
-        if (!fs.existsSync(sidecarSrc) && check.win64ZipUrl && check.win64ZipUrl !== zipUrl) {
+        if (!fs.existsSync(sidecarSrc) && win64ZipUrl && win64ZipUrl !== zipUrl) {
             const winZipPath = path.join(stageDir, "win64.zip");
             const winExtract = path.join(stageDir, "win64");
             fs.mkdirSync(winExtract, { recursive: true });
-            await downloadZipToPath(check.win64ZipUrl, winZipPath);
+            await downloadZipToPath(win64ZipUrl, winZipPath, "sidecar");
+            emitDownloadProgress({ phase: "extract", source: "updater", asset: "sidecar", completed: false });
             await archiveExtractor.extract(winZipPath, winExtract);
+            emitDownloadProgress({ phase: "extract", source: "updater", asset: "sidecar", completed: true });
             sidecarSrc = path.join(winExtract, "VideoWallpaper", "vw-audio-sidecar.exe");
         }
         if (fs.existsSync(sidecarSrc)) {
@@ -503,30 +680,33 @@ export async function installReleaseUpdate(
                 { detached: true, stdio: "ignore", windowsHide: true }
             );
             child.unref();
+            emitDownloadProgress({ phase: "rebuild", source: "updater", asset: "equicord", completed: false });
 
             return {
                 ok: true,
+                targetVersion,
                 updatedTheme,
                 updatedSidecar,
                 rebuildingEquicord: true,
                 restartingDiscord: true,
-                message: `Downloading & building v${check.latestVersion}... Discord will restart automatically.`
+                message: `Downloading & building v${targetVersion}... Discord will restart automatically.`
             };
         }
 
         // No local Equicord repo clone detected (standalone user): clean stage + open release page if needed
         try { fs.rmSync(stageDir, { recursive: true, force: true }); } catch {}
-        if (check.releaseUrl) {
+        if (releaseUrl) {
             const { shell } = await import("electron");
-            await shell.openExternal(check.releaseUrl);
+            await shell.openExternal(releaseUrl);
         }
         return {
             ok: true,
+            targetVersion,
             updatedTheme,
             updatedSidecar,
             rebuildingEquicord: false,
             restartingDiscord: false,
-            message: `Updated Theme/Sidecar for v${check.latestVersion}. Set Equicord Folder in Settings to enable auto-rebuild.`
+            message: `Updated Theme/Sidecar for v${targetVersion}. Set Equicord Folder in Settings to enable auto-rebuild.`
         };
     } catch (err) {
         return {

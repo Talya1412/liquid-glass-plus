@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
+import { promisify } from "node:util";
 import texDecoderWasmBase64 from "file://./texDecoder.wasm?base64";
 import { setBoundedCache, type TexHeaderInfo } from "./nativeTypes";
 
@@ -35,6 +36,8 @@ export interface TexWasmExports {
 
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const MAX_WASM_MEMORY_BYTES = 128 * 1024 * 1024;
+const MAX_TEX_WORKING_BYTES = 128 * 1024 * 1024;
+const deflateAsync = promisify(zlib.deflate);
 let texWasmExports: TexWasmExports | null | undefined;
 const sdfLensCache = new Map<string, string>();
 
@@ -86,49 +89,47 @@ export function getTexWasm(): TexWasmExports | null {
     }
 }
 
-function makePngChunk(type: string, data: Buffer, wasm?: TexWasmExports | null): Buffer {
-    const out = Buffer.allocUnsafe(12 + data.length);
-    out.writeUInt32BE(data.length, 0);
-    out.write(type, 4, 4, "ascii");
-    if (data.length > 0) data.copy(out, 8);
-    const typeAndData = out.subarray(4, 8 + data.length);
-    let crcVal: number;
-    if (typeof (zlib as any).crc32 === "function") {
-        crcVal = ((zlib as any).crc32(typeAndData) as number) >>> 0;
-    } else if (wasm && typeAndData.length <= 256 * 1024) {
-        const ptr = wasm.wasm_alloc(typeAndData.length);
-        if (ptr) {
-            new Uint8Array(wasm.memory.buffer, ptr, typeAndData.length).set(typeAndData);
-            crcVal = wasm.wasm_crc32(ptr, typeAndData.length, 0) >>> 0;
-        } else {
-            crcVal = crc32(typeAndData);
-        }
-    } else {
-        crcVal = crc32(typeAndData);
-    }
-    out.writeUInt32BE(crcVal, 8 + data.length);
+function writePngChunkCrc(out: Buffer, offset: number, dataLength: number): void {
+    const typeAndData = out.subarray(offset + 4, offset + 8 + dataLength);
+    out.writeUInt32BE(crc32(typeAndData), offset + 8 + dataLength);
+}
+
+function assemblePngBuffer(width: number, height: number, idat: Buffer): Buffer {
+    const out = Buffer.allocUnsafe(57 + idat.length);
+    PNG_SIG.copy(out, 0);
+
+    let offset = 8;
+    out.writeUInt32BE(13, offset);
+    out.write("IHDR", offset + 4, 4, "ascii");
+    out.writeUInt32BE(width, offset + 8);
+    out.writeUInt32BE(height, offset + 12);
+    out[offset + 16] = 8;
+    out[offset + 17] = 6;
+    out[offset + 18] = 0;
+    out[offset + 19] = 0;
+    out[offset + 20] = 0;
+    writePngChunkCrc(out, offset, 13);
+    offset += 25;
+
+    out.writeUInt32BE(idat.length, offset);
+    out.write("IDAT", offset + 4, 4, "ascii");
+    idat.copy(out, offset + 8);
+    writePngChunkCrc(out, offset, idat.length);
+    offset += 12 + idat.length;
+
+    out.writeUInt32BE(0, offset);
+    out.write("IEND", offset + 4, 4, "ascii");
+    writePngChunkCrc(out, offset, 0);
     return out;
 }
 
-function assemblePngBuffer(width: number, height: number, idat: Buffer, wasm?: TexWasmExports | null): Buffer {
-    const ihdr = Buffer.allocUnsafe(13);
-    ihdr.writeUInt32BE(width, 0);
-    ihdr.writeUInt32BE(height, 4);
-    ihdr[8] = 8; // bit depth
-    ihdr[9] = 6; // RGBA
-    ihdr[10] = 0;
-    ihdr[11] = 0;
-    ihdr[12] = 0;
-
-    return Buffer.concat([
-        PNG_SIG,
-        makePngChunk("IHDR", ihdr, wasm),
-        makePngChunk("IDAT", idat, wasm),
-        makePngChunk("IEND", Buffer.alloc(0), wasm)
-    ]);
+interface TexPngScanlines {
+    width: number;
+    height: number;
+    scanlines: Buffer;
 }
 
-function decodeTexToPngWithWasm(payload: Buffer, info: TexHeaderInfo): Buffer | null {
+function decodeTexToScanlinesWithWasm(payload: Buffer, info: TexHeaderInfo): TexPngScanlines | null {
     const wasm = getTexWasm();
     if (!wasm || payload.length === 0) return null;
     try {
@@ -171,10 +172,8 @@ function decodeTexToPngWithWasm(payload: Buffer, info: TexHeaderInfo): Buffer | 
         const scanPtr = wasm.wasm_prepare_png_scanlines(rgbaPtr, outW, outH);
         if (!scanPtr) return null;
         const scanLen = (outW * 4 + 1) * outH;
-        const scanSlice = Buffer.from(wasm.memory.buffer, scanPtr, scanLen);
-        const idat = zlib.deflateSync(scanSlice, { level: 1 });
-        wasm.wasm_reset();
-        return assemblePngBuffer(outW, outH, idat, wasm);
+        const scanlines = Buffer.from(new Uint8Array(wasm.memory.buffer, scanPtr, scanLen));
+        return { width: outW, height: outH, scanlines };
     } catch {
         texWasmExports = undefined;
         return null;
@@ -187,7 +186,13 @@ function decodeTexToPngWithWasm(payload: Buffer, info: TexHeaderInfo): Buffer | 
     }
 }
 
-function encodeRgbaToPng(rgba: Buffer, width: number, height: number): Buffer {
+function decodeTexToPngWithWasm(payload: Buffer, info: TexHeaderInfo): Buffer | null {
+    const decoded = decodeTexToScanlinesWithWasm(payload, info);
+    if (!decoded) return null;
+    return assemblePngBuffer(decoded.width, decoded.height, zlib.deflateSync(decoded.scanlines, { level: 1 }));
+}
+
+function rgbaToPngScanlines(rgba: Buffer, width: number, height: number): Buffer {
     const stride = width * 4;
     const raw = Buffer.allocUnsafe((stride + 1) * height);
     for (let y = 0; y < height; y++) {
@@ -195,7 +200,31 @@ function encodeRgbaToPng(rgba: Buffer, width: number, height: number): Buffer {
         raw.fill(0, dst, dst + 1);
         rgba.copy(raw, dst + 1, y * stride, (y + 1) * stride);
     }
+    return raw;
+}
+
+function encodeRgbaToPng(rgba: Buffer, width: number, height: number): Buffer {
+    const raw = rgbaToPngScanlines(rgba, width, height);
     return assemblePngBuffer(width, height, zlib.deflateSync(raw, { level: 1 }));
+}
+
+function isTexPayloadWithinLimits(payload: Buffer, info: TexHeaderInfo): boolean {
+    const mipW = Math.floor(info.mipW);
+    const mipH = Math.floor(info.mipH);
+    const outW = Math.min(Math.floor(info.imgW || mipW), mipW);
+    const outH = Math.min(Math.floor(info.imgH || mipH), mipH);
+    if (mipW <= 0 || mipH <= 0 || outW <= 0 || outH <= 0 || mipW > 8192 || mipH > 8192 || outW > 8192 || outH > 8192) {
+        return false;
+    }
+    const rgbaBytes = outW * outH * 4;
+    const scanBytes = (outW * 4 + 1) * outH;
+    const rawBytes = info.isLz4 === 1 && info.uncompSize > 0 ? Math.floor(info.uncompSize) : payload.length;
+    const downsampleBytes = outW > 3840 || outH > 2400
+        ? Math.max(1, Math.floor(outW / 2)) * Math.max(1, Math.floor(outH / 2)) * 4
+        : 0;
+    return Number.isSafeInteger(rawBytes)
+        && rawBytes >= 0
+        && payload.length + rawBytes + rgbaBytes + scanBytes * 3 + downsampleBytes + 32 <= MAX_TEX_WORKING_BYTES;
 }
 
 function lz4DecompressBlock(src: Buffer, expectedSize: number): Buffer {
@@ -292,6 +321,56 @@ function decodeDxtColorBlock(
     }
 }
 
+function decodeDxt3AlphaBlock(block: Buffer, outRgba: Buffer, bx: number, by: number, width: number, height: number): void {
+    const baseX = bx * 4;
+    const baseY = by * 4;
+    const interior = baseX + 4 <= width && baseY + 4 <= height;
+    for (let py = 0; py < 4; py++) {
+        const y = baseY + py;
+        if (!interior && y >= height) continue;
+        const alphaRow = block.readUInt16LE(py * 2);
+        for (let px = 0; px < 4; px++) {
+            const x = baseX + px;
+            if (!interior && x >= width) continue;
+            const alpha4 = (alphaRow >>> (px * 4)) & 0x0f;
+            outRgba[(y * width + x) * 4 + 3] = (alpha4 << 4) | alpha4;
+        }
+    }
+}
+
+function decodeDxt5AlphaBlock(block: Buffer, outRgba: Buffer, bx: number, by: number, width: number, height: number): void {
+    const a0 = block[0];
+    const a1 = block[1];
+    const palette = new Uint8Array(8);
+    palette[0] = a0;
+    palette[1] = a1;
+    if (a0 > a1) {
+        for (let step = 1; step <= 6; step++) {
+            palette[step + 1] = Math.floor(((7 - step) * a0 + step * a1) / 7);
+        }
+    } else {
+        for (let step = 1; step <= 4; step++) {
+            palette[step + 1] = Math.floor(((5 - step) * a0 + step * a1) / 5);
+        }
+        palette[6] = 0;
+        palette[7] = 255;
+    }
+    const indices = block.readUIntLE(2, 6);
+    const baseX = bx * 4;
+    const baseY = by * 4;
+    const interior = baseX + 4 <= width && baseY + 4 <= height;
+    for (let py = 0; py < 4; py++) {
+        const y = baseY + py;
+        if (!interior && y >= height) continue;
+        for (let px = 0; px < 4; px++) {
+            const x = baseX + px;
+            if (!interior && x >= width) continue;
+            const code = Math.floor(indices / (2 ** (3 * (py * 4 + px)))) & 7;
+            outRgba[(y * width + x) * 4 + 3] = palette[code];
+        }
+    }
+}
+
 function decodeTexPayloadToRgba(
     raw: Buffer,
     format: number,
@@ -326,22 +405,90 @@ function decodeTexPayloadToRgba(
                 if (bx * 4 >= outW) break;
                 const off = (by * blocksX + bx) * blockBytes;
                 if (off + blockBytes > raw.length) break;
-                decodeDxtColorBlock(raw.subarray(off, off + blockBytes), colorOffset, rgba, bx, by, outW, outH, isDxt1);
+                const block = raw.subarray(off, off + blockBytes);
+                decodeDxtColorBlock(block, colorOffset, rgba, bx, by, outW, outH, isDxt1);
+                if (format === 4) decodeDxt5AlphaBlock(block, rgba, bx, by, outW, outH);
+                else if (format === 6) decodeDxt3AlphaBlock(block, rgba, bx, by, outW, outH);
             }
         }
         return rgba;
     }
 
-    if (format === 8 || format === 9) {
-        const stride = format === 8 ? 2 : 1;
+    if (format === 8) {
         for (let y = 0; y < outH; y++) {
+            const srcRow = y * mipW;
+            const dstRow = y * outW * 4;
+            if (srcRow + outW <= raw.length) {
+                let x = 0;
+                while (x + 4 <= outW) {
+                    const d0 = dstRow + x * 4;
+                    const d1 = d0 + 4;
+                    const d2 = d1 + 4;
+                    const d3 = d2 + 4;
+                    const l0 = raw[srcRow + x];
+                    const l1 = raw[srcRow + x + 1];
+                    const l2 = raw[srcRow + x + 2];
+                    const l3 = raw[srcRow + x + 3];
+                    rgba[d0] = l0; rgba[d0 + 1] = l0; rgba[d0 + 2] = l0;
+                    rgba[d1] = l1; rgba[d1 + 1] = l1; rgba[d1 + 2] = l1;
+                    rgba[d2] = l2; rgba[d2 + 1] = l2; rgba[d2 + 2] = l2;
+                    rgba[d3] = l3; rgba[d3 + 1] = l3; rgba[d3 + 2] = l3;
+                    x += 4;
+                }
+                while (x < outW) {
+                    const l = raw[srcRow + x];
+                    const dst = dstRow + x * 4;
+                    rgba[dst] = l; rgba[dst + 1] = l; rgba[dst + 2] = l;
+                    x++;
+                }
+                continue;
+            }
             for (let x = 0; x < outW; x++) {
-                const l = raw[y * mipW * stride + x * stride] ?? 0;
-                const dst = (y * outW + x) * 4;
-                rgba[dst] = l;
-                rgba[dst + 1] = l;
-                rgba[dst + 2] = l;
-                rgba[dst + 3] = 255;
+                const l = raw[srcRow + x] ?? 0;
+                const dst = dstRow + x * 4;
+                rgba[dst] = l; rgba[dst + 1] = l; rgba[dst + 2] = l;
+            }
+        }
+        return rgba;
+    }
+
+    if (format === 9) {
+        for (let y = 0; y < outH; y++) {
+            const srcRow = y * mipW * 2;
+            const dstRow = y * outW * 4;
+            if (srcRow + outW * 2 <= raw.length) {
+                let x = 0;
+                while (x + 4 <= outW) {
+                    const s0 = srcRow + x * 2;
+                    const s1 = s0 + 2;
+                    const s2 = s1 + 2;
+                    const s3 = s2 + 2;
+                    const d0 = dstRow + x * 4;
+                    const d1 = d0 + 4;
+                    const d2 = d1 + 4;
+                    const d3 = d2 + 4;
+                    rgba[d0] = raw[s0]; rgba[d0 + 1] = raw[s0 + 1];
+                    rgba[d1] = raw[s1]; rgba[d1 + 1] = raw[s1 + 1];
+                    rgba[d2] = raw[s2]; rgba[d2 + 1] = raw[s2 + 1];
+                    rgba[d3] = raw[s3]; rgba[d3 + 1] = raw[s3 + 1];
+                    rgba[d0 + 2] = 0; rgba[d1 + 2] = 0; rgba[d2 + 2] = 0; rgba[d3 + 2] = 0;
+                    x += 4;
+                }
+                while (x < outW) {
+                    const src = srcRow + x * 2;
+                    const dst = dstRow + x * 4;
+                    rgba[dst] = raw[src]; rgba[dst + 1] = raw[src + 1];
+                    rgba[dst + 2] = 0;
+                    x++;
+                }
+                continue;
+            }
+            for (let x = 0; x < outW; x++) {
+                const src = srcRow + x * 2;
+                const dst = dstRow + x * 4;
+                rgba[dst] = raw[src] ?? 0;
+                rgba[dst + 1] = raw[src + 1] ?? 0;
+                rgba[dst + 2] = 0;
             }
         }
         return rgba;
@@ -372,6 +519,7 @@ function downsampleRgba2x(rgba: Buffer, width: number, height: number): { buf: B
 
 /** Decode a raw .tex payload to a PNG buffer using Rust WASM with a pure-JS fallback. */
 export function decodeTexPayloadToPng(payload: Buffer, info: TexHeaderInfo): Buffer | null {
+    if (!isTexPayloadWithinLimits(payload, info)) return null;
     const wasmPng = decodeTexToPngWithWasm(payload, info);
     if (wasmPng) return wasmPng;
 
@@ -392,6 +540,38 @@ export function decodeTexPayloadToPng(payload: Buffer, info: TexHeaderInfo): Buf
     }
 
     return encodeRgbaToPng(rgba, outW, outH);
+}
+
+/** Decode a raw .tex payload to PNG with deflate work on the libuv worker pool. */
+export async function decodeTexPayloadToPngAsync(payload: Buffer, info: TexHeaderInfo): Promise<Buffer | null> {
+    if (!isTexPayloadWithinLimits(payload, info)) return null;
+    try {
+        const wasmDecoded = decodeTexToScanlinesWithWasm(payload, info);
+        if (wasmDecoded) {
+            const idat = await deflateAsync(wasmDecoded.scanlines, { level: 1 });
+            return assemblePngBuffer(wasmDecoded.width, wasmDecoded.height, idat);
+        }
+
+        const raw = info.isLz4 === 1 && info.uncompSize > 0
+            ? lz4DecompressBlock(payload, info.uncompSize)
+            : payload;
+        let outW = Math.min(info.imgW || info.mipW, info.mipW);
+        let outH = Math.min(info.imgH || info.mipH, info.mipH);
+        let rgba = decodeTexPayloadToRgba(raw, info.format, info.mipW, info.mipH, outW, outH);
+        if (!rgba) return null;
+
+        if (outW > 3840 || outH > 2400) {
+            const down = downsampleRgba2x(rgba, outW, outH);
+            rgba = down.buf;
+            outW = down.width;
+            outH = down.height;
+        }
+        const scanlines = rgbaToPngScanlines(rgba, outW, outH);
+        const idat = await deflateAsync(scanlines, { level: 1 });
+        return assemblePngBuffer(outW, outH, idat);
+    } catch {
+        return null;
+    }
 }
 
 /** Extract dominant accent color, WCAG luma, saturation, and dominant light angle via Rust WASM. */
@@ -470,7 +650,7 @@ export function generateSdfLensPngDataUri(
         const idat = zlib.deflateSync(scanSlice, { level: 9 });
         wasm.wasm_reset();
 
-        const png = assemblePngBuffer(w, h, idat, wasm);
+        const png = assemblePngBuffer(w, h, idat);
         const uri = `data:image/png;base64,${png.toString("base64")}`;
         setBoundedCache(sdfLensCache, key, uri, 16);
         return uri;

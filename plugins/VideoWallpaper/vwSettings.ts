@@ -6,7 +6,7 @@
 import { definePluginSettings } from "@api/Settings";
 import { OptionType } from "@utils/types";
 import { localizeSettingDefs, setUiLangResolver } from "./vwI18n";
-import { DEFAULT_VIDEO_URL } from "./vwTypes";
+import { ACCENT_STYLE_ID, DEFAULT_VIDEO_URL, MATERIAL_STYLE_ID, STYLE_ID } from "./vwTypes";
 
 export interface SettingsRuntimeHooks {
     apply: () => void;
@@ -33,6 +33,13 @@ export interface SettingsRuntimeHooks {
 const noop = () => {};
 const noopAsync = async () => false;
 let scheduledApplyFrame: number | null = null;
+let scheduledSceneFrame: number | null = null;
+let glassRuntimeObserver: MutationObserver | null = null;
+let autoAccentCss: string | null = null;
+let manualAccentCss: string | null = null;
+let materialVarsCss: string | null = null;
+let observedAccentElement: HTMLStyleElement | null = null;
+let observedMaterialElement: HTMLStyleElement | null = null;
 
 function scheduleApply() {
     if (scheduledApplyFrame !== null) return;
@@ -44,6 +51,95 @@ function scheduleApply() {
         scheduledApplyFrame = null;
         hooks.apply();
     });
+}
+
+function scheduleSceneFrameSync() {
+    if (scheduledSceneFrame !== null) return;
+    if (typeof window === "undefined" || typeof window.requestAnimationFrame !== "function") {
+        hooks.syncSceneFrameState();
+        return;
+    }
+    scheduledSceneFrame = window.requestAnimationFrame(() => {
+        scheduledSceneFrame = null;
+        hooks.syncSceneFrameState();
+    });
+}
+
+function applyGlassAccentOverride() {
+    if (typeof document === "undefined" || !document.head || !document.getElementById(STYLE_ID)) return;
+    const existing = document.getElementById(ACCENT_STYLE_ID) as HTMLStyleElement | null;
+    if (settings.store.glassAccentMode === "custom") {
+        const raw = String(settings.store.customGlassAccent || "#0071e3").trim();
+        const accent = /^#[0-9a-f]{6}$/i.test(raw) ? raw : "#0071e3";
+        const style = existing || document.createElement("style");
+        if (!style.id) {
+            style.id = ACCENT_STYLE_ID;
+            document.head.appendChild(style);
+        }
+        const currentCss = style.textContent || "";
+        if (currentCss !== manualAccentCss && currentCss.trim()) autoAccentCss = currentCss;
+        const css = `html:root:root { --lg-accent: ${accent} !important; }`;
+        if (currentCss !== css) style.textContent = css;
+        manualAccentCss = css;
+        return;
+    }
+
+    if (existing && manualAccentCss && (existing.textContent || "") === manualAccentCss) {
+        if (autoAccentCss) existing.textContent = autoAccentCss;
+        else existing.remove();
+    }
+    autoAccentCss = null;
+    manualAccentCss = null;
+}
+
+function applyGlassMaterialOverrides() {
+    if (typeof document === "undefined" || !document.getElementById(STYLE_ID)) return;
+    const style = document.getElementById(MATERIAL_STYLE_ID) as HTMLStyleElement | null;
+    if (!style) return;
+    const currentCss = style.textContent || "";
+    const baseCss = materialVarsCss && currentCss.endsWith(materialVarsCss)
+        ? currentCss.slice(0, -materialVarsCss.length)
+        : currentCss;
+    const gap = Math.max(0, Math.min(16, Number(settings.store.glassPanelGap) || 0));
+    const corners = Math.max(8, Math.min(30, Number(settings.store.glassPanelCorners) || 22));
+    const varsCss = `\nhtml:root:root { --lg-gap: ${gap}px !important; --lg-corners: ${corners}px !important; }`;
+    if (currentCss !== `${baseCss}${varsCss}`) style.textContent = `${baseCss}${varsCss}`;
+    materialVarsCss = varsCss;
+}
+
+function syncGlassRuntimeOverrides() {
+    applyGlassAccentOverride();
+    applyGlassMaterialOverrides();
+}
+
+function observeGlassRuntime() {
+    if (glassRuntimeObserver || typeof document === "undefined" || !document.head || typeof MutationObserver === "undefined") return;
+    glassRuntimeObserver = new MutationObserver(() => {
+        if (!document.getElementById(STYLE_ID)) {
+            autoAccentCss = null;
+            manualAccentCss = null;
+            materialVarsCss = null;
+            observedAccentElement = null;
+            observedMaterialElement = null;
+            return;
+        }
+        const accent = document.getElementById(ACCENT_STYLE_ID) as HTMLStyleElement | null;
+        if (accent && accent !== observedAccentElement) {
+            observedAccentElement = accent;
+            glassRuntimeObserver?.observe(accent, { childList: true, characterData: true, subtree: true });
+        } else if (!accent) {
+            observedAccentElement = null;
+        }
+        const material = document.getElementById(MATERIAL_STYLE_ID) as HTMLStyleElement | null;
+        if (material && material !== observedMaterialElement) {
+            observedMaterialElement = material;
+            glassRuntimeObserver?.observe(material, { childList: true, characterData: true, subtree: true });
+        } else if (!material) {
+            observedMaterialElement = null;
+        }
+        syncGlassRuntimeOverrides();
+    });
+    glassRuntimeObserver.observe(document.head, { childList: true });
 }
 
 export function cancelPendingSettingsApply() {
@@ -76,13 +172,23 @@ const hooks: SettingsRuntimeHooks = {
 
 /** Bind runtime subsystems to settings onChange callbacks after module initialization. */
 export function bindSettingsRuntimeHooks(next: SettingsRuntimeHooks) {
-    Object.assign(hooks, next);
+    Object.assign(hooks, next, {
+        syncDynamicAccent: () => {
+            next.syncDynamicAccent();
+            applyGlassAccentOverride();
+        },
+        syncGlassMaterialVars: () => {
+            next.syncGlassMaterialVars();
+            applyGlassMaterialOverrides();
+        }
+    });
+    observeGlassRuntime();
 }
 
 export const settings = definePluginSettings({
     videoUrl: {
         type: OptionType.STRING,
-        description: "Direct URL to the looping video file (mp4/webm) for Dark mode and fallback",
+        description: "Direct URL to the looping video file (mp4/webm/ogg) for Dark mode and fallback",
         default: DEFAULT_VIDEO_URL,
         onChange: () => {
             hooks.clearActivePresetId();
@@ -292,7 +398,7 @@ export const settings = definePluginSettings({
             { label: "30 FPS (Balanced GPU)", value: 30 },
             { label: "15 FPS (Power Saver)", value: 15 }
         ],
-        onChange: () => hooks.syncSceneFrameState()
+        onChange: scheduleSceneFrameSync
     },
     webglRenderScale: {
         type: OptionType.SELECT,
@@ -304,7 +410,7 @@ export const settings = definePluginSettings({
             { label: "1.5x (Sharp HiDPI)", value: 1.5 },
             { label: "2.0x (Ultra Crisp)", value: 2 }
         ],
-        onChange: () => hooks.syncSceneFrameState()
+        onChange: scheduleSceneFrameSync
     },
     webglVideoTexScale: {
         type: OptionType.SELECT,
@@ -315,7 +421,7 @@ export const settings = definePluginSettings({
             { label: "0.75x (Balanced VRAM)", value: 0.75 },
             { label: "0.5x (Half Resolution Eco)", value: 0.5 }
         ],
-        onChange: () => hooks.syncSceneFrameState()
+        onChange: scheduleSceneFrameSync
     },
     webglParticles: {
         type: OptionType.SELECT,
@@ -326,7 +432,7 @@ export const settings = definePluginSettings({
             { label: "Low", value: "low" },
             { label: "Off", value: "off" }
         ],
-        onChange: () => hooks.syncSceneFrameState()
+        onChange: scheduleSceneFrameSync
     },
     webglPostProcessing: {
         type: OptionType.SELECT,
@@ -337,7 +443,7 @@ export const settings = definePluginSettings({
             { label: "Low", value: "low" },
             { label: "Off (Fastest)", value: "off" }
         ],
-        onChange: () => hooks.syncSceneFrameState()
+        onChange: scheduleSceneFrameSync
     },
     webglAntiAliasing: {
         type: OptionType.SELECT,
@@ -347,7 +453,7 @@ export const settings = definePluginSettings({
             { label: "FXAA (Smooth Edges)", value: "fxaa" },
             { label: "MSAA 2x (Crisp Geometry)", value: "msaa2" }
         ],
-        onChange: () => hooks.syncSceneFrameState()
+        onChange: scheduleSceneFrameSync
     },
     weSyncAccentColor: {
         type: OptionType.BOOLEAN,
@@ -436,6 +542,38 @@ export const settings = definePluginSettings({
         ],
         onChange: () => hooks.syncGlassMaterialVars()
     },
+    glassAccentMode: {
+        type: OptionType.SELECT,
+        description: "Use Wallpaper Engine accent colors automatically or set a custom Liquid Glass+ accent",
+        options: [
+            { label: "Automatic (Recommended)", value: "auto", default: true },
+            { label: "Custom", value: "custom" }
+        ],
+        default: "auto",
+        onChange: () => hooks.syncDynamicAccent()
+    },
+    customGlassAccent: {
+        type: OptionType.STRING,
+        description: "Custom Liquid Glass+ accent color in #RRGGBB format",
+        default: "#0071e3",
+        onChange: () => hooks.syncDynamicAccent()
+    },
+    glassPanelGap: {
+        type: OptionType.SLIDER,
+        description: "Liquid Glass+ spacing between floating panels in pixels",
+        markers: [0, 4, 6, 9, 12, 16],
+        default: 9,
+        stickToMarkers: false,
+        onChange: () => hooks.syncGlassMaterialVars()
+    },
+    glassPanelCorners: {
+        type: OptionType.SLIDER,
+        description: "Liquid Glass+ corner radius for floating panels in pixels",
+        markers: [8, 12, 16, 20, 22, 26, 30],
+        default: 22,
+        stickToMarkers: false,
+        onChange: () => hooks.syncGlassMaterialVars()
+    },
     enableSdfRefraction: {
         type: OptionType.BOOLEAN,
         description: "Enable Rust WASM SVG edge-refraction lenses on glass pills and menus (disabling greatly improves GPU performance)",
@@ -462,6 +600,16 @@ export const settings = definePluginSettings({
         type: OptionType.STRING,
         description: "Optional custom path to Wallpaper Engine folder or config.json (leave blank for Steam auto-detect)",
         default: ""
+    },
+    extraScanPaths: {
+        type: OptionType.STRING,
+        description: "Optional extra folders or media files to scan (separated by ';' or newline)",
+        default: ""
+    },
+    crawlAllUserPaths: {
+        type: OptionType.BOOLEAN,
+        description: "Crawl all standard user folders (Videos, Pictures, Downloads, Desktop, OneDrive, Lively/Sucrose) for loose videos & images",
+        default: false
     },
     standaloneGlassShell: {
         type: OptionType.SELECT,
@@ -502,6 +650,23 @@ export const settings = definePluginSettings({
         default: ""
     }
 });
+
+export type WebGlProfile = "performance" | "balanced" | "ultra";
+
+export function applyWebGlProfile(profile: WebGlProfile) {
+    const values = {
+        performance: { fps: 15, renderScale: 0.75, videoTexScale: 0.5, particles: "low", postProcessing: "off", antiAliasing: "off" },
+        balanced: { fps: 30, renderScale: 0.75, videoTexScale: 0.75, particles: "medium", postProcessing: "medium", antiAliasing: "fxaa" },
+        ultra: { fps: 60, renderScale: 1.5, videoTexScale: 1, particles: "high", postProcessing: "high", antiAliasing: "msaa2" }
+    } as const;
+    const value = values[profile];
+    settings.store.webglFps = value.fps;
+    settings.store.webglRenderScale = value.renderScale;
+    settings.store.webglVideoTexScale = value.videoTexScale;
+    settings.store.webglParticles = value.particles;
+    settings.store.webglPostProcessing = value.postProcessing;
+    settings.store.webglAntiAliasing = value.antiAliasing;
+}
 
 setUiLangResolver(() => settings.store.uiLanguage || "auto");
 localizeSettingDefs(settings);

@@ -12,12 +12,12 @@ import { MaskedLink, React, ReactDOM, Tooltip } from "@webpack/common";
 import type { WallpaperEngineItem, WePropertyDescriptor } from "./native";
 import { getStandaloneShellInfo, syncStandaloneShellState } from "./vwGlass";
 import { getUiLang, localizeRuntime, localizeStatusDetail, showToast, tr } from "./vwI18n";
-import { syncAudioSidecarState, syncSceneFrameState } from "./vwMediaBridge";
+import { syncAudioSidecarState } from "./vwMediaBridge";
 import { getLocalizedLookCopy, LOOK_PRESETS } from "./vwPresets";
 import { settings, type VwSettingsSnapshot } from "./vwSettings";
 import { buildFilterCss, buildScrimStyle, buildTransformCss, resolveTargetMedia, scheduleWarmVideo } from "./vwStage";
 import { applyFilterValues, formatBytes, getSnapshot, hexToRgbTriplet, notifyUi, rgbTripletToHex, statusListeners, vwState } from "./vwState";
-import { EngineSettingsTab, SteamWorkshopTab } from "./vwStudioControls";
+import { getMemoEngineSettingsTab, getMemoSteamWorkshopTab } from "./vwStudioControls";
 import { Native, PLUGIN_SOURCE_URL, REPO_URL, type FitMode, type FocalPosition, type StandaloneMode, type StatusSnapshot } from "./vwTypes";
 import {
     activateLibraryPreset,
@@ -26,6 +26,7 @@ import {
     clearWeOverride,
     deleteLibraryPreset,
     exportUrlPresets,
+    getLibraryScanOptions,
     importUrlPresets,
     installPluginUpdate,
     isWeFavorite,
@@ -46,9 +47,8 @@ type TranslateFn = (en: string, vi: string) => string;
 
 interface PreparedWeLibraryItem {
     item: WallpaperEngineItem;
-    titleLower: string;
-    idLower: string;
     folderLower: string;
+    searchLower: string;
     isNativeVideo: boolean;
     isAnimated: boolean;
     hasAudio: boolean;
@@ -157,16 +157,59 @@ function VwTipWrap({ text, children }: { text: string; children: React.ReactNode
     );
 }
 
+function useLiveSnapshot() {
+    const [snap, setSnap] = React.useState(getSnapshot());
+    React.useEffect(() => {
+        const refresh = () => setSnap(getSnapshot());
+        statusListeners.add(refresh);
+        refresh();
+        return () => { statusListeners.delete(refresh); };
+    }, []);
+    return snap;
+}
+
+function DeckStatusBadge({ t, lang }: { t: TranslateFn; lang: "en" | "vi"; }) {
+    const snap = useLiveSnapshot();
+    const swTag = vwState.isSoftwareWebgl ? " SW" : "";
+    const fpsTag = snap.liveFps !== null && snap.status === "playing" ? ` | ${snap.liveFps} FPS${swTag}` : "";
+    return (
+        <Tooltip text={t(
+            "Live engine status & FPS. Auto-pauses when minimized, unfocused, in fullscreen apps, or Streamer Mode.",
+            "Tr\u1EA1ng th\u00E1i ph\u00E1t & FPS th\u1EF1c. T\u1EF1 t\u1EA1m d\u1EEBng khi \u1EA9n c\u1EEDa s\u1ED5, m\u1EA5t focus, to\u00E0n m\u00E0n h\u00ECnh ho\u1EB7c Streamer Mode."
+        )}>
+            {tooltipProps => (
+                <span {...tooltipProps} className="vc-vw-badge" data-state={snap.status}>
+                    <span className="vc-vw-badge-dot" />
+                    {localizeStatusDetail(snap.detail, lang)}
+                    {fpsTag}
+                </span>
+            )}
+        </Tooltip>
+    );
+}
+
+function DeckTelemetry({ playbackRate }: { playbackRate: number; }) {
+    const snap = useLiveSnapshot();
+    const swTag = vwState.isSoftwareWebgl ? " SW" : "";
+    const fpsTag = snap.liveFps !== null && snap.status === "playing" ? ` | ${snap.liveFps} FPS${swTag}` : "";
+    const telemetry = snap.resolution
+        ? `${snap.resolution}${fpsTag} | ${playbackRate}x`
+        : `${playbackRate}x${fpsTag}`;
+    return <span className="vc-vw-chip">{telemetry}</span>;
+}
+
+type WePropertyOption = NonNullable<WePropertyDescriptor["options"]>[number];
+
 function WePropertyControl({
     prop,
     folderKey,
     curVal,
-    mergedPropValues
+    visibleOptions
 }: {
     prop: WePropertyDescriptor;
     folderKey: string;
     curVal: boolean | number | string;
-    mergedPropValues: Record<string, unknown>;
+    visibleOptions?: WePropertyOption[];
 }) {
     if (prop.type === "text") {
         return <div className="vc-vw-prop-section">{prop.label}</div>;
@@ -229,8 +272,7 @@ function WePropertyControl({
         );
     }
     if (prop.type === "combo" && prop.options && prop.options.length > 0) {
-        const visOpts = prop.options.filter(opt => weEvalCondition(opt.condition, mergedPropValues));
-        const activeOpts = visOpts.length > 0 ? visOpts : prop.options;
+        const activeOpts = visibleOptions && visibleOptions.length > 0 ? visibleOptions : prop.options;
         const selectedIdx = Math.max(0, activeOpts.findIndex(opt => opt.value === curVal || String(opt.value) === String(curVal)));
         return (
             <label className="vc-vw-prop-row vc-vw-prop-row-col">
@@ -265,6 +307,19 @@ function WePropertyControl({
     );
 }
 
+let cachedMemoWePropertyControl: React.ComponentType<React.ComponentProps<typeof WePropertyControl>> | null = null;
+function getMemoWePropertyControl() {
+    return cachedMemoWePropertyControl || (cachedMemoWePropertyControl = React.memo(WePropertyControl, (prev, next) => {
+        const prevOptions = prev.visibleOptions || [];
+        const nextOptions = next.visibleOptions || [];
+        return prev.prop === next.prop
+            && prev.folderKey === next.folderKey
+            && prev.curVal === next.curVal
+            && prevOptions.length === nextOptions.length
+            && prevOptions.every((option, index) => option === nextOptions[index]);
+    }));
+}
+
 function WeLibraryTab({
     t,
     snap,
@@ -279,8 +334,6 @@ function WeLibraryTab({
     setWeFilter,
     weTag,
     setWeTag,
-    weSearch,
-    setWeSearch,
     loadWeLibrary,
     sceneModeTooltips
 }: {
@@ -297,13 +350,13 @@ function WeLibraryTab({
     setWeFilter: (v: "all" | "animated" | "video" | "audio" | "favorites") => void;
     weTag: string;
     setWeTag: (v: string) => void;
-    weSearch: string;
-    setWeSearch: (v: string) => void;
     loadWeLibrary: (silent?: boolean) => Promise<void>;
     sceneModeTooltips: Record<"webgl" | "living" | "animated" | "static", string>;
 }) {
-    const s = settings.use(["weAutoSync", "weAudioSync", "weSceneMode", "weMonitor", "weCustomPath"]);
+    const s = settings.use(["weAutoSync", "weAudioSync", "weSceneMode", "weMonitor", "weCustomPath", "crawlAllUserPaths"]);
     void _settingsSnapshot;
+    const [searchDraft, setSearchDraft] = React.useState("");
+    const deferredSearch = React.useDeferredValue(searchDraft);
     const [visibleCount, setVisibleCount] = React.useState(60);
     const visibleCountRef = React.useRef(visibleCount);
     const gridLoadPendingRef = React.useRef(false);
@@ -324,9 +377,8 @@ function WeLibraryTab({
                             : "SCENE";
         return {
             item,
-            titleLower: item.title.toLowerCase(),
-            idLower: item.id.toLowerCase(),
             folderLower: item.folderPath.toLowerCase(),
+            searchLower: `${item.title} ${item.id} ${item.folderPath} ${(item.tags || []).join(" ")}`.toLowerCase(),
             isNativeVideo,
             isAnimated,
             hasAudio: Boolean(item.supportsAudio),
@@ -343,10 +395,9 @@ function WeLibraryTab({
             fileSizeLabel: formatBytes(item.fileSize)
         };
     }), [weItems]);
-    const { filteredWeItems, weVideoCount, weAnimCount, weAudioCount, weFavCount, topTags } = React.useMemo(() => {
-        const q = weSearch.trim().toLowerCase();
-        const filtered: FilteredWeLibraryItem[] = [];
+    const { favoriteByFolder, weVideoCount, weAnimCount, weAudioCount, weFavCount, topTags } = React.useMemo(() => {
         const tagCounts = new Map<string, number>();
+        const favorites = new Map<string, boolean>();
         let videoCount = 0;
         let animCount = 0;
         let audioCount = 0;
@@ -357,29 +408,39 @@ function WeLibraryTab({
                 for (const tg of item.tags) tagCounts.set(tg, (tagCounts.get(tg) || 0) + 1);
             }
             const fav = isWeFavorite(item.folderPath);
+            favorites.set(prepared.folderLower, fav);
             if (prepared.isNativeVideo) videoCount++;
             if (prepared.isAnimated) animCount++;
             if (prepared.hasAudio) audioCount++;
             if (fav) favCount++;
-            if (weFilter === "favorites" && !fav) continue;
-            if (weFilter === "audio" && !prepared.hasAudio) continue;
-            if (weFilter === "video" && !prepared.isNativeVideo) continue;
-            if (weFilter === "animated" && !prepared.isAnimated) continue;
-            if (weTag && (!item.tags || !item.tags.includes(weTag))) continue;
-            if (q && !prepared.titleLower.includes(q) && !prepared.idLower.includes(q)) continue;
-            filtered.push({ prepared, favorite: fav });
         }
-        filtered.sort((a, b) => Number(b.favorite) - Number(a.favorite));
         const sortedTags = Array.from(tagCounts.entries())
             .sort((a, b) => b[1] - a[1])
             .slice(0, 12)
             .map(([tag]) => tag);
-        return { filteredWeItems: filtered, weVideoCount: videoCount, weAnimCount: animCount, weAudioCount: audioCount, weFavCount: favCount, topTags: sortedTags };
-    }, [preparedItems, weFilter, weTag, weSearch, favoriteKey]);
+        return { favoriteByFolder: favorites, weVideoCount: videoCount, weAnimCount: animCount, weAudioCount: audioCount, weFavCount: favCount, topTags: sortedTags };
+    }, [preparedItems, favoriteKey]);
+    const filteredWeItems = React.useMemo(() => {
+        const q = deferredSearch.trim().toLowerCase();
+        const filtered: FilteredWeLibraryItem[] = [];
+        for (const prepared of preparedItems) {
+            const { item } = prepared;
+            const favorite = favoriteByFolder.get(prepared.folderLower) || false;
+            if (weFilter === "favorites" && !favorite) continue;
+            if (weFilter === "audio" && !prepared.hasAudio) continue;
+            if (weFilter === "video" && !prepared.isNativeVideo) continue;
+            if (weFilter === "animated" && !prepared.isAnimated) continue;
+            if (weTag && (!item.tags || !item.tags.includes(weTag))) continue;
+            if (q && !prepared.searchLower.includes(q)) continue;
+            filtered.push({ prepared, favorite });
+        }
+        filtered.sort((a, b) => Number(b.favorite) - Number(a.favorite));
+        return filtered;
+    }, [preparedItems, favoriteByFolder, weFilter, weTag, deferredSearch]);
     React.useEffect(() => {
         visibleCountRef.current = 60;
         setVisibleCount(60);
-    }, [weItems, weFilter, weTag, weSearch]);
+    }, [weItems, weFilter, weTag, deferredSearch]);
     const handleGridScroll = React.useCallback((event: React.UIEvent<HTMLDivElement>) => {
         const element = event.currentTarget;
         if (
@@ -560,13 +621,27 @@ function WeLibraryTab({
             </div>
 
             <div className="vc-vw-we-toolbar">
+                <div className="vc-vw-search-control" style={{ display: "flex", gap: 6, flex: "1 1 260px", minWidth: 0 }}>
                 <input
                     className="vc-vw-name-input"
                     type="text"
                     placeholder={t("Search Wallpaper Engine library...", "T\u00ECm trong th\u01B0 vi\u1EC7n Wallpaper Engine...")}
-                    value={weSearch}
-                    onChange={e => setWeSearch(e.target.value)}
+                    value={searchDraft}
+                    style={{ flex: 1, minWidth: 0 }}
+                    onChange={e => setSearchDraft(e.target.value)}
                 />
+                <button
+                    type="button"
+                    className="vc-vw-search-clear"
+                    aria-label={t("Clear search", "X\u00F3a t\u00ECm ki\u1EBFm")}
+                    title={t("Clear search", "X\u00F3a t\u00ECm ki\u1EBFm")}
+                    disabled={!searchDraft}
+                    style={{ border: 0, background: "transparent", color: "inherit", cursor: searchDraft ? "pointer" : "default", fontSize: 18, width: 24 }}
+                    onClick={() => setSearchDraft("")}
+                >
+                    x
+                </button>
+                </div>
                 <VwTipWrap text={t("Show every scanned Wallpaper Engine item", "Hi\u1EC3n th\u1ECB t\u1EA5t c\u1EA3 h\u00ECnh n\u1EC1n trong th\u01B0 vi\u1EC7n")}>
                     <Button variant={weFilter === "all" ? "primary" : "secondary"} size="xs" onClick={() => setWeFilter("all")}>
                         {t("All", "T\u1EA5t c\u1EA3")} ({weItems.length})
@@ -595,6 +670,41 @@ function WeLibraryTab({
                 <VwTipWrap text={t("Rescan Steam workshop & Wallpaper Engine folders", "Qu\u00E9t l\u1EA1i th\u01B0 m\u1EE5c Wallpaper Engine tr\u00EAn \u1ED5 \u0111\u0129a")}>
                     <Button variant="secondary" size="xs" onClick={() => void loadWeLibrary(false)}>
                         {weLoading ? "..." : t("Refresh", "L\u00E0m m\u1EDBi")}
+                    </Button>
+                </VwTipWrap>
+                <VwTipWrap text={t("Recursively crawl Videos, Pictures, Downloads, Desktop & OneDrive for loose video/image wallpapers", "T\u1EF1 \u0111\u1ED9ng c\u00E0o Videos, Pictures, Downloads, Desktop & OneDrive \u0111\u1EC3 t\u00ECm video/\u1EA3nh l\u00E0m h\u00ECnh n\u1EC1n")}>
+                    <Button
+                        variant={s.crawlAllUserPaths ? "primary" : "secondary"}
+                        size="xs"
+                        onClick={() => {
+                            settings.store.crawlAllUserPaths = !settings.store.crawlAllUserPaths;
+                            void loadWeLibrary(false);
+                        }}
+                    >
+                        {t("Crawl User Folders", "C\u00E0o Th\u01B0 M\u1EE5c User")}
+                    </Button>
+                </VwTipWrap>
+                <VwTipWrap text={t("Pick any folder on your PC to add into Library scan", "Ch\u1ECDn b\u1EA5t k\u1EF3 th\u01B0 m\u1EE5c n\u00E0o tr\u00EAn m\u00E1y \u0111\u1EC3 th\u00EAm v\u00E0o th\u01B0 vi\u1EC7n")}>
+                    <Button
+                        variant="secondary"
+                        size="xs"
+                        onClick={() => {
+                            if (!Native?.pickWallpaperScanFolders) return;
+                            void Native.pickWallpaperScanFolders().then(picked => {
+                                if (!picked?.length) return;
+                                const cur = String(settings.store.extraScanPaths || "")
+                                    .split(/[\r\n;]+/)
+                                    .map(x => x.trim())
+                                    .filter(Boolean);
+                                for (const p of picked) {
+                                    if (!cur.some(x => x.toLowerCase() === p.toLowerCase())) cur.push(p);
+                                }
+                                settings.store.extraScanPaths = cur.join("; ");
+                                void loadWeLibrary(false);
+                            });
+                        }}
+                    >
+                        {t("+ Folder", "+ Th\u01B0 M\u1EE5c")}
                     </Button>
                 </VwTipWrap>
             </div>
@@ -673,10 +783,8 @@ function getMemoWeLibraryTab() {
         && prev.weLoading === next.weLoading
         && prev.weFilter === next.weFilter
         && prev.weTag === next.weTag
-        && prev.weSearch === next.weSearch
         && prev.setWeFilter === next.setWeFilter
         && prev.setWeTag === next.setWeTag
-        && prev.setWeSearch === next.setWeSearch
         && prev.loadWeLibrary === next.loadWeLibrary
         && prev.sceneModeTooltips === next.sceneModeTooltips
         && prev.favoriteKey === next.favoriteKey
@@ -697,7 +805,8 @@ function WePropertiesTab({
     interactivePropsCount,
     hasPropOverrides,
     propOverrides,
-    mergedPropValues
+    mergedPropValues,
+    conditionKey
 }: {
     t: TranslateFn;
     snap: StatusSnapshot;
@@ -707,7 +816,16 @@ function WePropertiesTab({
     hasPropOverrides: boolean;
     propOverrides: Record<string, boolean | number | string>;
     mergedPropValues: Record<string, unknown>;
+    conditionKey: string;
 }) {
+    const visibleOptionsByKey = React.useMemo(() => {
+        const map = new Map<string, WePropertyOption[]>();
+        for (const prop of visibleProps) {
+            if (prop.type !== "combo" || !prop.options) continue;
+            map.set(prop.key, prop.options.filter(option => weEvalCondition(option.condition, mergedPropValues)));
+        }
+        return map;
+    }, [visibleProps, conditionKey]);
     return (
         <div className="vc-vw-surface">
             {snap.weOverride && visibleProps.length > 0 ? (
@@ -745,13 +863,14 @@ function WePropertiesTab({
                     <div className="vc-vw-props-grid vc-vw-scroll">
                         {visibleProps.map(prop => {
                             const curVal = prop.key in propOverrides ? propOverrides[prop.key] : prop.value;
+                            const ControlComp = getMemoWePropertyControl();
                             return (
-                                <WePropertyControl
+                                <ControlComp
                                     key={`${folderKey}:${prop.type === "text" ? "sec:" : ""}${prop.key}`}
                                     prop={prop}
                                     folderKey={folderKey}
                                     curVal={curVal}
-                                    mergedPropValues={mergedPropValues}
+                                    visibleOptions={visibleOptionsByKey.get(prop.key)}
                                 />
                             );
                         })}
@@ -781,23 +900,36 @@ function WePropertiesTab({
     );
 }
 
+let cachedMemoWePropertiesTab: React.ComponentType<React.ComponentProps<typeof WePropertiesTab>> | null = null;
+function getMemoWePropertiesTab() {
+    return cachedMemoWePropertiesTab || (cachedMemoWePropertiesTab = React.memo(WePropertiesTab, (prev, next) =>
+        prev.t === next.t
+        && prev.snap.weOverride === next.snap.weOverride
+        && prev.snap.weOverride?.title === next.snap.weOverride?.title
+        && prev.snap.weOverride?.folderPath === next.snap.weOverride?.folderPath
+        && prev.snap.weOverride?.mediaPath === next.snap.weOverride?.mediaPath
+        && prev.snap.weOverrideSignature === next.snap.weOverrideSignature
+        && prev.snap.activeAccentColor === next.snap.activeAccentColor
+        && prev.folderKey === next.folderKey
+        && prev.visibleProps === next.visibleProps
+        && prev.interactivePropsCount === next.interactivePropsCount
+        && prev.hasPropOverrides === next.hasPropOverrides
+        && prev.propOverrides === next.propOverrides
+        && prev.conditionKey === next.conditionKey
+    ));
+}
+
 function LooksLibraryTab({
     t,
-    s: _settingsSnapshot,
     snap,
-    presetName,
-    setPresetName,
     importInputRef
 }: {
     t: TranslateFn;
-    s: VwSettingsSnapshot;
     snap: StatusSnapshot;
-    presetName: string;
-    setPresetName: (v: string) => void;
     importInputRef: React.RefObject<HTMLInputElement | null>;
 }) {
     const s = settings.use(["webglFps", "webglRenderScale"]);
-    void _settingsSnapshot;
+    const [presetName, setPresetName] = React.useState("");
     const lookCopy = getLocalizedLookCopy(t);
     return (
         <div className="vc-vw-surface">
@@ -855,7 +987,6 @@ function LooksLibraryTab({
                                 data-active={(Number(s.webglFps) || 60) === fpsVal}
                                 onClick={() => {
                                     settings.store.webglFps = fpsVal;
-                                    syncSceneFrameState();
                                 }}
                             >
                                 {fpsVal}
@@ -887,7 +1018,6 @@ function LooksLibraryTab({
                                 data-active={(Number(s.webglRenderScale) || 0) === dprVal}
                                 onClick={() => {
                                     settings.store.webglRenderScale = dprVal;
-                                    syncSceneFrameState();
                                 }}
                             >
                                 {lbl}
@@ -976,28 +1106,71 @@ function LooksLibraryTab({
     );
 }
 
+let cachedMemoLooksLibraryTab: React.ComponentType<React.ComponentProps<typeof LooksLibraryTab>> | null = null;
+function getMemoLooksLibraryTab() {
+    return cachedMemoLooksLibraryTab || (cachedMemoLooksLibraryTab = React.memo(LooksLibraryTab, (prev, next) =>
+        prev.t === next.t
+        && prev.snap.library === next.snap.library
+        && prev.snap.activePresetId === next.snap.activePresetId
+        && prev.importInputRef === next.importInputRef
+    ));
+}
+
+function deckSnapshotChanged(previous: StatusSnapshot, next: StatusSnapshot) {
+    const previousWeStatus = [
+        previous.weStatus.found, previous.weStatus.monitor, previous.weStatus.monitors.join("\u0000"),
+        previous.weStatus.activeTitle, previous.weStatus.activeType, previous.weStatus.error || ""
+    ].join("\u0001");
+    const nextWeStatus = [
+        next.weStatus.found, next.weStatus.monitor, next.weStatus.monitors.join("\u0000"),
+        next.weStatus.activeTitle, next.weStatus.activeType, next.weStatus.error || ""
+    ].join("\u0001");
+    const previousWeOverride = previous.weOverride
+        ? [previous.weOverride.itemId, previous.weOverride.title, previous.weOverride.folderPath, previous.weOverride.mediaPath].join("\u0001")
+        : "";
+    const nextWeOverride = next.weOverride
+        ? [next.weOverride.itemId, next.weOverride.title, next.weOverride.folderPath, next.weOverride.mediaPath].join("\u0001")
+        : "";
+    return previous.cachedPaused !== next.cachedPaused
+        || previous.uiSignature !== next.uiSignature
+        || previous.localMeta !== next.localMeta
+        || previous.weOverrideSignature !== next.weOverrideSignature
+        || previousWeStatus !== nextWeStatus
+        || previousWeOverride !== nextWeOverride
+        || previous.activeAccentColor !== next.activeAccentColor
+        || previous.activePropOverrides !== next.activePropOverrides
+        || previous.activeSource !== next.activeSource
+        || previous.activeMediaKind !== next.activeMediaKind
+        || previous.errorMessage !== next.errorMessage
+        || previous.activePresetId !== next.activePresetId
+        || previous.library !== next.library
+        || previous.audioSyncAvailable !== next.audioSyncAvailable
+        || previous.audioSyncRunning !== next.audioSyncRunning;
+}
+
 export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean; } = {}) {
     const fileInputRef = React.useRef<HTMLInputElement>(null);
     const importInputRef = React.useRef<HTMLInputElement>(null);
     const previewVideoRef = React.useRef<HTMLVideoElement>(null);
-    const [presetName, setPresetName] = React.useState("");
     const [isDragging, setIsDragging] = React.useState(false);
+    const [isSavingLocalVideo, setIsSavingLocalVideo] = React.useState(false);
+    const [savingLocalVideoSize, setSavingLocalVideoSize] = React.useState(0);
     const [activeTab, setActiveTab] = React.useState<"we" | "workshop" | "props" | "looks" | "engine">("we");
     const [weLoading, setWeLoading] = React.useState(false);
     const [weItems, setWeItems] = React.useState<WallpaperEngineItem[]>([]);
     const [weScannedOnce, setWeScannedOnce] = React.useState(false);
     const [weFilter, setWeFilter] = React.useState<"all" | "animated" | "video" | "audio" | "favorites">("all");
     const [weTag, setWeTag] = React.useState("");
-    const [weSearch, setWeSearch] = React.useState("");
     const [modalLinksEl, setModalLinksEl] = React.useState<HTMLElement | null>(null);
     const panelRef = React.useRef<HTMLDivElement | null>(null);
     const [, forceRender] = React.useReducer(x => x + 1, 0);
     const snapshotRef = React.useRef(getSnapshot());
     const refreshSnapshot = React.useCallback(() => {
+        const previous = snapshotRef.current;
         const next = getSnapshot();
-        if (next !== snapshotRef.current) {
+        if (next !== previous) {
             snapshotRef.current = next;
-            forceRender();
+            if (deckSnapshotChanged(previous, next)) forceRender();
         }
     }, []);
     const s = settings.use([
@@ -1053,9 +1226,9 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
         const el = previewVideoRef.current;
         if (!el || previewKind !== "video") return;
         el.playbackRate = s.playbackRate;
-        if (s.paused) el.pause();
+        if (snap.cachedPaused) el.pause();
         else void el.play().catch(() => {});
-    }, [previewSrc, previewKind, s.playbackRate, s.paused]);
+    }, [previewSrc, previewKind, s.playbackRate, snap.cachedPaused]);
 
     const loadWeLibrary = React.useCallback(async (silent = false) => {
         const nativeApi = typeof VencordNative !== "undefined" ? (VencordNative?.pluginHelpers?.VideoWallpaper as any) : undefined;
@@ -1065,7 +1238,11 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
         }
         setWeLoading(true);
         try {
-            const res = await nativeApi.listWallpaperEngineLibrary(settings.store.weCustomPath, settings.store.weMonitor);
+            const res = await nativeApi.listWallpaperEngineLibrary(
+                settings.store.weCustomPath,
+                settings.store.weMonitor,
+                getLibraryScanOptions()
+            );
             setWeScannedOnce(true);
             if (res.ok && res.found) {
                 vwState.weLibraryCache = res.items;
@@ -1093,14 +1270,27 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
 
     const handleVideoFile = async (file?: File | null) => {
         if (!file) return;
-        if (!file.type.startsWith("video/") && !/\.(mp4|webm|mov|ogg)$/i.test(file.name)) {
-            showToast({ text: t("Please choose a valid video file (.mp4, .webm, .mov)", "Vui l\u00F2ng ch\u1ECDn file video h\u1EE3p l\u1EC7 (.mp4, .webm, .mov)"), variant: "critical" });
+        const allowedExt = /\.(mp4|webm|mov|m4v|mkv|ogv|ogg|ts|m2ts|wmv|avi|flv|jpg|jpeg|jfif|png|apng|webp|gif|avif|bmp|svg)$/i;
+        if (!file.type.startsWith("video/") && !file.type.startsWith("image/") && !allowedExt.test(file.name)) {
+            showToast({ text: t("Unsupported file. Pick a video (.mp4/.webm/.mkv/.mov) or image/GIF (.png/.jpg/.webp/.gif/.avif).", "File kh\u00F4ng h\u1ED7 tr\u1EE3. Ch\u1ECDn video (.mp4/.webm/.mkv/.mov) ho\u1EB7c \u1EA3nh/GIF."), variant: "critical" });
             return;
         }
+        setSavingLocalVideoSize(file.size);
+        setIsSavingLocalVideo(true);
         try {
             await saveLocalVideo(file);
         } catch (err) {
-            showToast({ text: `${t("Could not save local video", "Kh\u00F4ng th\u1EC3 l\u01B0u video")}: ${String(err)}`, variant: "critical" });
+            if (err instanceof Error && err.name === "QuotaExceededError") {
+                showToast({
+                    text: `${t("Not enough local storage for this video", "Kh\u00F4ng \u0111\u1EE7 dung l\u01B0\u1EE3ng l\u01B0u video n\u1ED9i b\u1ED9")} (${formatBytes(file.size)}). ${t("Clear saved videos or free Discord storage space and try again.", "H\u00E3y x\u00F3a video \u0111\u00E3 l\u01B0u ho\u1EB7c gi\u1EA3i ph\u00F3ng dung l\u01B0\u1EE3ng Discord r\u1ED3i th\u1EED l\u1EA1i.")}`,
+                    variant: "critical"
+                });
+            } else {
+                showToast({ text: `${t("Could not save local video", "Kh\u00F4ng th\u1EC3 l\u01B0u video")}: ${String(err)}`, variant: "critical" });
+            }
+        } finally {
+            setIsSavingLocalVideo(false);
+            setSavingLocalVideoSize(0);
         }
     };
 
@@ -1135,12 +1325,6 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
                 ? `URL: ${previewSrc}`
                 : t("No video source set", "Ch\u01B0a ch\u1ECDn ngu\u1ED3n h\u00ECnh n\u1EC1n");
 
-    const swTag = vwState.isSoftwareWebgl ? " SW" : "";
-    const fpsTag = snap.liveFps !== null && snap.status === "playing" ? ` | ${snap.liveFps} FPS${swTag}` : "";
-    const telemetryLabel = snap.resolution
-        ? `${snap.resolution}${fpsTag} | ${s.playbackRate}x`
-        : `${s.playbackRate}x${fpsTag}`;
-
     const schema = snap.weOverride?.importedSettings?.propertiesSchema || [];
     const propOverrides = snap.activePropOverrides || {};
     const hasPropOverrides = Object.keys(propOverrides).length > 0;
@@ -1154,6 +1338,9 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
         const interactiveCount = visible.filter(p => p.type !== "text").length;
         return { mergedPropValues: merged, visibleProps: visible, interactivePropsCount: interactiveCount };
     }, [schema, snap.weOverride?.importedSettings?.rawProperties, propOverrides]);
+    const propConditionKey = Object.keys(mergedPropValues).sort()
+        .map(key => `${key}:${typeof mergedPropValues[key]}:${String(mergedPropValues[key])}`)
+        .join("\u0000");
 
     const shellBadgeLabel = shellInfo.externalTheme
         ? t("Theme Glass", "K\u00EDnh Theme")
@@ -1235,7 +1422,7 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
                             </button>
                         )}
                     </Tooltip>
-                    <div className="vc-vw-lang-pill" role="group" aria-label="Language">
+                    <div className="vc-vw-lang-pill" role="group" aria-label={t("Language", "Ng\u00F4n ng\u1EEF")}>
                         <Tooltip text={t("Switch UI & guides to English", "Chuy\u1EC3n giao di\u1EC7n & h\u01B0\u1EDBng d\u1EABn sang Ti\u1EBFng Anh")}>
                             {tooltipProps => (
                                 <button
@@ -1269,18 +1456,7 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
                             )}
                         </Tooltip>
                     </div>
-                    <Tooltip text={t(
-                        "Live engine status & FPS. Auto-pauses when minimized, unfocused, in fullscreen apps, or Streamer Mode.",
-                        "Tr\u1EA1ng th\u00E1i ph\u00E1t & FPS th\u1EF1c. T\u1EF1 t\u1EA1m d\u1EEBng khi \u1EA9n c\u1EEDa s\u1ED5, m\u1EA5t focus, to\u00E0n m\u00E0n h\u00ECnh ho\u1EB7c Streamer Mode."
-                    )}>
-                        {tooltipProps => (
-                            <span {...tooltipProps} className="vc-vw-badge" data-state={snap.status}>
-                                <span className="vc-vw-badge-dot" />
-                                {localizeStatusDetail(snap.detail, lang)}
-                                {fpsTag}
-                            </span>
-                        )}
-                    </Tooltip>
+                    <DeckStatusBadge t={t} lang={lang} />
                 </div>
             </div>
 
@@ -1326,8 +1502,8 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
             )}
 
             <Tooltip text={t(
-                "Live preview with your current optical filters applied. Drag & drop any .mp4, .webm, or .mov file right here!",
-                "Xem tr\u01B0\u1EDBc tr\u1EF1c ti\u1EBFp k\u00E8m c\u00E1c b\u1ED9 l\u1ECDc hi\u1EC7n t\u1EA1i. B\u1EA1n c\u00F3 th\u1EC3 k\u00E9o th\u1EA3 file .mp4, .webm ho\u1EB7c .mov v\u00E0o \u0111\u00E2y!"
+                "Live preview with your current optical filters applied. Drag & drop any .mp4, .webm, .mov, or .ogg file right here!",
+                "Xem tr\u01B0\u1EDBc tr\u1EF1c ti\u1EBFp k\u00E8m c\u00E1c b\u1ED9 l\u1ECDc hi\u1EC7n t\u1EA1i. B\u1EA1n c\u00F3 th\u1EC3 k\u00E9o th\u1EA3 file .mp4, .webm, .mov ho\u1EB7c .ogg v\u00E0o \u0111\u00E2y!"
             )}>
                 {tooltipProps => (
                     <div
@@ -1348,7 +1524,7 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
                                 src={previewSrc}
                                 muted
                                 loop
-                                autoPlay
+                                autoPlay={!snap.cachedPaused}
                                 playsInline
                                 style={{
                                     objectFit: s.fitMode as FitMode,
@@ -1359,7 +1535,7 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
                                 }}
                             />
                         )}
-                        {previewSrc && previewKind === "web" && (
+                        {previewSrc && previewKind === "web" && !snap.cachedPaused && (
                             snap.weOverride?.previewUrl ? (
                                 <img
                                     className="vc-vw-preview-video"
@@ -1387,6 +1563,11 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
                                 />
                             )
                         )}
+                        {previewSrc && previewKind === "web" && snap.cachedPaused && (
+                            <div className="vc-vw-empty-box">
+                                <span>{t("Preview paused", "\u0110\u00E3 t\u1EA1m d\u1EEBng xem tr\u01B0\u1EDBc")}</span>
+                            </div>
+                        )}
                         {previewSrc && previewKind === "image" && (
                             <img
                                 className="vc-vw-preview-video"
@@ -1404,12 +1585,12 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
                         <div className="vc-vw-preview-scrim" style={{ background: buildScrimStyle() }} />
                         {isDragging && (
                             <div className="vc-vw-preview-drop-hint">
-                                {t("Drop video file here (.mp4 / .webm / .mov)", "Th\u1EA3 file video v\u00E0o \u0111\u00E2y (.mp4 / .webm / .mov)")}
+                                {t("Drop video file here (.mp4 / .webm / .mov / .ogg)", "Th\u1EA3 file video v\u00E0o \u0111\u00E2y (.mp4 / .webm / .mov / .ogg)")}
                             </div>
                         )}
                         <div className="vc-vw-preview-meta">
                             <span className="vc-vw-chip" title={sourceLabel}>{sourceLabel}</span>
-                            <span className="vc-vw-chip">{telemetryLabel}</span>
+                            <DeckTelemetry playbackRate={Number(s.playbackRate) || 1} />
                         </div>
                     </div>
                 )}
@@ -1418,17 +1599,23 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
             {snap.errorMessage && <Notice variant="danger">{localizeRuntime(snap.errorMessage)}</Notice>}
 
             <div className="vc-vw-toolbar-row">
-                <input ref={fileInputRef} className="vc-vw-hidden-input" type="file" accept="video/mp4,video/webm,video/quicktime,video/ogg" onChange={e => void onFilePicked(e)} />
+                <input ref={fileInputRef} className="vc-vw-hidden-input" type="file" accept="video/*,image/*,.mp4,.webm,.mov,.m4v,.mkv,.ogv,.ts,.m2ts,.wmv,.avi,.flv,.jpg,.jpeg,.jfif,.png,.apng,.webp,.gif,.avif,.bmp,.svg" onChange={e => void onFilePicked(e)} />
                 <input ref={importInputRef} className="vc-vw-hidden-input" type="file" accept="application/json,.json" onChange={e => void onImportPicked(e)} />
                 <div className="vc-vw-actions">
-                    <VwTipWrap text={t("Pick a local .mp4, .webm, or .mov video from your PC. Stored offline inside Discord IndexedDB (no internet needed).", "Ch\u1ECDn file video .mp4, .webm ho\u1EB7c .mov t\u1EEB m\u00E1y t\u00EDnh. \u0110\u01B0\u1EE3c l\u01B0u offline trong Discord, kh\u00F4ng c\u1EA7n m\u1EA1ng.")}>
-                        <Button variant="primary" size="xs" onClick={() => fileInputRef.current?.click()}>
-                            {t("Local Video...", "Video T\u1EEB M\u00E1y...")}
+                    <VwTipWrap text={t("Pick any local video (.mp4, .webm, .mov, .mkv) or image/GIF/WebP from your PC. Stored offline inside Discord.", "Ch\u1ECDn b\u1EA5t k\u1EF3 file video (.mp4, .webm, .mov, .mkv) ho\u1EB7c \u1EA3nh/GIF/WebP t\u1EEB m\u00E1y. L\u01B0u offline ngay trong Discord.")}>
+                        <Button variant={isSavingLocalVideo ? "secondary" : "primary"} size="xs" disabled={isSavingLocalVideo} onClick={() => fileInputRef.current?.click()}>
+                            {isSavingLocalVideo
+                                ? `${t("Saving", "\u0110ang l\u01B0u")} (${formatBytes(savingLocalVideoSize)})...`
+                                : t("Local Media...", "Ch\u1ECDn Video / \u1EA2nh...")}
                         </Button>
                     </VwTipWrap>
                     {snap.localMeta && (
                         <VwTipWrap text={t("Remove the currently stored local video and revert to your URL or Wallpaper Engine source.", "X\u00F3a video n\u1ED9i b\u1ED9 hi\u1EC7n t\u1EA1i v\u00E0 quay v\u1EC1 ngu\u1ED3n URL ho\u1EB7c Wallpaper Engine.")}>
-                            <Button variant="dangerSecondary" size="xs" onClick={() => void clearLocalVideo()}>
+                            <Button variant="dangerSecondary" size="xs" onClick={() => {
+                                void clearLocalVideo().catch(err => {
+                                    showToast({ text: `${t("Could not clear local video", "Kh\u00F4ng th\u1EC3 x\u00F3a video n\u1ED9i b\u1ED9")}: ${String(err)}`, variant: "critical" });
+                                });
+                            }}>
                                 {t("Clear Local", "X\u00F3a Video")}
                             </Button>
                         </VwTipWrap>
@@ -1521,58 +1708,52 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
                         snap={snap}
                         s={settings.store}
                         favoriteKey={favoriteKey}
-                    weStatusKey={weStatusKey}
-                    weOverrideKey={weOverrideKey}
-                    selectedFolderKey={selectedFolderKey}
-                    weItems={weItems}
-                    weLoading={weLoading}
-                    weFilter={weFilter}
-                    setWeFilter={setWeFilter}
-                    weTag={weTag}
-                    setWeTag={setWeTag}
-                    weSearch={weSearch}
-                    setWeSearch={setWeSearch}
+                        weStatusKey={weStatusKey}
+                        weOverrideKey={weOverrideKey}
+                        selectedFolderKey={selectedFolderKey}
+                        weItems={weItems}
+                        weLoading={weLoading}
+                        weFilter={weFilter}
+                        setWeFilter={setWeFilter}
+                        weTag={weTag}
+                        setWeTag={setWeTag}
                         loadWeLibrary={loadWeLibrary}
                         sceneModeTooltips={sceneModeTooltips}
                     />
                 );
             })()}
 
-            {activeTab === "workshop" && (
-                <SteamWorkshopTab
-                    t={t}
-                    s={settings.store}
-                    onLibraryUpdated={handleLibraryUpdated}
-                />
-            )}
+            {activeTab === "workshop" && (() => {
+                const WorkshopTabComp = getMemoSteamWorkshopTab();
+                return <WorkshopTabComp t={t} s={settings.store} onLibraryUpdated={handleLibraryUpdated} />;
+            })()}
 
-            {activeTab === "props" && (
-                <WePropertiesTab
-                    t={t}
-                    snap={snap}
-                    folderKey={folderKey}
-                    visibleProps={visibleProps}
-                    interactivePropsCount={interactivePropsCount}
-                    hasPropOverrides={hasPropOverrides}
-                    propOverrides={propOverrides}
-                    mergedPropValues={mergedPropValues}
-                />
-            )}
+            {activeTab === "props" && (() => {
+                const PropsTabComp = getMemoWePropertiesTab();
+                return (
+                    <PropsTabComp
+                        t={t}
+                        snap={snap}
+                        folderKey={folderKey}
+                        visibleProps={visibleProps}
+                        interactivePropsCount={interactivePropsCount}
+                        hasPropOverrides={hasPropOverrides}
+                        propOverrides={propOverrides}
+                        mergedPropValues={mergedPropValues}
+                        conditionKey={propConditionKey}
+                    />
+                );
+            })()}
 
-            {activeTab === "looks" && (
-                <LooksLibraryTab
-                    t={t}
-                    s={settings.store}
-                    snap={snap}
-                    presetName={presetName}
-                    setPresetName={setPresetName}
-                    importInputRef={importInputRef}
-                />
-            )}
+            {activeTab === "looks" && (() => {
+                const LooksTabComp = getMemoLooksLibraryTab();
+                return <LooksTabComp t={t} snap={snap} importInputRef={importInputRef} />;
+            })()}
 
-            {activeTab === "engine" && (
-                <EngineSettingsTab t={t} s={settings.store} snap={snap} />
-            )}
+            {activeTab === "engine" && (() => {
+                const EngineTabComp = getMemoEngineSettingsTab();
+                return <EngineTabComp t={t} s={settings.store} snap={snap} />;
+            })()}
 
             <div className="vc-vw-footer">
                 <span className="vc-vw-footer-meta">

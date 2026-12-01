@@ -12,11 +12,12 @@ import {
     type SceneFullAsset,
     type TexHeaderInfo
 } from "./nativeTypes";
-import { decodeTexPayloadToPng } from "./texCodec";
+import { decodeTexPayloadToPng, decodeTexPayloadToPngAsync } from "./texCodec";
 
 const animatedGifCache = new Map<string, boolean>();
 const decodedPngCache = new Map<string, Buffer>();
 let decodedPngCacheBytes = 0;
+const decodedPngInFlight = new Map<string, Promise<Buffer | null>>();
 const sceneAssetCache = new Map<string, { mtimeMs: number; asset: SceneFullAsset | null; }>();
 const sceneAudioCache = new Map<string, { mtimeMs: number; asset: SceneAudioAsset | null; }>();
 const pkgHeaderCache = new Map<string, {
@@ -32,6 +33,22 @@ function readSyncAt(fd: number, buffer: Buffer, offset: number, length: number, 
         const n = fs.readSync(fd, buffer, offset + bytesRead, length - bytesRead, position + bytesRead);
         if (n <= 0) break;
         bytesRead += n;
+    }
+    return bytesRead;
+}
+
+async function readAsyncAt(
+    handle: Awaited<ReturnType<typeof fs.promises.open>>,
+    buffer: Buffer,
+    offset: number,
+    length: number,
+    position: number
+): Promise<number> {
+    let bytesRead = 0;
+    while (bytesRead < length) {
+        const result = await handle.read(buffer, offset + bytesRead, length - bytesRead, position + bytesRead);
+        if (result.bytesRead <= 0) break;
+        bytesRead += result.bytesRead;
     }
     return bytesRead;
 }
@@ -138,10 +155,80 @@ export function parsePkgHeader(pkgPath: string): {
     }
 }
 
-function inspectTexHeaderInto(fd: number, absStart: number, entrySize: number, buf: Buffer): TexHeaderInfo | null {
-    const readLen = Math.min(entrySize, 256);
+async function parsePkgHeaderAsync(
+    pkgPath: string,
+    handle: Awaited<ReturnType<typeof fs.promises.open>>,
+    mtimeMs: number
+): Promise<{ dataStart: number; entries: PkgEntry[]; entryMap: Map<string, PkgEntry>; } | null> {
+    const cacheKey = pkgPath.toLowerCase();
+    const cached = pkgHeaderCache.get(cacheKey);
+    if (cached && Math.abs(cached.mtimeMs - mtimeMs) < 1) {
+        return { dataStart: cached.dataStart, entries: cached.entries, entryMap: cached.entryMap };
+    }
+
+    const maxHeaderBytes = 8 * 1024 * 1024;
+    let hdr = Buffer.allocUnsafe(128 * 1024);
+    let bytesRead = await readAsyncAt(handle, hdr, 0, hdr.length, 0);
+    for (;;) {
+        if (bytesRead < 16) return null;
+        let pos = 0;
+        const versionLength = hdr.readUInt32LE(pos);
+        pos += 4;
+        if (versionLength > 32) return null;
+        if (pos + versionLength + 4 > bytesRead) {
+            if (bytesRead < hdr.length || hdr.length >= maxHeaderBytes) return null;
+        } else {
+            const version = hdr.toString("ascii", pos, pos + versionLength);
+            if (!version.startsWith("PKGV")) return null;
+            pos += versionLength;
+            const count = hdr.readUInt32LE(pos);
+            pos += 4;
+            if (count > 0x100000) return null;
+            const entries: PkgEntry[] = [];
+            const entryMap = new Map<string, PkgEntry>();
+            let needsMore = false;
+            for (let i = 0; i < count; i++) {
+                if (pos + 4 > bytesRead) {
+                    needsMore = true;
+                    break;
+                }
+                const nameLength = hdr.readUInt32LE(pos);
+                pos += 4;
+                if (nameLength > 1024) return null;
+                if (pos + nameLength + 8 > bytesRead) {
+                    needsMore = true;
+                    break;
+                }
+                const name = hdr.toString("utf8", pos, pos + nameLength);
+                pos += nameLength;
+                const offset = hdr.readUInt32LE(pos);
+                pos += 4;
+                const size = hdr.readUInt32LE(pos);
+                pos += 4;
+                const item: PkgEntry = { name, offset, size };
+                entries.push(item);
+                entryMap.set(name.toLowerCase(), item);
+            }
+            if (!needsMore) {
+                setBoundedCache(pkgHeaderCache, cacheKey, { mtimeMs, dataStart: pos, entries, entryMap }, 24);
+                return { dataStart: pos, entries, entryMap };
+            }
+            if (bytesRead < hdr.length || hdr.length >= maxHeaderBytes) return null;
+        }
+
+        const nextLength = Math.min(hdr.length * 8, maxHeaderBytes);
+        if (nextLength <= hdr.length) return null;
+        const next = Buffer.allocUnsafe(nextLength);
+        hdr.copy(next, 0, 0, bytesRead);
+        const previousBytesRead = bytesRead;
+        hdr = next;
+        bytesRead += await readAsyncAt(handle, hdr, previousBytesRead, hdr.length - previousBytesRead, previousBytesRead);
+        if (bytesRead <= previousBytesRead) return null;
+    }
+}
+
+function parseTexHeaderBuffer(buf: Buffer, entrySize: number, readLen: number): TexHeaderInfo | null {
     if (readLen < 48) return null;
-    if (buf.length < readLen || readSyncAt(fd, buf, 0, readLen, absStart) !== readLen) return null;
     let p = 0;
     const readZStr = () => {
         let e = p;
@@ -213,6 +300,41 @@ function inspectTexHeaderInto(fd: number, absStart: number, entrySize: number, b
         payloadRel: p,
         kind
     };
+}
+
+function inspectTexHeaderInto(fd: number, absStart: number, entrySize: number, buf: Buffer): TexHeaderInfo | null {
+    const readLen = Math.min(entrySize, 256);
+    if (readLen < 48) return null;
+    if (buf.length < readLen || readSyncAt(fd, buf, 0, readLen, absStart) !== readLen) return null;
+    return parseTexHeaderBuffer(buf, entrySize, readLen);
+}
+
+async function inspectTexHeaderAsync(
+    handle: Awaited<ReturnType<typeof fs.promises.open>>,
+    absStart: number,
+    entrySize: number
+): Promise<TexHeaderInfo | null> {
+    const readLen = Math.min(entrySize, 256);
+    if (readLen < 48) return null;
+    const buf = Buffer.allocUnsafe(readLen);
+    if (await readAsyncAt(handle, buf, 0, readLen, absStart) !== readLen) return null;
+    return parseTexHeaderBuffer(buf, entrySize, readLen);
+}
+
+function isTexEntryWithinLimits(payloadBytes: number, info: TexHeaderInfo): boolean {
+    const mipW = Math.floor(info.mipW);
+    const mipH = Math.floor(info.mipH);
+    const outW = Math.min(Math.floor(info.imgW || mipW), mipW);
+    const outH = Math.min(Math.floor(info.imgH || mipH), mipH);
+    const rawBytes = info.isLz4 === 1 && info.uncompSize > 0 ? Math.floor(info.uncompSize) : payloadBytes;
+    if (payloadBytes <= 0 || !Number.isSafeInteger(rawBytes) || rawBytes < 0) return false;
+    if (mipW <= 0 || mipH <= 0 || outW <= 0 || outH <= 0 || mipW > 8192 || mipH > 8192 || outW > 8192 || outH > 8192) return false;
+    const rgbaBytes = outW * outH * 4;
+    const scanBytes = (outW * 4 + 1) * outH;
+    const downsampleBytes = outW > 3840 || outH > 2400
+        ? Math.max(1, Math.floor(outW / 2)) * Math.max(1, Math.floor(outH / 2)) * 4
+        : 0;
+    return payloadBytes + rawBytes + rgbaBytes + scanBytes * 3 + downsampleBytes + 32 <= 128 * 1024 * 1024;
 }
 
 /** Inspect a TEXV/TEXI/TEXB header inside an open PKGV descriptor. */
@@ -429,7 +551,8 @@ export function getDecodedPngFromPkg(pkgPath: string, entryName: string): Buffer
     try {
         const absStart = pkg.dataStart + entry.offset;
         const info = inspectTexHeader(fd, absStart, entry.size);
-        if (!info || info.byteCount <= 0) return null;
+        if (!info || info.byteCount <= 0 || info.payloadRel < 0 || info.payloadRel + info.byteCount > entry.size
+            || !isTexEntryWithinLimits(info.byteCount, info)) return null;
 
         const payload = Buffer.allocUnsafe(info.byteCount);
         fs.readSync(fd, payload, 0, info.byteCount, absStart + info.payloadRel);
@@ -441,6 +564,52 @@ export function getDecodedPngFromPkg(pkgPath: string, entryName: string): Buffer
     } finally {
         fs.closeSync(fd);
     }
+}
+
+async function readDecodedPngFromPkgAsync(pkgPath: string, entryName: string, key: string): Promise<Buffer | null> {
+    let handle: Awaited<ReturnType<typeof fs.promises.open>> | null = null;
+    try {
+        handle = await fs.promises.open(pkgPath, "r");
+        const stat = await handle.stat();
+        const pkg = await parsePkgHeaderAsync(pkgPath, handle, stat.mtimeMs);
+        if (!pkg) return null;
+        const entry = pkg.entryMap.get(entryName.toLowerCase());
+        if (!entry) return null;
+
+        const absStart = pkg.dataStart + entry.offset;
+        const info = await inspectTexHeaderAsync(handle, absStart, entry.size);
+        if (!info || info.byteCount <= 0 || info.payloadRel < 0 || info.payloadRel + info.byteCount > entry.size
+            || !isTexEntryWithinLimits(info.byteCount, info)) return null;
+
+        const payload = Buffer.allocUnsafe(info.byteCount);
+        if (await readAsyncAt(handle, payload, 0, info.byteCount, absStart + info.payloadRel) !== info.byteCount) return null;
+        const png = await decodeTexPayloadToPngAsync(payload, info);
+        if (!png) return null;
+        cacheDecodedPng(key, png);
+        return png;
+    } catch {
+        return null;
+    } finally {
+        await handle?.close().catch(() => undefined);
+    }
+}
+
+/** Async TEX decode path for HTTP requests, with duplicate decode coalescing. */
+export function getDecodedPngFromPkgAsync(pkgPath: string, entryName: string): Promise<Buffer | null> {
+    const key = `${pkgPath.toLowerCase()}::${entryName.toLowerCase()}`;
+    const cached = decodedPngCache.get(key);
+    if (cached) {
+        decodedPngCache.delete(key);
+        decodedPngCache.set(key, cached);
+        return Promise.resolve(cached);
+    }
+
+    const pending = decodedPngInFlight.get(key);
+    if (pending) return pending;
+    const job = readDecodedPngFromPkgAsync(pkgPath, entryName, key)
+        .finally(() => decodedPngInFlight.delete(key));
+    decodedPngInFlight.set(key, job);
+    return job;
 }
 
 /** Scan a GIF header/blocks quickly to detect multi-frame animations. */

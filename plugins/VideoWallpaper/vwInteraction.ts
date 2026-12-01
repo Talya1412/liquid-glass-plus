@@ -10,7 +10,6 @@ import {
     BACKDROP_ID,
     FX_CANVAS_ID,
     IMAGE_ID,
-    STAGE_HOST_ID,
     VIDEO_ID,
     WEB_ID
 } from "./vwTypes";
@@ -72,11 +71,14 @@ let parallaxElements: Array<HTMLElement | null> | null = null;
 let fxCanvas: HTMLCanvasElement | null = null;
 let fxContext: CanvasRenderingContext2D | null = null;
 let fxDpr = 0;
+let fxReleaseTimer: number | null = null;
 let prismRafPending = false;
 let pendingPrismTarget: EventTarget | null = null;
 let pendingPrismX = 0;
 let pendingPrismY = 0;
 let cachedPrismRect: DOMRect | null = null;
+let prismResizeObserver: ResizeObserver | null = null;
+let pluginStartedAt = 0;
 let wheelRafId: number | null = null;
 let pendingWheel: { x: number; y: number; dx: number; dy: number; mode: number; } | null = null;
 
@@ -127,7 +129,9 @@ export function kickParallaxLoop(targetX: number, targetY: number) {
             if (el && el.style.translate !== val) el.style.translate = val;
         }
 
-        if (settled || vwState.cachedPaused || !vwState.isPluginRunning) {
+        const pausedAwayFromCenter = vwState.cachedPaused
+            && (Math.abs(vwState.parallaxTargetX) >= 0.08 || Math.abs(vwState.parallaxTargetY) >= 0.08);
+        if (settled || pausedAwayFromCenter || !vwState.isPluginRunning) {
             vwState.parallaxCurX = px;
             vwState.parallaxCurY = py;
             vwState.parallaxRafId = null;
@@ -139,6 +143,10 @@ export function kickParallaxLoop(targetX: number, targetY: number) {
 }
 
 export function clearFxVisuals() {
+    if (fxReleaseTimer !== null) {
+        window.clearTimeout(fxReleaseTimer);
+        fxReleaseTimer = null;
+    }
     fxTrail.clear();
     fxRings.clear();
     vwState.fxTrailPoints.length = 0;
@@ -147,6 +155,58 @@ export function clearFxVisuals() {
     fxCanvas = null;
     fxContext = null;
     fxDpr = 0;
+}
+
+function clearFxCanvasContent() {
+    if (!fxCanvas || !fxContext || fxCanvas.width <= 0 || fxCanvas.height <= 0) return;
+    fxContext.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+}
+
+function releaseFxBackingStore() {
+    if (!fxCanvas || fxTrail.length > 0 || fxRings.length > 0) return;
+    fxCanvas.width = 0;
+    fxCanvas.height = 0;
+    fxContext = null;
+    fxDpr = 0;
+}
+
+function scheduleFxBackingRelease() {
+    if (fxReleaseTimer !== null) window.clearTimeout(fxReleaseTimer);
+    fxReleaseTimer = window.setTimeout(() => {
+        fxReleaseTimer = null;
+        releaseFxBackingStore();
+    }, 3000);
+}
+
+export function syncInteractionPlaybackState(paused: boolean) {
+    if (paused) {
+        vwState.parallaxTargetX = 0;
+        vwState.parallaxTargetY = 0;
+        if (vwState.parallaxRafId === null && (Math.abs(vwState.parallaxCurX) >= 0.08 || Math.abs(vwState.parallaxCurY) >= 0.08)) {
+            kickParallaxLoop(0, 0);
+        }
+        if (vwState.fxRafId !== null) {
+            window.cancelAnimationFrame(vwState.fxRafId);
+            vwState.fxRafId = null;
+        }
+        fxTrail.clear();
+        fxRings.clear();
+        vwState.fxTrailPoints.length = 0;
+        vwState.fxBurstRings.length = 0;
+        clearFxCanvasContent();
+        if (fxCanvas && fxReleaseTimer === null) scheduleFxBackingRelease();
+        return;
+    }
+    if (fxReleaseTimer !== null) {
+        window.clearTimeout(fxReleaseTimer);
+        fxReleaseTimer = null;
+    }
+    if (
+        vwState.parallaxRafId === null
+        && (Math.abs(vwState.parallaxTargetX - vwState.parallaxCurX) >= 0.08 || Math.abs(vwState.parallaxTargetY - vwState.parallaxCurY) >= 0.08)
+    ) {
+        kickParallaxLoop(vwState.parallaxTargetX, vwState.parallaxTargetY);
+    }
 }
 
 export function resetInteractionState() {
@@ -161,6 +221,8 @@ export function resetInteractionState() {
     pendingPrismY = 0;
     lastPrismEl = null;
     cachedPrismRect = null;
+    prismResizeObserver?.disconnect();
+    prismResizeObserver = null;
     parallaxElements = null;
     clearFxVisuals();
 }
@@ -170,7 +232,6 @@ function getOrCreateFxCanvas(): HTMLCanvasElement | null {
     if (!vwState.isPluginRunning || (fxMode !== "trail" && fxMode !== "both")) return null;
     let cvs = document.getElementById(FX_CANVAS_ID) as HTMLCanvasElement | null;
     if (!cvs && document.body) {
-        const stageHost = document.getElementById(STAGE_HOST_ID);
         cvs = document.createElement("canvas");
         cvs.id = FX_CANVAS_ID;
         cvs.setAttribute("aria-hidden", "true");
@@ -179,41 +240,43 @@ function getOrCreateFxCanvas(): HTMLCanvasElement | null {
             inset: "0",
             width: "100vw",
             height: "100vh",
-            zIndex: stageHost ? "4" : "0",
+            zIndex: "2",
             pointerEvents: "none",
             mixBlendMode: "screen",
             contain: "strict"
         });
-        if (stageHost) {
-            stageHost.appendChild(cvs);
-        } else {
-            const appMount = document.getElementById("app-mount");
-            if (appMount && appMount.parentElement === document.body) {
-                document.body.insertBefore(cvs, appMount);
-            } else {
-                document.body.prepend(cvs);
-            }
-        }
+        document.body.appendChild(cvs);
     }
     if (cvs !== fxCanvas) {
         fxCanvas = cvs;
         fxContext = cvs?.getContext("2d") || null;
         fxDpr = 0;
+    } else if (cvs && !fxContext) {
+        fxContext = cvs.getContext("2d");
     }
     return cvs;
 }
 
 function kickFxLoop() {
     if (vwState.fxRafId !== null || !vwState.isPluginRunning || vwState.cachedPaused) return;
+    if (fxReleaseTimer !== null) {
+        window.clearTimeout(fxReleaseTimer);
+        fxReleaseTimer = null;
+    }
     const fxMode = (settings.store.cursorFx || "ripple") as string;
     if (fxMode !== "trail" && fxMode !== "both") return;
 
     const tick = (now: number) => {
         vwState.fxRafId = null;
-        if (!vwState.isPluginRunning || vwState.cachedPaused) return;
+        if (!vwState.isPluginRunning) return;
+        if (vwState.cachedPaused) {
+            clearFxCanvasContent();
+            scheduleFxBackingRelease();
+            return;
+        }
         const cvs = getOrCreateFxCanvas();
         if (!cvs) return;
-        const dpr = fxDpr || Math.min(2, window.devicePixelRatio || 1);
+        const dpr = fxDpr || Math.min(1.5, window.devicePixelRatio || 1);
         if (fxDpr === 0) fxDpr = dpr;
         const vw = vwState.cachedVw || window.innerWidth || 1;
         const vh = vwState.cachedVh || window.innerHeight || 1;
@@ -287,6 +350,8 @@ function kickFxLoop() {
 
         if (fxTrail.length > 0 || fxRings.length > 0) {
             vwState.fxRafId = window.requestAnimationFrame(tick);
+        } else {
+            scheduleFxBackingRelease();
         }
     };
     vwState.fxRafId = window.requestAnimationFrame(tick);
@@ -316,6 +381,8 @@ function syncLongTaskGuard() {
             window.clearTimeout(vwState.uiPressureTimer);
             vwState.uiPressureTimer = null;
         }
+        vwState.longTaskScore = 0;
+        vwState.longTaskWindowAt = 0;
         if (vwState.isUiPressureThrottled) {
             vwState.isUiPressureThrottled = false;
             if (vwState.currentActiveKind === "web") syncSceneFrameState();
@@ -331,17 +398,19 @@ function syncLongTaskGuard() {
             }
             if (!vwState.isPluginRunning || vwState.cachedPaused) return;
             const now = performance.now();
-            if (now - vwState.longTaskWindowAt > 6000) {
+            if (pluginStartedAt <= 0 || now - pluginStartedAt < 5000) return;
+            if (vwState.longTaskWindowAt <= 0 || now - vwState.longTaskWindowAt > 4000) {
                 vwState.longTaskScore = 0;
                 vwState.longTaskWindowAt = now;
             }
             for (const entry of list.getEntries()) {
-                if (entry.duration >= 150) {
+                if (entry.duration >= 180 && entry.startTime >= now - 4000) {
                     vwState.longTaskScore += entry.duration;
                 }
             }
-            if (vwState.longTaskScore >= 380) {
+            if (vwState.longTaskScore >= 500) {
                 vwState.longTaskScore = 0;
+                vwState.longTaskWindowAt = now;
                 if (!vwState.isUiPressureThrottled) {
                     vwState.isUiPressureThrottled = true;
                     if (vwState.currentActiveKind === "web") syncSceneFrameState();
@@ -351,7 +420,7 @@ function syncLongTaskGuard() {
                     vwState.uiPressureTimer = null;
                     vwState.isUiPressureThrottled = false;
                     if (vwState.currentActiveKind === "web") syncSceneFrameState();
-                }, 10_000);
+                }, 4000);
             }
         });
         vwState.longTaskObserver.observe({ entryTypes: ["longtask"] });
@@ -361,24 +430,40 @@ function syncLongTaskGuard() {
 }
 
 export function startLongTaskGuard() {
+    pluginStartedAt = performance.now();
+    vwState.longTaskScore = 0;
+    vwState.longTaskWindowAt = 0;
     syncLongTaskGuard();
 }
 
 let lastPrismEl: HTMLElement | null = null;
+
+function watchPrismTarget(hit: HTMLElement | null) {
+    if (hit === lastPrismEl) {
+        if (hit && (!cachedPrismRect || !hit.isConnected)) cachedPrismRect = hit.getBoundingClientRect();
+        return;
+    }
+    prismResizeObserver?.disconnect();
+    prismResizeObserver = null;
+    lastPrismEl = hit;
+    cachedPrismRect = hit?.getBoundingClientRect() || null;
+    if (!hit || typeof ResizeObserver === "undefined") return;
+    prismResizeObserver = new ResizeObserver(() => {
+        if (lastPrismEl === hit && hit.isConnected) cachedPrismRect = hit.getBoundingClientRect();
+    });
+    prismResizeObserver.observe(hit);
+}
+
 function updatePrismRimFromPointer(target: EventTarget | null, clientX: number, clientY: number) {
     if (!(target instanceof Element)) return;
     const hit = target.closest('form.form [class*="channelTextArea_"], .vc-vw-prism-rim') as HTMLElement | null;
     if (!hit) {
-        lastPrismEl = null;
-        cachedPrismRect = null;
+        watchPrismTarget(null);
         return;
     }
-    if (hit !== lastPrismEl || !cachedPrismRect || !hit.isConnected) {
-        lastPrismEl = hit;
-        cachedPrismRect = hit.getBoundingClientRect();
-    }
+    watchPrismTarget(hit);
     const rect = cachedPrismRect;
-    if (rect.width <= 0 || rect.height <= 0) return;
+    if (!rect || rect.width <= 0 || rect.height <= 0) return;
     const px = `${Math.round(clientX - rect.left)}px`;
     const py = `${Math.round(clientY - rect.top)}px`;
     if (hit.style.getPropertyValue("--vw-px") !== px) hit.style.setProperty("--vw-px", px);

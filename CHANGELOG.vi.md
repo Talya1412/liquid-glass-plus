@@ -2,6 +2,24 @@
 
 [English](CHANGELOG.md) • **Tiếng Việt**
 
+## v3.1.0 — Khôi Phục Độ Mượt, Giữ Hình Nền Đóng Băng Khi Mất Focus, Đổi Bất Kỳ Phiên Bản, Tải Workshop Không Cần Mở Steam & Cào Toàn Bộ Path User
+- **Sửa Lỗi Mất / Ẩn Hình Nền Khi Chuyển Cửa Sổ (`sceneRunner.js`, `vwStage.ts`, `vwMediaBridge.ts`)**:
+  - Khi Windows/Discord mất focus (`pauseWhenUnfocused`), `sceneRunner.js` chụp tức thì khung hình WebGL hiện tại lên lớp `<canvas>` đóng băng đồng bộ trước khi gọi `scene.pause()`, giữ hình nền hiển thị **100%** ở mức `0%` GPU thay vì để trình duyệt xóa trắng swapchain WebGL khi dừng vẽ.
+  - Giữ nguyên `opacity` video/ảnh/web khi tạm dừng và tắt toàn bộ polling âm thanh WASAPI / media / occlusion lúc nền bị ẩn hoặc tạm dừng.
+- **Sửa Lỗi Khựng / Tụt `15 FPS` Sau Bản `v3.0.0` (`sceneRunner.js`, `vwInteraction.ts`, `vwMediaBridge.ts`, `themes/LiquidGlass-Plus.theme.css`, `plugins/VideoWallpaper/styles.css`)**:
+  - Sửa logic adaptive WebGL bị kẹt cứng ở `15`/`30 FPS` (do ngưỡng hồi phục `>= 48 FPS` bất khả thi và long-task lúc Discord vừa mở), thêm 5 giây ân hạn khởi động, và chỉ giảm xuống `min(baseFps, 30)` khi gặp tải UI GPU phần cứng.
+  - Gỡ bỏ các điểm nghẽn CSS nặng từ `themes/LiquidGlass-Plus.theme.css`: lớp blur thứ 3 ở `.subtitleContainer_::after`, selector `:has(+ listItem_:hover)` trên dock server, `div.app_` scale `:has(...)`, `:has([class*="isSending_"])` + animation lặp trong danh sách tin nhắn, `text-shadow` khi cuộn từng tin nhắn và 2 lớp bokeh cố định toàn màn hình.
+  - Thêm `content-visibility: auto` cho card Thư viện/Workshop và `ResizeObserver` cho viền Prism.
+- **Sửa Giải Mã Rust WASM BC2/DXT3, Giới Hạn Heap & Backend Bất Đồng Bộ (`rust-wasm/src/lib.rs`, `texCodec.ts`, `pkgReader.ts`, `mediaServer.ts`, `workshopBridge.ts`)**:
+  - Tách giải mã DXT3/BC2 4-bit alpha chuẩn xác khỏi DXT5/BC3, tối ưu vòng lặp R8/RG88, giới hạn heap WASM `128 MiB`, chuyển nén PNG sang thread pool bất đồng bộ (`getDecodedPngFromPkgAsync`) kèm gộp request trùng, kiểm tra `ETag` `304` trước khi giải nén và dùng `net.fetch` của Chromium trong `workshopBridge.ts` để duyệt Workshop ổn định qua proxy/DNS hệ thống.
+- **Đổi Sang Bất Kỳ Phiên Bản Nào (`updaterBridge.ts`, `vwStudioControls.tsx`, `vwWeManager.ts`)**:
+  - Bổ sung bộ **Switch Any Version** trong thẻ Auto-Updater liệt kê toàn bộ các bản phát hành GitHub (`v2.4.0`–`v3.1.0`), cho phép nâng cấp, hạ cấp hoặc cài lại chỉ bằng 1 nút bấm kèm đồng bộ theme, sidecar và rebuild Equicord.
+- **Tải Steam Workshop Ngầm Không Cần Mở Cửa Sổ Steam (`workshopBridge.ts`, `vwStudioControls.tsx`)**:
+  - Tích hợp **Headless SteamCMD Engine** (`%APPDATA%\Equicord\VideoWallpaper\steamcmd\`): tải âm thầm trong nền (`windowsHide: true`, không bật cửa sổ Steam UI) sau khi đăng nhập 1 lần cho các item SteamPipe App `431960` (không lưu mật khẩu thô, chỉ dùng token `config.vdf` của Valve), đồng thời giữ nguyên tải trực tiếp CDN HTTPS và tùy chọn mở `steam://` dự phòng.
+- **Hỗ Trợ Đa Phương Tiện Mở Rộng & Cào Toàn Bộ Path Người Dùng (`weDiscovery.ts`, `nativeTypes.ts`, `vwStage.ts`, `vwControlDeck.tsx`, `vwSettings.ts`)**:
+  - Mở rộng định dạng video/ảnh/động/âm thanh (`.ts`, `.m2ts`, `.wmv`, `.avi`, `.flv`, `.3gp`, `.f4v`, `.jfif`, `.apng`, `.svg`, `.ico`, `.tiff`, `AUDIO_EXTS`), nhận diện thư mục Lively/Sucrose (`LivelyInfo.json`) và file media rời ngay cả khi chưa cài Wallpaper Engine.
+  - Quét thông minh mọi ổ đĩa `C:`–`Z:`, Registry `Steam App 431960`, `libraryfolders.vdf`, danh sách thư mục tùy chỉnh (`extraScanPaths` kèm nút `+ Folder`), và chế độ **Crawl All User Paths** tự quét đệ quy `Videos`, `Pictures`, `Downloads`, `Desktop`, `OneDrive`.
+
 ## v3.0.0 — Đại Tu Tối Ưu Toàn Hệ Thống (100% Phần Cứng), Theme Liquid Glass+ Độc Lập & Chuẩn Hoá Biến `--lg-*`
 - **Theme Liquid Glass+ Độc Lập 100% — Xoá Sạch Tên `Dapple` (`themes/LiquidGlass-Plus.theme.css`, `themes/QuickCSS-Snippet.css`, `plugins/VideoWallpaper/styles.css`, `vwGlass.ts`)**:
   - Xoá bỏ toàn bộ chuỗi `Dapple` và biến `--dapple-*` / `--dp-*` trên theme, plugin, UI cài đặt và tài liệu; chuyển đồng bộ sang hệ token thuần `--lg-*` (`--lg-accent`, `--lg-gap`, `--lg-corners`, `--lg-brand`, `--lg-panel-bg`, `--lg-panel-filter`, v.v.).

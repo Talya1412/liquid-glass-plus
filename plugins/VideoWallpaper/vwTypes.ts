@@ -20,6 +20,7 @@ export const MATERIAL_STYLE_ID = "equicord-video-wallpaper-material";
 export const SDF_SVG_ID = "equicord-vw-sdf-svg";
 
 export const LOCAL_VIDEO_KEY = "VideoWallpaper_localVideo";
+export const LOCAL_VIDEO_LIBRARY_PREFIX = "VideoWallpaper_localVideo:";
 export const LIBRARY_KEY = "VideoWallpaper_library";
 export const WE_SYNC_KEY = "VideoWallpaper_weOverride";
 export const WE_PROP_OVERRIDES_KEY = "VideoWallpaper_wePropertyOverrides";
@@ -28,7 +29,7 @@ export const WE_FAVORITES_KEY = "VideoWallpaper_weFavorites";
 export const DEFAULT_VIDEO_URL = "https://v1.pinimg.com/videos/iht/expMp4/45/da/55/45da55b6bb1e2758e51fb1c9446d8a8e_720w.mp4";
 export const REPO_URL = "https://github.com/Talya1412/liquid-glass-plus";
 export const PLUGIN_SOURCE_URL = "https://github.com/Talya1412/liquid-glass-plus/tree/main/plugins/VideoWallpaper";
-export const VW_PLUGIN_VERSION = "3.0.0";
+export const VW_PLUGIN_VERSION = "3.1.0";
 
 export type FitMode = "cover" | "contain" | "fill";
 export type FocalPosition = "center" | "top" | "bottom" | "left" | "right";
@@ -44,10 +45,11 @@ export const Native: NativeBridge | undefined = typeof VencordNative !== "undefi
     : undefined;
 
 export interface StoredLocalVideo {
+    id?: string;
     name: string;
     type: string;
     size: number;
-    blob: Blob;
+    blob?: Blob;
 }
 
 export interface FilterSnapshot {
@@ -74,6 +76,7 @@ export interface LibraryPreset {
     lightUrl?: string;
     fileName?: string;
     fileSize?: number;
+    localVideoId?: string;
     blob?: Blob;
     filters: FilterSnapshot;
     createdAt: number;
@@ -118,8 +121,11 @@ export interface WeStatusInfo {
 export interface StatusSnapshot {
     status: PlaybackStatus;
     detail: string;
+    cachedPaused: boolean;
+    uiSignature: string;
     localMeta: { name: string; size: number; } | null;
     weOverride: StoredWeOverride | null;
+    weOverrideSignature: string;
     weStatus: WeStatusInfo;
     activeAccentColor: string | null;
     activePropOverrides: Record<string, boolean | number | string>;

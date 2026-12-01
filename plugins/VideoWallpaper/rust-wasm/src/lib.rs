@@ -12,6 +12,7 @@ fn panic(_info: &PanicInfo) -> ! {
 
 const PAGE_SIZE: usize = 65536;
 const MAX_DIM: usize = 8192;
+const MAX_HEAP_BYTES: usize = 128 * 1024 * 1024;
 
 static mut HEAP_BASE: usize = 0;
 static mut HEAP_PTR: usize = 0;
@@ -37,7 +38,7 @@ pub extern "C" fn wasm_reset() {
 
 #[no_mangle]
 pub extern "C" fn wasm_alloc(bytes: usize) -> *mut u8 {
-    if bytes == 0 || bytes > (256 * 1024 * 1024) {
+    if bytes == 0 || bytes > MAX_HEAP_BYTES {
         return core::ptr::null_mut();
     }
     unsafe {
@@ -52,6 +53,9 @@ pub extern "C" fn wasm_alloc(bytes: usize) -> *mut u8 {
             Some(v) => v,
             None => return core::ptr::null_mut(),
         };
+        if end < HEAP_BASE || end - HEAP_BASE > MAX_HEAP_BYTES {
+            return core::ptr::null_mut();
+        }
         let cur_bytes = memory_size(0) * PAGE_SIZE;
         if end > cur_bytes {
             let need = end - cur_bytes;
@@ -257,6 +261,202 @@ fn decode_dxt_color_block(
     }
 }
 
+#[inline(always)]
+unsafe fn write_r8_pixel(dst: *mut u8, value: u8) {
+    unsafe {
+        dst.write(value);
+        dst.add(1).write(value);
+        dst.add(2).write(value);
+        dst.add(3).write(255);
+    }
+}
+
+#[inline(always)]
+unsafe fn write_rg88_pixel(dst: *mut u8, red: u8, green: u8) {
+    unsafe {
+        dst.write(red);
+        dst.add(1).write(green);
+        dst.add(2).write(0);
+        dst.add(3).write(255);
+    }
+}
+
+fn decode_dxt3_alpha_block(
+    block: &[u8],
+    out_rgba: &mut [u8],
+    bx: usize,
+    by: usize,
+    width: usize,
+    height: usize,
+) {
+    let mut alpha_bits = 0u64;
+    for i in 0..8usize {
+        alpha_bits |= (block[i] as u64) << (i * 8);
+    }
+
+    let base_x = bx * 4;
+    let base_y = by * 4;
+    if base_x + 4 <= width && base_y + 4 <= height {
+        let dst = unsafe { out_rgba.as_mut_ptr().add((base_y * width + base_x) * 4 + 3) };
+        let stride = width * 4;
+        for py in 0..4usize {
+            let row = (alpha_bits >> (py * 16)) as u16;
+            for px in 0..4usize {
+                let alpha4 = ((row >> (px * 4)) & 0x0f) as u8;
+                unsafe { dst.add(py * stride + px * 4).write((alpha4 << 4) | alpha4) };
+            }
+        }
+    } else {
+        for py in 0..4usize {
+            let y = base_y + py;
+            if y >= height {
+                continue;
+            }
+            let row = (alpha_bits >> (py * 16)) as u16;
+            for px in 0..4usize {
+                let x = base_x + px;
+                if x >= width {
+                    continue;
+                }
+                let alpha4 = ((row >> (px * 4)) & 0x0f) as u8;
+                out_rgba[(y * width + x) * 4 + 3] = (alpha4 << 4) | alpha4;
+            }
+        }
+    }
+}
+
+fn decode_dxt5_alpha_block(
+    block: &[u8],
+    out_rgba: &mut [u8],
+    bx: usize,
+    by: usize,
+    width: usize,
+    height: usize,
+) {
+    let a0 = block[0];
+    let a1 = block[1];
+    let mut palette = [0u8; 8];
+    palette[0] = a0;
+    palette[1] = a1;
+    if a0 > a1 {
+        for step in 1..=6usize {
+            palette[step + 1] = (((7 - step) as u16 * a0 as u16 + step as u16 * a1 as u16) / 7) as u8;
+        }
+    } else {
+        for step in 1..=4usize {
+            palette[step + 1] = (((5 - step) as u16 * a0 as u16 + step as u16 * a1 as u16) / 5) as u8;
+        }
+        palette[6] = 0;
+        palette[7] = 255;
+    }
+
+    let mut indices = 0u64;
+    for i in 0..6usize {
+        indices |= (block[i + 2] as u64) << (i * 8);
+    }
+    let base_x = bx * 4;
+    let base_y = by * 4;
+    if base_x + 4 <= width && base_y + 4 <= height {
+        let dst = unsafe { out_rgba.as_mut_ptr().add((base_y * width + base_x) * 4 + 3) };
+        let stride = width * 4;
+        for py in 0..4usize {
+            for px in 0..4usize {
+                let pixel = py * 4 + px;
+                let code = ((indices >> (pixel * 3)) & 7) as usize;
+                unsafe { dst.add(py * stride + px * 4).write(palette[code]) };
+            }
+        }
+    } else {
+        for py in 0..4usize {
+            let y = base_y + py;
+            if y >= height {
+                continue;
+            }
+            for px in 0..4usize {
+                let x = base_x + px;
+                if x >= width {
+                    continue;
+                }
+                let pixel = py * 4 + px;
+                let code = ((indices >> (pixel * 3)) & 7) as usize;
+                out_rgba[(y * width + x) * 4 + 3] = palette[code];
+            }
+        }
+    }
+}
+
+fn decode_r8(raw: &[u8], rgba: &mut [u8], mip_w: usize, out_w: usize, out_h: usize) {
+    for y in 0..out_h {
+        let src_base = y.saturating_mul(mip_w);
+        let dst_base = y * out_w * 4;
+        if src_base.checked_add(out_w).map_or(false, |end| end <= raw.len()) {
+            let src = unsafe { raw.as_ptr().add(src_base) };
+            let dst = unsafe { rgba.as_mut_ptr().add(dst_base) };
+            let mut x = 0usize;
+            while x + 4 <= out_w {
+                unsafe {
+                    write_r8_pixel(dst.add(x * 4), *src.add(x));
+                    write_r8_pixel(dst.add((x + 1) * 4), *src.add(x + 1));
+                    write_r8_pixel(dst.add((x + 2) * 4), *src.add(x + 2));
+                    write_r8_pixel(dst.add((x + 3) * 4), *src.add(x + 3));
+                }
+                x += 4;
+            }
+            while x < out_w {
+                unsafe { write_r8_pixel(dst.add(x * 4), *src.add(x)) };
+                x += 1;
+            }
+        } else {
+            for x in 0..out_w {
+                let value = raw.get(src_base.saturating_add(x)).copied().unwrap_or(0);
+                let dst = dst_base + x * 4;
+                rgba[dst] = value;
+                rgba[dst + 1] = value;
+                rgba[dst + 2] = value;
+                rgba[dst + 3] = 255;
+            }
+        }
+    }
+}
+
+fn decode_rg88(raw: &[u8], rgba: &mut [u8], mip_w: usize, out_w: usize, out_h: usize) {
+    let src_stride = mip_w.saturating_mul(2);
+    for y in 0..out_h {
+        let src_base = y.saturating_mul(src_stride);
+        let dst_base = y * out_w * 4;
+        let row_bytes = out_w.saturating_mul(2);
+        if src_base.checked_add(row_bytes).map_or(false, |end| end <= raw.len()) {
+            let src = unsafe { raw.as_ptr().add(src_base) };
+            let dst = unsafe { rgba.as_mut_ptr().add(dst_base) };
+            let mut x = 0usize;
+            while x + 4 <= out_w {
+                unsafe {
+                    write_rg88_pixel(dst.add(x * 4), *src.add(x * 2), *src.add(x * 2 + 1));
+                    write_rg88_pixel(dst.add((x + 1) * 4), *src.add((x + 1) * 2), *src.add((x + 1) * 2 + 1));
+                    write_rg88_pixel(dst.add((x + 2) * 4), *src.add((x + 2) * 2), *src.add((x + 2) * 2 + 1));
+                    write_rg88_pixel(dst.add((x + 3) * 4), *src.add((x + 3) * 2), *src.add((x + 3) * 2 + 1));
+                }
+                x += 4;
+            }
+            while x < out_w {
+                unsafe { write_rg88_pixel(dst.add(x * 4), *src.add(x * 2), *src.add(x * 2 + 1)) };
+                x += 1;
+            }
+        } else {
+            for x in 0..out_w {
+                let sidx = src_base.saturating_add(x.saturating_mul(2));
+                let red = raw.get(sidx).copied().unwrap_or(0);
+                let green = raw.get(sidx.saturating_add(1)).copied().unwrap_or(0);
+                let dst = dst_base + x * 4;
+                rgba[dst] = red;
+                rgba[dst + 1] = green;
+                rgba[dst + 2] = 0;
+                rgba[dst + 3] = 255;
+            }
+        }
+    }
+}
+
 fn decode_tex_to_rgba(
     raw: &[u8],
     format: u32,
@@ -296,7 +496,7 @@ fn decode_tex_to_rgba(
             Some(rgba)
         }
         4 | 6 => {
-            // Both DXT5 (4) and DXT3 (6) are 16 bytes/block with color data at byte offset +8
+            // DXT5 (4) and DXT3 (6) are 16 bytes per block.
             let blocks_x = ((mip_w + 3) / 4).max(1);
             let blocks_y = ((mip_h + 3) / 4).max(1);
             let used_by = blocks_y.min((out_h + 3) / 4);
@@ -312,6 +512,11 @@ fn decode_tex_to_rgba(
                         break;
                     }
                     decode_dxt_color_block(&raw[off..off + 16], 8, rgba, bx, by, out_w, out_h, false);
+                    if format == 4 {
+                        decode_dxt5_alpha_block(&raw[off..off + 16], rgba, bx, by, out_w, out_h);
+                    } else {
+                        decode_dxt3_alpha_block(&raw[off..off + 16], rgba, bx, by, out_w, out_h);
+                    }
                 }
             }
             Some(rgba)
@@ -337,35 +542,11 @@ fn decode_tex_to_rgba(
             Some(rgba)
         }
         8 => {
-            for y in 0..out_h {
-                let src_base = y.saturating_mul(mip_w * 2);
-                let dst_base = y * out_w * 4;
-                for x in 0..out_w {
-                    let sidx = src_base + x * 2;
-                    let l = if sidx < raw.len() { raw[sidx] } else { 0 };
-                    let d = dst_base + x * 4;
-                    rgba[d] = l;
-                    rgba[d + 1] = l;
-                    rgba[d + 2] = l;
-                    rgba[d + 3] = 255;
-                }
-            }
+            decode_r8(raw, rgba, mip_w, out_w, out_h);
             Some(rgba)
         }
         9 => {
-            for y in 0..out_h {
-                let src_base = y.saturating_mul(mip_w);
-                let dst_base = y * out_w * 4;
-                for x in 0..out_w {
-                    let sidx = src_base + x;
-                    let l = if sidx < raw.len() { raw[sidx] } else { 0 };
-                    let d = dst_base + x * 4;
-                    rgba[d] = l;
-                    rgba[d + 1] = l;
-                    rgba[d + 2] = l;
-                    rgba[d + 3] = 255;
-                }
-            }
+            decode_rg88(raw, rgba, mip_w, out_w, out_h);
             Some(rgba)
         }
         _ => None,

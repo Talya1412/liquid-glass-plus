@@ -5,32 +5,40 @@
  */
 
 import { CspPolicies, ImageMediaAndCssSrc } from "@main/csp";
-import type { IpcMainInvokeEvent } from "electron";
+import { dialog, type IpcMainInvokeEvent } from "electron";
 import { getAudioSyncStatus, setAudioSyncEnabled, triggerMediaControl } from "./audioSidecar";
 import { clearMediaServerCaches, ensureStreamServer } from "./mediaServer";
 import { clearPkgReaderCaches } from "./pkgReader";
 import type {
     SmtcMediaResult,
+    SteamCmdStatusResult,
     SteamWorkshopBrowseResult,
     SteamWorkshopDownloadResult,
     SteamWorkshopItem,
     SteamWorkshopSort,
     UpdateCheckResult,
     UpdateInstallResult,
+    UpdateReleaseEntry,
+    UpdateReleasesListResult,
     WallpaperEngineActiveResult,
     WallpaperEngineImportedSettings,
     WallpaperEngineItem,
     WallpaperEngineLibraryResult,
+    WeLibraryScanOptions,
     WePropertyDescriptor,
     WePropertyOption
 } from "./nativeTypes";
-import { checkLatestRelease, installReleaseUpdate } from "./updaterBridge";
+import { checkLatestRelease, installReleaseUpdate, listAvailableReleases } from "./updaterBridge";
 import {
     checkSteamWorkshopDownloadStatus,
     deleteManagedWorkshopItem,
     downloadSteamWorkshopItem,
     getManagedWorkshopStats,
-    searchSteamWorkshopOnline
+    getSteamCmdStatus,
+    loginSteamCmdAccount,
+    logoutSteamCmdAccount,
+    searchSteamWorkshopOnline,
+    setupHeadlessSteamCmd
 } from "./workshopBridge";
 import { pollSmtcNowPlaying, stopSmtcWorker } from "./smtcBridge";
 import {
@@ -45,6 +53,7 @@ import {
 import {
     applyToDesktopWallpaperEngine,
     discoverPaths,
+    getScanPathsReport,
     invalidateDiscoveryCache,
     openWeItemFolder,
     queryActiveWallpaperEngine,
@@ -60,16 +69,20 @@ CspPolicies["https://steamuserimages-a.akamaihd.net"] = ImageMediaAndCssSrc;
 
 export type {
     SmtcMediaResult,
+    SteamCmdStatusResult,
     SteamWorkshopBrowseResult,
     SteamWorkshopDownloadResult,
     SteamWorkshopItem,
     SteamWorkshopSort,
     UpdateCheckResult,
     UpdateInstallResult,
+    UpdateReleaseEntry,
+    UpdateReleasesListResult,
     WallpaperEngineActiveResult,
     WallpaperEngineImportedSettings,
     WallpaperEngineItem,
     WallpaperEngineLibraryResult,
+    WeLibraryScanOptions,
     WePropertyDescriptor,
     WePropertyOption
 };
@@ -86,9 +99,10 @@ export async function getActiveWallpaperEngine(
 export async function listWallpaperEngineLibrary(
     _: IpcMainInvokeEvent,
     customPath?: string,
-    preferredMonitor?: string
+    preferredMonitor?: string,
+    scanOptions?: WeLibraryScanOptions
 ): Promise<WallpaperEngineLibraryResult> {
-    return queryWallpaperEngineLibrary(customPath, preferredMonitor);
+    return queryWallpaperEngineLibrary(customPath, preferredMonitor, scanOptions);
 }
 
 export async function warmVideoWallpaperRuntime(_?: IpcMainInvokeEvent, customPath?: string): Promise<boolean> {
@@ -184,9 +198,47 @@ export async function browseSteamWorkshop(
 export async function downloadSteamWorkshopWallpaper(
     _: IpcMainInvokeEvent,
     idOrUrl: string,
-    customPath?: string
+    customPath?: string,
+    mode: "auto" | "steamcmd" | "steam" = "auto"
 ): Promise<SteamWorkshopDownloadResult> {
-    return downloadSteamWorkshopItem(idOrUrl, customPath);
+    return downloadSteamWorkshopItem(idOrUrl, customPath, mode);
+}
+
+export async function getSteamCmdInfo(_?: IpcMainInvokeEvent): Promise<SteamCmdStatusResult> {
+    return getSteamCmdStatus();
+}
+
+export async function installHeadlessSteamCmd(_?: IpcMainInvokeEvent): Promise<SteamCmdStatusResult> {
+    return setupHeadlessSteamCmd();
+}
+
+export async function loginSteamCmd(
+    _: IpcMainInvokeEvent,
+    username: string,
+    password?: string,
+    guardCode?: string
+): Promise<SteamCmdStatusResult> {
+    return loginSteamCmdAccount(username, password, guardCode);
+}
+
+export async function logoutSteamCmd(_?: IpcMainInvokeEvent): Promise<SteamCmdStatusResult> {
+    return logoutSteamCmdAccount();
+}
+
+export async function getVideoWallpaperScanSummary(
+    _: IpcMainInvokeEvent,
+    customPath?: string,
+    extraPaths?: string[]
+) {
+    return getScanPathsReport(customPath, extraPaths);
+}
+
+export async function pickWallpaperScanFolders(_?: IpcMainInvokeEvent): Promise<string[]> {
+    const res = await dialog.showOpenDialog({
+        title: "Select Wallpaper / Media Folders",
+        properties: ["openDirectory", "multiSelections"]
+    });
+    return res.canceled ? [] : (res.filePaths || []);
 }
 
 export async function getSteamWorkshopDownloadStatus(
@@ -233,10 +285,18 @@ export async function checkVideoWallpaperUpdate(
     return checkLatestRelease(currentVersion, explicitEquicordDir, force);
 }
 
+export async function listVideoWallpaperReleases(
+    _: IpcMainInvokeEvent,
+    force = false
+): Promise<UpdateReleasesListResult> {
+    return listAvailableReleases(force);
+}
+
 export async function installVideoWallpaperUpdate(
     _: IpcMainInvokeEvent,
     currentVersion: string,
-    explicitEquicordDir?: string
+    explicitEquicordDir?: string,
+    targetTag?: string
 ): Promise<UpdateInstallResult> {
-    return installReleaseUpdate(currentVersion, explicitEquicordDir);
+    return installReleaseUpdate(currentVersion, explicitEquicordDir, targetTag);
 }

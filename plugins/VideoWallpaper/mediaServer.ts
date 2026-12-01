@@ -23,7 +23,7 @@ import {
     type SceneAudioAsset,
     type SceneFullAsset
 } from "./nativeTypes";
-import { getDecodedPngFromPkg } from "./pkgReader";
+import { getDecodedPngFromPkgAsync } from "./pkgReader";
 
 const SERVER_TOKEN = randomBytes(24).toString("hex");
 let serverPort: number | null = null;
@@ -228,6 +228,58 @@ function pipeFileSlice(
     rs.pipe(res);
 }
 
+function matchesIfNoneMatch(value: string | string[] | undefined, currentEtag: string): boolean {
+    if (!value || !currentEtag) return false;
+    const current = currentEtag.replace(/^W\//, "");
+    for (const headerValue of Array.isArray(value) ? value : [value]) {
+        let index = 0;
+        while (index < headerValue.length) {
+            while (index < headerValue.length && (headerValue[index] === " " || headerValue[index] === "\t" || headerValue[index] === ",")) index++;
+            if (index >= headerValue.length) break;
+            if (headerValue[index] === "*") {
+                let afterWildcard = index + 1;
+                while (afterWildcard < headerValue.length && (headerValue[afterWildcard] === " " || headerValue[afterWildcard] === "\t")) afterWildcard++;
+                if (afterWildcard === headerValue.length || headerValue[afterWildcard] === ",") return true;
+                index = afterWildcard;
+                continue;
+            }
+
+            const start = index;
+            if (headerValue.slice(index, index + 2) === "W/") index += 2;
+            if (headerValue[index] !== "\"") {
+                while (index < headerValue.length && headerValue[index] !== ",") index++;
+                continue;
+            }
+            index++;
+            while (index < headerValue.length && headerValue[index] !== "\"") index++;
+            if (index >= headerValue.length) break;
+            const candidate = headerValue.slice(start, index + 1).replace(/^W\//, "");
+            if (candidate === current) return true;
+            index++;
+            while (index < headerValue.length && (headerValue[index] === " " || headerValue[index] === "\t")) index++;
+            if (headerValue[index] !== ",") break;
+            index++;
+        }
+    }
+    return false;
+}
+
+function sendNotModifiedIfMatched(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    etag: string,
+    cacheControl: string
+): boolean {
+    if (!matchesIfNoneMatch(req.headers["if-none-match"], etag)) return false;
+    res.writeHead(304, {
+        "ETag": etag,
+        "Cache-Control": cacheControl,
+        "Access-Control-Allow-Origin": "*"
+    });
+    res.end();
+    return true;
+}
+
 function serveByteRangeFromFile(
     req: http.IncomingMessage,
     res: http.ServerResponse,
@@ -238,15 +290,7 @@ function serveByteRangeFromFile(
     etag: string,
     cacheControl: string
 ) {
-    if (req.headers["if-none-match"] === etag && !req.headers.range) {
-        res.writeHead(304, {
-            "ETag": etag,
-            "Cache-Control": cacheControl,
-            "Access-Control-Allow-Origin": "*"
-        });
-        res.end();
-        return;
-    }
+    if (sendNotModifiedIfMatched(req, res, etag, cacheControl)) return;
 
     const total = sliceEnd - sliceStart + 1;
     if (total <= 0) {
@@ -300,15 +344,7 @@ function serveBufferAsset(
     etag: string | null,
     cacheControl: string
 ) {
-    if (etag && req.headers["if-none-match"] === etag) {
-        res.writeHead(304, {
-            "ETag": etag,
-            "Cache-Control": cacheControl,
-            "Access-Control-Allow-Origin": "*"
-        });
-        res.end();
-        return;
-    }
+    if (etag && sendNotModifiedIfMatched(req, res, etag, cacheControl)) return;
     const headers: Record<string, string | number> = {
         "Content-Length": buf.length,
         "Content-Type": contentType,
@@ -356,15 +392,7 @@ function serveMp4VirtualLayout(
     const total = layout.size || 0;
     const segments = layout.segments || [];
 
-    if (req.headers["if-none-match"] === etag) {
-        res.writeHead(304, {
-            "ETag": etag,
-            "Cache-Control": cacheControl,
-            "Access-Control-Allow-Origin": "*"
-        });
-        res.end();
-        return;
-    }
+    if (sendNotModifiedIfMatched(req, res, etag, cacheControl)) return;
 
     const parsed = parseByteRangeHeader(req.headers.range, total);
     if (!parsed.ok) {
@@ -670,10 +698,11 @@ async function handleStreamRequest(req: http.IncomingMessage, res: http.ServerRe
             const contentType = MIME_TYPES[ext] || "application/octet-stream";
             const etag = `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
             const cacheControl = IMAGE_EXTS.has(ext) ? "public, max-age=600" : "private, max-age=60";
+            if (sendNotModifiedIfMatched(req, res, etag, cacheControl)) return;
             if (ext === ".mp4" || ext === ".m4v" || ext === ".mov") {
                 const layout = await getMp4FaststartLayoutAsync(targetPath, stat);
                 if (layout.kind === "virtual") {
-                    serveMp4VirtualLayout(req, res, targetPath, layout, contentType, `W/"vfs-${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`, cacheControl);
+                    serveMp4VirtualLayout(req, res, targetPath, layout, contentType, etag, cacheControl);
                     return;
                 }
             }
@@ -703,13 +732,15 @@ async function handleStreamRequest(req: http.IncomingMessage, res: http.ServerRe
             const etag = `W/"pkg-${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}-${entryName.length}"`;
 
             if (kind === "raw") {
-                const png = getDecodedPngFromPkg(pkgPath, entryName);
+                const cacheControl = "public, max-age=1800";
+                if (sendNotModifiedIfMatched(req, res, etag, cacheControl)) return;
+                const png = await getDecodedPngFromPkgAsync(pkgPath, entryName);
                 if (!png) {
                     res.writeHead(404);
                     res.end("Could not decode TEX");
                     return;
                 }
-                serveBufferAsset(req, res, png, "image/png", etag, "public, max-age=1800");
+                serveBufferAsset(req, res, png, "image/png", etag, cacheControl);
                 return;
             }
 

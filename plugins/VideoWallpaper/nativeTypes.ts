@@ -3,8 +3,15 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-export const VIDEO_EXTS = new Set([".mp4", ".webm", ".mov", ".m4v", ".mkv", ".ogv"]);
-export const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".avif"]);
+export const VIDEO_EXTS = new Set([
+    ".mp4", ".webm", ".mov", ".m4v", ".mkv", ".ogv",
+    ".ts", ".m2ts", ".wmv", ".avi", ".flv", ".3gp", ".f4v"
+]);
+export const IMAGE_EXTS = new Set([
+    ".jpg", ".jpeg", ".jfif", ".pjpeg", ".pjp",
+    ".png", ".apng", ".webp", ".gif", ".bmp", ".avif", ".svg", ".ico", ".tif", ".tiff"
+]);
+export const AUDIO_EXTS = new Set([".mp3", ".ogg", ".opus", ".wav", ".flac", ".aac", ".m4a", ".weba"]);
 
 export const SLIDE_SWITCH_MS: Record<number, number> = {
     1: 60_000,
@@ -21,13 +28,36 @@ export const MIME_TYPES: Record<string, string> = {
     ".mov": "video/quicktime",
     ".mkv": "video/x-matroska",
     ".ogv": "video/ogg",
+    ".ts": "video/mp2t",
+    ".m2ts": "video/mp2t",
+    ".wmv": "video/x-ms-wmv",
+    ".avi": "video/x-msvideo",
+    ".flv": "video/x-flv",
+    ".3gp": "video/3gpp",
+    ".f4v": "video/mp4",
     ".gif": "image/gif",
     ".webp": "image/webp",
     ".png": "image/png",
+    ".apng": "image/apng",
     ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg",
+    ".jfif": "image/jpeg",
+    ".pjpeg": "image/jpeg",
+    ".pjp": "image/jpeg",
     ".bmp": "image/bmp",
-    ".avif": "image/avif"
+    ".avif": "image/avif",
+    ".svg": "image/svg+xml",
+    ".ico": "image/x-icon",
+    ".tif": "image/tiff",
+    ".tiff": "image/tiff",
+    ".mp3": "audio/mpeg",
+    ".ogg": "audio/ogg",
+    ".opus": "audio/ogg",
+    ".wav": "audio/wav",
+    ".flac": "audio/flac",
+    ".aac": "audio/aac",
+    ".m4a": "audio/mp4",
+    ".weba": "audio/webm"
 };
 
 export interface WePropertyOption {
@@ -86,6 +116,25 @@ export interface WallpaperEngineItem {
     importedSettings: WallpaperEngineImportedSettings;
 }
 
+export interface UpdateReleaseEntry {
+    tag: string;
+    version: string;
+    name: string;
+    publishedAt: string;
+    prerelease: boolean;
+    releaseUrl: string;
+    releaseNotes?: string;
+    fullZipUrl?: string;
+    win64ZipUrl?: string;
+    zipballUrl?: string;
+}
+
+export interface UpdateReleasesListResult {
+    ok: boolean;
+    releases: UpdateReleaseEntry[];
+    error?: string;
+}
+
 export interface UpdateCheckResult {
     ok: boolean;
     currentVersion: string;
@@ -103,6 +152,7 @@ export interface UpdateCheckResult {
 
 export interface UpdateInstallResult {
     ok: boolean;
+    targetVersion?: string;
     updatedTheme?: boolean;
     updatedSidecar?: boolean;
     rebuildingEquicord?: boolean;
@@ -229,12 +279,31 @@ export interface SteamWorkshopBrowseResult {
     error?: string;
 }
 
+export interface SteamCmdStatusResult {
+    ok: boolean;
+    installed: boolean;
+    exePath: string;
+    cachedUser: string;
+    hasCachedLogin: boolean;
+    needsSteamGuard?: boolean;
+    error?: string;
+}
+
 export interface SteamWorkshopDownloadResult {
     ok: boolean;
-    status: "installed" | "downloading" | "waiting_steam" | "error";
+    status: "installed" | "downloading" | "waiting_steam" | "needs_login" | "needs_guard" | "error";
+    method?: "direct" | "steamcmd" | "steam";
     folderPath?: string;
     steamOpened?: boolean;
+    message?: string;
     error?: string;
+}
+
+export interface WeLibraryScanOptions {
+    customPath?: string;
+    preferredMonitor?: string;
+    extraPaths?: string[];
+    crawlAllUserPaths?: boolean;
 }
 
 /** Insert or promote an entry in a bounded insertion-ordered Map cache. */

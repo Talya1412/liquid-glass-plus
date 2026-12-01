@@ -1,5 +1,23 @@
 # Changelog
 
+## v3.1.0 — Smoothness Recovery, Freeze-Frame Unfocus Pause, Version Switcher, Headless SteamCMD & Smart Multi-Path Media Crawler
+- **Fix Unfocus Wallpaper Disappearing (`sceneRunner.js`, `vwStage.ts`, `vwMediaBridge.ts`)**:
+  - When Windows/Discord loses focus (`pauseWhenUnfocused`), `sceneRunner.js` now captures a synchronous 2D freeze-frame `<canvas>` overlay right before calling `scene.pause()`, keeping the paused wallpaper crisp and **100% visible** on screen at `0%` WebGL GPU usage instead of letting Chromium clear the unpreserved WebGL swapchain to blank/transparent. Cold-boot paused scenes render an initial frame before freezing cleanly.
+  - Preserved video/image/web opacity while paused and immediately stopped WASAPI audio/media/occlusion background polling while paused or hidden.
+- **Fix v3.0.0 Smoothness & `15 FPS` Lockdown (`sceneRunner.js`, `vwInteraction.ts`, `vwMediaBridge.ts`, `themes/LiquidGlass-Plus.theme.css`, `plugins/VideoWallpaper/styles.css`)**:
+  - Fixed adaptive WebGL scaling locking at `15`/`30` FPS with an unreachable `>= 48 FPS` recovery check, added a 5s Discord boot LongTask warmup grace window, and throttled non-software UI pressure gracefully to `min(baseFps, 30)` instead of `15 FPS`.
+  - Eliminated heavy CSS scroll regressions from `themes/LiquidGlass-Plus.theme.css`: removed the stacked `.subtitleContainer_::after` blur pass, backward `:has(+ listItem_:hover)` dock invalidation, root `div.app_` double-`:has()` scale reflow, virtual-list `:has([class*="isSending_"])` + scroll-replayed glide animations, per-message scroll text shadows, and full-screen radial bokeh overlays.
+  - Added `content-visibility: auto` on Library/Workshop grid cards and `ResizeObserver` caching on Prism rims.
+- **Rust WASM BC2/DXT3 Fix, Memory Cap & Async Non-Blocking Backend (`rust-wasm/src/lib.rs`, `texCodec.ts`, `pkgReader.ts`, `mediaServer.ts`, `workshopBridge.ts`)**:
+  - Split `format 6` (`DXT3`/BC2 explicit 4-bit alpha) from `DXT5`/BC3 with fast unchecked interior paths, fast R8/RG88 paths, a hard `128 MiB` cumulative WASM heap cap, libuv worker-pool `zlib.deflate` async PNG encoding (`getDecodedPngFromPkgAsync`) with in-flight decode coalescing, early `If-None-Match` `304` handling before decompression, and Chromium `net.fetch` transport in `workshopBridge.ts`.
+- **Switch Any Release Version (`updaterBridge.ts`, `vwStudioControls.tsx`, `vwWeManager.ts`)**:
+  - Added **Version Switcher** (`listVideoWallpaperReleases` + `installReleaseUpdate(..., targetTag)`) listing all GitHub Releases (`v2.4.0`–`v3.1.0`) for 1-click upgrade, downgrade/rollback, or reinstall with theme/sidecar sync and Equicord rebuild.
+- **Headless No-Steam Workshop Downloader (`workshopBridge.ts`, `vwStudioControls.tsx`)**:
+  - Added optional **Headless SteamCMD Engine** (`%APPDATA%\Equicord\VideoWallpaper\steamcmd\`) so public & account-licensed `431960` SteamPipe wallpapers download silently (`windowsHide: true`, zero Steam client window) after an optional one-time SteamCMD login (password never saved; Valve `config.vdf` token only), keeping direct CDN HTTPS downloads and `steam://` fallback intact.
+- **Broader Multimedia Support & Smart Full-User Path Crawler (`weDiscovery.ts`, `nativeTypes.ts`, `vwStage.ts`, `vwControlDeck.tsx`, `vwSettings.ts`)**:
+  - Expanded supported formats across scanning, local picker, and URL playback: `.ts`, `.m2ts`, `.wmv`, `.avi`, `.flv`, `.3gp`, `.f4v`, `.jfif`, `.apng`, `.svg`, `.ico`, `.tiff`, and `AUDIO_EXTS`, plus `LivelyInfo.json` & folderless loose media.
+  - Upgraded discovery to scan all Windows drives `C:`–`Z:`, Uninstall/Steam registry (`App 431960`), `libraryfolders.vdf`, Lively/Sucrose, user-picked `extraScanPaths`, and opt-in **Crawl All User Paths** (`crawlAllUserPaths`) indexing `Videos`, `Pictures`, `Downloads`, `Desktop`, and `OneDrive` folders recursively.
+
 ## v3.0.0 — Full-Stack Hardware Optimization, 100% Standalone Liquid Glass+ Theme & Pure `--lg-*` Token Architecture
 - **100% Standalone Liquid Glass+ Theme (`themes/LiquidGlass-Plus.theme.css`, `themes/QuickCSS-Snippet.css`, `plugins/VideoWallpaper/styles.css`, `vwGlass.ts`)**:
   - Removed all `Dapple` branding and `--dapple-*` / `--dp-*` variables across the theme, plugin CSS, runtime controllers, and settings UI. Replaced with unified pure `--lg-*` tokens (`--lg-accent`, `--lg-gap`, `--lg-corners`, `--lg-brand`, `--lg-panel-bg`, `--lg-panel-filter`, etc.).

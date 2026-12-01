@@ -91,6 +91,10 @@
     let audioUrl = params.get("audioUrl") || "";
     let audioPollTimer = null;
     let audioInFlight = false;
+    let audioRequestController = null;
+    let audioRequestTimeout = null;
+    let audioRequestGeneration = 0;
+    let audioFetchUrl = "";
     let audioInstalled = false;
     let audioHealthy = false;
     let audioFailCount = 0;
@@ -98,6 +102,8 @@
     const audioRight = new Float32Array(64);
     const audioSnapshot = { left: audioLeft, right: audioRight };
     const hiddenAudioLayers = new Set();
+    let freezeCanvas = null;
+    let freezeContext = null;
 
     const syncAudioBarsVisibility = wantVisible => {
         try {
@@ -204,29 +210,92 @@
             clearTimeout(audioPollTimer);
             audioPollTimer = null;
         }
+        audioRequestGeneration++;
+        if (audioRequestTimeout) {
+            clearTimeout(audioRequestTimeout);
+            audioRequestTimeout = null;
+        }
+        if (audioRequestController) {
+            audioRequestController.abort();
+            audioRequestController = null;
+        }
+        audioInFlight = false;
+        audioFetchUrl = "";
         uninstallAudioSource();
     };
 
     let audioSilentTicks = 0;
 
     const scheduleNextAudioPoll = delayMs => {
-        if (!audioUrl || !alive) return;
+        if (!audioUrl || !alive || desiredPaused || isOccluded || document.hidden) return;
         if (audioPollTimer) clearTimeout(audioPollTimer);
         audioPollTimer = setTimeout(pollAudioOnce, delayMs);
     };
 
-    const pollAudioOnce = () => {
-        audioPollTimer = null;
-        if (!audioUrl || !alive) return;
-        if (!settled || desiredPaused || isOccluded || document.hidden || audioInFlight) {
-            scheduleNextAudioPoll(desiredPaused || isOccluded || document.hidden ? 250 : 40);
+    const canPollAudio = () => Boolean(audioUrl && alive && settled && !desiredPaused && !isOccluded && !document.hidden);
+
+    const syncAudioPollingState = () => {
+        if (!audioUrl || !alive) {
+            stopAudioLoop();
             return;
         }
+        if (!canPollAudio()) {
+            if (audioPollTimer) {
+                clearTimeout(audioPollTimer);
+                audioPollTimer = null;
+            }
+            if (audioRequestTimeout) {
+                clearTimeout(audioRequestTimeout);
+                audioRequestTimeout = null;
+            }
+            if (audioRequestController) {
+                audioRequestGeneration++;
+                audioRequestController.abort();
+                audioRequestController = null;
+            }
+            audioInFlight = false;
+            return;
+        }
+        if (!audioPollTimer && !audioInFlight) pollAudioOnce();
+    };
+
+    const getAudioFetchUrls = () => {
+        const fallback = audioUrl;
+        try {
+            const parsed = new URL(audioUrl, location.href);
+            if (/\/spectrum\/?$/.test(parsed.pathname)) {
+                parsed.pathname = parsed.pathname.replace(/\/spectrum\/?$/, "/spectrum-v2");
+                return { primary: parsed.href, fallback };
+            }
+        } catch {
+            // Use the supplied endpoint when it is not a valid URL.
+        }
+        return { primary: fallback, fallback };
+    };
+
+    const pollAudioOnce = () => {
+        audioPollTimer = null;
+        if (!canPollAudio() || audioInFlight) return;
         audioInFlight = true;
-        fetch(audioUrl, { cache: "no-store" })
-            .then(res => (res.ok ? res.arrayBuffer() : null))
+        if (!audioFetchUrl) audioFetchUrl = getAudioFetchUrls().primary;
+        const fallbackUrl = getAudioFetchUrls().fallback;
+        const requestGeneration = ++audioRequestGeneration;
+        const controller = new AbortController();
+        audioRequestController = controller;
+        audioRequestTimeout = setTimeout(() => controller.abort(), 1500);
+        Promise.resolve()
+            .then(() => fetch(audioFetchUrl, { cache: "no-store", signal: controller.signal }))
+            .then(res => {
+                if (!res.ok) {
+                    if (audioFetchUrl !== fallbackUrl) audioFetchUrl = fallbackUrl;
+                    return null;
+                }
+                return res.arrayBuffer();
+            })
             .then(buf => {
+                if (requestGeneration !== audioRequestGeneration || !canPollAudio()) return;
                 if (!buf || buf.byteLength < 512) {
+                    if (audioFetchUrl !== fallbackUrl) audioFetchUrl = fallbackUrl;
                     audioFailCount++;
                     if (audioFailCount >= 10) audioHealthy = false;
                     scheduleNextAudioPoll(audioFailCount >= 10 ? 500 : 120);
@@ -251,12 +320,23 @@
                 scheduleNextAudioPoll(audioSilentTicks >= 40 ? 160 : 40);
             })
             .catch(() => {
+                if (requestGeneration !== audioRequestGeneration) return;
+                if (audioFetchUrl !== fallbackUrl) audioFetchUrl = fallbackUrl;
+                if (!canPollAudio()) return;
                 audioFailCount++;
                 if (audioFailCount >= 10) audioHealthy = false;
                 scheduleNextAudioPoll(audioFailCount >= 10 ? 500 : 120);
             })
             .finally(() => {
-                audioInFlight = false;
+                if (requestGeneration === audioRequestGeneration) {
+                    if (audioRequestTimeout) {
+                        clearTimeout(audioRequestTimeout);
+                        audioRequestTimeout = null;
+                    }
+                    audioRequestController = null;
+                    audioInFlight = false;
+                    if (canPollAudio() && !audioPollTimer) scheduleNextAudioPoll(0);
+                }
             });
     };
 
@@ -268,11 +348,10 @@
             stopAudioLoop();
             return;
         }
+        audioFetchUrl = "";
         installAudioSource();
         audioSilentTicks = 0;
-        if (!audioPollTimer && !audioInFlight) {
-            pollAudioOnce();
-        }
+        syncAudioPollingState();
     };
 
     let currentQuality = {
@@ -281,6 +360,12 @@
         postProcessing: normalizeTier(params.get("post"))
     };
     let requestedQuality = { ...currentQuality };
+
+    const resetAdaptiveState = () => {
+        adaptiveLevel = 0;
+        lowFpsSamples = 0;
+        recoveryFpsSamples = 0;
+    };
 
     let currentVideoTexScale = Math.max(0, Math.min(1, Number(params.get("videoTexScale")) || 0));
     if (currentDpr > 0) currentDpr = Math.min(currentDpr, 2 / (currentVideoTexScale || 1));
@@ -293,7 +378,7 @@
         videoTexScale: currentVideoTexScale,
         quality: currentQuality,
         volume: currentVolume,
-        autoplay: !desiredPaused,
+        autoplay: true,
         autoQuality: params.get("autoq") !== "0",
         fadeIn: true,
         bake: true,
@@ -335,10 +420,10 @@
             scene.setQuality(nextQuality);
         }
 
-        const nextFps = Math.max(15, Math.min(requestedFps, adaptiveLevel >= 2 ? 30 : adaptiveLevel === 1 ? 45 : 120));
+        const nextFps = Math.max(15, Math.min(requestedFps, 120));
         if (nextFps !== currentFps) {
             currentFps = nextFps;
-            scene.setFps(nextFps);
+            if (typeof scene.setFps === "function") scene.setFps(nextFps);
         }
     };
 
@@ -376,17 +461,26 @@
         if (!settled) fail(new Error("WebWallGL scene timed out while compiling shaders or loading scene.pkg"));
     }, timeoutMs + 1500);
 
+    const stopStatsLoop = () => {
+        if (!statsTimer) return;
+        clearInterval(statsTimer);
+        statsTimer = null;
+    };
+
     const startStatsLoop = () => {
-        if (statsTimer) clearInterval(statsTimer);
+        if (statsTimer || !settled || desiredPaused || document.hidden) return;
         deadTicks = 0;
         statsTimer = setInterval(() => {
-            if (!settled || desiredPaused || document.hidden) return;
+            if (!settled || desiredPaused || document.hidden) {
+                stopStatsLoop();
+                return;
+            }
             const st = scene.stats || {};
             const running = st.running !== false;
             const fps = Math.round(Number(st.fps) || 0);
             postMsg({ type: "vw:stats", fps, running });
             if (running && fps > 0) {
-                const lowThreshold = Math.max(20, Math.min(36, requestedFps * 0.7));
+                const lowThreshold = Math.max(8, currentFps * 0.7);
                 if (fps < lowThreshold) {
                     lowFpsSamples++;
                     recoveryFpsSamples = 0;
@@ -395,7 +489,7 @@
                         lowFpsSamples = 0;
                         syncAdaptiveQuality();
                     }
-                } else if (fps >= Math.min(requestedFps * 0.9, 48)) {
+                } else if (fps >= currentFps * 0.88) {
                     recoveryFpsSamples++;
                     lowFpsSamples = 0;
                     if (recoveryFpsSamples >= 6 && adaptiveLevel > 0) {
@@ -419,6 +513,68 @@
         }, 1000);
     };
 
+    const ensureFreezeCanvas = () => {
+        if (freezeCanvas && freezeCanvas.isConnected) return freezeCanvas;
+        freezeCanvas = document.createElement("canvas");
+        freezeCanvas.setAttribute("aria-hidden", "true");
+        Object.assign(freezeCanvas.style, {
+            position: "fixed",
+            inset: "0",
+            width: "100%",
+            height: "100%",
+            pointerEvents: "none",
+            display: "none",
+            zIndex: "2"
+        });
+        (document.body || host).appendChild(freezeCanvas);
+        freezeContext = freezeCanvas.getContext("2d", { alpha: false });
+        return freezeCanvas;
+    };
+
+    const freezeCurrentFrame = () => {
+        const source = (scene && scene.canvas) || (host && host.querySelector && host.querySelector("canvas"));
+        if (!source || !source.width || !source.height) return false;
+        const canvas = ensureFreezeCanvas();
+        if (!freezeContext) freezeContext = canvas.getContext("2d", { alpha: false });
+        if (!freezeContext) return false;
+        try {
+            const width = Math.max(1, window.innerWidth || source.width);
+            const height = Math.max(1, window.innerHeight || source.height);
+            if (canvas.width !== width) canvas.width = width;
+            if (canvas.height !== height) canvas.height = height;
+            freezeContext.drawImage(source, 0, 0, width, height);
+            canvas.style.display = "block";
+            return true;
+        } catch {
+            canvas.style.display = "none";
+            return false;
+        }
+    };
+
+    const pauseScene = () => {
+        freezeCurrentFrame();
+        scene.pause();
+        syncAudioPollingState();
+        stopStatsLoop();
+    };
+
+    const resumeScene = () => {
+        scene.resume();
+        startStatsLoop();
+        syncAudioPollingState();
+        if (freezeCanvas) {
+            window.requestAnimationFrame(() => {
+                if (!desiredPaused && freezeCanvas) freezeCanvas.style.display = "none";
+            });
+        }
+    };
+
+    const syncVisibilityRuntime = () => {
+        if (document.hidden || desiredPaused) stopStatsLoop();
+        else startStatsLoop();
+        syncAudioPollingState();
+    };
+
     const sourceUrl = `${mediaBase}/${encodeURIComponent(srcSlug)}`;
     const source = ww.httpSource(sourceUrl);
 
@@ -437,34 +593,38 @@
                 // ignore unsupported property update
             }
         }
-        if (desiredPaused) {
-            scene.pause();
-        } else if (scene.paused) {
-            scene.resume();
-        }
         const width = (info && Number(info.width)) || (scene.canvas && scene.canvas.width) || 0;
         const height = (info && Number(info.height)) || (scene.canvas && scene.canvas.height) || 0;
-        const detectSoftRender = () => {
+        const getRendererCapabilities = () => {
             try {
                 const cvs = (scene && scene.canvas) || (host && host.querySelector && host.querySelector("canvas"));
-                if (!cvs || typeof cvs.getContext !== "function") return false;
+                if (!cvs || typeof cvs.getContext !== "function") return { softRender: false, renderer: "", maxTextureSize: 0 };
                 const gl = cvs.getContext("webgl2") || cvs.getContext("webgl") || cvs.getContext("experimental-webgl");
-                if (!gl) return false;
+                if (!gl) return { softRender: false, renderer: "", maxTextureSize: 0 };
                 let renderer = "";
                 try {
                     const ext = gl.getExtension("WEBGL_debug_renderer_info");
                     if (ext) renderer = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || "");
                 } catch {}
                 if (!renderer) renderer = String(gl.getParameter(gl.RENDERER) || "");
-                return /swiftshader|software|llvmpipe|softpipe|microsoft basic render|angle \(software/i.test(renderer);
+                let maxTextureSize = 0;
+                try {
+                    maxTextureSize = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) || 0;
+                } catch {}
+                return {
+                    softRender: /swiftshader|software|llvmpipe|softpipe|microsoft basic render|angle \(software/i.test(renderer),
+                    renderer,
+                    maxTextureSize
+                };
             } catch {
-                return false;
+                return { softRender: false, renderer: "", maxTextureSize: 0 };
             }
         };
         const announceReady = () => {
             if (!alive) return;
             try {
-                postEvent("ready", { width, height, softRender: detectSoftRender() });
+                const capabilities = getRendererCapabilities();
+                postEvent("ready", { width, height, ...capabilities });
                 startStatsLoop();
                 syncAudioLoop(audioUrl);
                 if (!audioUrl) syncAudioBarsVisibility(false);
@@ -473,8 +633,14 @@
             }
         };
         if (typeof window.requestAnimationFrame === "function") {
-            window.requestAnimationFrame(() => window.requestAnimationFrame(announceReady));
+            window.requestAnimationFrame(() => {
+                if (desiredPaused) pauseScene();
+                else if (scene.paused) resumeScene();
+                window.requestAnimationFrame(announceReady);
+            });
         } else {
+            if (desiredPaused) pauseScene();
+            else if (scene.paused) resumeScene();
             announceReady();
         }
     }).catch(fail);
@@ -522,8 +688,8 @@
             if (typeof data.paused === "boolean" && data.paused !== desiredPaused) {
                 desiredPaused = data.paused;
                 if (settled) {
-                    if (desiredPaused) scene.pause();
-                    else scene.resume();
+                    if (desiredPaused) pauseScene();
+                    else resumeScene();
                     scene.setVolume(desiredPaused ? 0 : currentVolume);
                 }
             }
@@ -544,6 +710,7 @@
             if (typeof data.fps === "number" && Number.isFinite(data.fps)) {
                 const nextFps = Math.max(15, Math.min(120, data.fps));
                 if (nextFps !== requestedFps) {
+                    if (Math.abs(nextFps - requestedFps) >= 5) resetAdaptiveState();
                     requestedFps = nextFps;
                     syncAdaptiveQuality();
                 }
@@ -575,6 +742,7 @@
                     nextQ.postProcessing !== requestedQuality.postProcessing
                 ) {
                     requestedQuality = nextQ;
+                    resetAdaptiveState();
                     syncAdaptiveQuality();
                 }
             }
@@ -618,6 +786,7 @@
             } catch {
                 // ignore occlusion update failure
             }
+            syncAudioPollingState();
             return;
         }
 
@@ -640,8 +809,11 @@
         }
     });
 
+    document.addEventListener("visibilitychange", syncVisibilityRuntime);
+
     window.addEventListener("pagehide", () => {
         alive = false;
+        document.removeEventListener("visibilitychange", syncVisibilityRuntime);
         stopWatchers();
         try {
             scene.destroy();

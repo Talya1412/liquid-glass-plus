@@ -42,7 +42,8 @@ export const vwState = {
         }
         localBlobUrlValue = next;
     },
-    localMeta: null as { name: string; size: number; } | null,
+    localMeta: null as { name: string; size: number; type?: string; } | null,
+    localVideoId: null as string | null,
     currentStatus: "loading" as PlaybackStatus,
     currentDetail: "Initializing",
     currentError: null as string | null,
@@ -226,9 +227,11 @@ export function getSnapshot(): StatusSnapshot {
         snapshotCache
         && snapshotCache.status === vwState.currentStatus
         && snapshotCache.detail === vwState.currentDetail
+        && snapshotCache.cachedPaused === vwState.cachedPaused
         && snapshotCache.localMeta === vwState.localMeta
         && snapshotLocalMetaSignature === localMetaSignature
         && snapshotCache.weOverride === vwState.activeWeOverride
+        && snapshotCache.weOverrideSignature === weOverrideSignature
         && snapshotWeOverrideSignature === weOverrideSignature
         && snapshotCache.weStatus === vwState.weStatusInfo
         && snapshotWeStatusSignature === weStatusSignature
@@ -255,8 +258,11 @@ export function getSnapshot(): StatusSnapshot {
     snapshotCache = {
         status: vwState.currentStatus,
         detail: vwState.currentDetail,
+        cachedPaused: vwState.cachedPaused,
+        uiSignature,
         localMeta: vwState.localMeta,
         weOverride: vwState.activeWeOverride,
+        weOverrideSignature,
         weStatus: vwState.weStatusInfo,
         activeAccentColor: vwState.activeAccentColor,
         activePropOverrides,

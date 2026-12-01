@@ -28,6 +28,7 @@ import {
 } from "./vwState";
 import {
     LIBRARY_KEY,
+    LOCAL_VIDEO_LIBRARY_PREFIX,
     LOCAL_VIDEO_KEY,
     Native,
     WE_FAVORITES_KEY,
@@ -44,6 +45,124 @@ import {
 let weWatcherInFlight = false;
 let weWatcherFailureCount = 0;
 let weWatcherBackoffUntil = 0;
+let propertySyncFrame: number | null = null;
+let propertyAccentDirty = false;
+
+export type SteamWorkshopDownloadState = "busy" | "waiting" | "downloading" | "installed";
+
+export interface SteamWorkshopDownloadInfo {
+    state: SteamWorkshopDownloadState;
+    folderPath?: string;
+}
+
+const steamWorkshopDownloadStates = new Map<string, SteamWorkshopDownloadInfo>();
+const steamWorkshopPollTimers = new Map<string, number>();
+
+function localVideoKey(id: string) {
+    return `${LOCAL_VIDEO_LIBRARY_PREFIX}${id}`;
+}
+
+function createLocalVideoId() {
+    return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+async function removeUnreferencedLocalVideo(id: string) {
+    if (vwState.localVideoId === id || vwState.libraryPresets.some(item => item.kind === "local" && item.localVideoId === id)) return;
+    await DataStore.del(localVideoKey(id));
+}
+
+function setSteamWorkshopDownloadState(id: string, info: SteamWorkshopDownloadInfo | null) {
+    const current = steamWorkshopDownloadStates.get(id);
+    if (info) {
+        if (current?.state === info.state && current.folderPath === info.folderPath) return;
+        steamWorkshopDownloadStates.set(id, info);
+    } else {
+        if (!steamWorkshopDownloadStates.has(id)) return;
+        steamWorkshopDownloadStates.delete(id);
+    }
+    notifyUi();
+}
+
+export function getSteamWorkshopDownloadStates(): Record<string, SteamWorkshopDownloadInfo> {
+    return Object.fromEntries(steamWorkshopDownloadStates.entries());
+}
+
+export function clearSteamWorkshopDownloadState(id: string) {
+    const timer = steamWorkshopPollTimers.get(id);
+    if (timer !== undefined) window.clearTimeout(timer);
+    steamWorkshopPollTimers.delete(id);
+    setSteamWorkshopDownloadState(id, null);
+}
+
+/** Polls independently from the workshop tab so tab switches do not cancel Steam auto-import. */
+export function watchSteamWorkshopDownload(id: string, title: string, customPath: string) {
+    const oldTimer = steamWorkshopPollTimers.get(id);
+    if (oldTimer !== undefined) window.clearTimeout(oldTimer);
+    setSteamWorkshopDownloadState(id, { state: "waiting" });
+
+    const poll = async (attempt: number) => {
+        if (attempt >= 120 || !Native?.getSteamWorkshopDownloadStatus) {
+            steamWorkshopPollTimers.delete(id);
+            setSteamWorkshopDownloadState(id, null);
+            return;
+        }
+        try {
+            const status = await Native.getSteamWorkshopDownloadStatus(id, customPath);
+            if (status?.status === "installed" && status.folderPath) {
+                steamWorkshopPollTimers.delete(id);
+                setSteamWorkshopDownloadState(id, { state: "installed", folderPath: status.folderPath });
+                try {
+                    if (Native.resolveWallpaperEngineMediaUrl) {
+                        const resolved = await Native.resolveWallpaperEngineMediaUrl(status.folderPath, customPath, settings.store.weMonitor);
+                        if (resolved?.ok && resolved.item) {
+                            await applyWallpaperEngineItem(resolved.item, false);
+                            showToast({
+                                text: `Applied downloaded wallpaper: ${title || resolved.item.title}`,
+                                variant: "success"
+                            });
+                        }
+                    }
+                } catch (error) {
+                    showToast({ text: String(error), variant: "critical" });
+                }
+                return;
+            }
+            if (status?.status === "downloading") setSteamWorkshopDownloadState(id, { state: "downloading" });
+        } catch {
+            // Keep polling through transient Steam helper errors.
+        }
+        const timer = window.setTimeout(() => void poll(attempt + 1), 1500);
+        steamWorkshopPollTimers.set(id, timer);
+    };
+
+    const timer = window.setTimeout(() => void poll(0), 1500);
+    steamWorkshopPollTimers.set(id, timer);
+}
+
+function queuePropertySync() {
+    if (propertySyncFrame !== null) return;
+    const flush = () => {
+        propertySyncFrame = null;
+        const merged = getEffectiveWeRawProperties();
+        if (merged) {
+            if (vwState.activeWeOverride?.isWebWallGl) {
+                postToWebFrame({ type: "vw:props", properties: merged });
+            } else if (vwState.currentActiveKind === "web") {
+                postToWebFrame({ __we: 1, op: "applyProps", props: toWireProps(merged) });
+            }
+        }
+        if (propertyAccentDirty) {
+            propertyAccentDirty = false;
+            syncDynamicAccent();
+        }
+        notifyUi();
+    };
+    if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+        propertySyncFrame = window.requestAnimationFrame(flush);
+    } else {
+        flush();
+    }
+}
 
 export function isWeFavorite(folderPath?: string): boolean {
     if (!folderPath) return false;
@@ -80,18 +199,10 @@ export function updateWePropertyValue(propKey: string, value: boolean | number |
         void DataStore.set(WE_PROP_OVERRIDES_KEY, vwState.wePropOverrides);
     }, 220);
 
-    const merged = getEffectiveWeRawProperties();
-    if (merged) {
-        if (vwState.activeWeOverride.isWebWallGl) {
-            postToWebFrame({ type: "vw:props", properties: merged });
-        } else if (vwState.currentActiveKind === "web") {
-            postToWebFrame({ __we: 1, op: "applyProps", props: toWireProps(merged) });
-        }
-    }
     if (propKey.toLowerCase() === "schemecolor") {
-        syncDynamicAccent();
+        propertyAccentDirty = true;
     }
-    notifyUi();
+    queuePropertySync();
 }
 
 export async function resetWePropertyOverrides() {
@@ -507,12 +618,38 @@ export function syncWeAutoWatcher() {
     }, 2500);
 }
 
+export function getExtraScanPathsList(): string[] {
+    const raw = String(settings.store.extraScanPaths || "");
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const part of raw.split(/[\r\n;]+/)) {
+        const clean = part.trim().replace(/^"(.*)"$/, "$1");
+        if (!clean) continue;
+        const key = clean.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(clean);
+    }
+    return out;
+}
+
+export function getLibraryScanOptions() {
+    return {
+        extraPaths: getExtraScanPathsList(),
+        crawlAllUserPaths: Boolean(settings.store.crawlAllUserPaths)
+    };
+}
+
 export async function rotateNextWeWallpaper(silent = false): Promise<boolean> {
     if (!vwState.isPluginRunning || vwState.weRotationInFlight) return false;
     vwState.weRotationInFlight = true;
     try {
         if (vwState.weLibraryCache.length === 0 && Native?.listWallpaperEngineLibrary) {
-            const res = await Native.listWallpaperEngineLibrary(settings.store.weCustomPath, settings.store.weMonitor);
+            const res = await Native.listWallpaperEngineLibrary(
+                settings.store.weCustomPath,
+                settings.store.weMonitor,
+                getLibraryScanOptions()
+            );
             if (res.ok && res.found && Array.isArray(res.items)) {
                 vwState.weLibraryCache = res.items;
             }
@@ -577,14 +714,69 @@ export async function loadStoredData() {
             vwState.localBlobUrl = null;
         }
 
-        if (stored?.blob instanceof Blob) {
-            vwState.localBlobUrl = URL.createObjectURL(stored.blob);
-            vwState.localMeta = { name: stored.name, size: stored.size };
+        let activeVideo = stored || null;
+        let activeBlob: StoredLocalVideo | null | undefined = null;
+        if (activeVideo?.blob instanceof Blob) {
+            const id = activeVideo.id || createLocalVideoId();
+            const migrated = { ...activeVideo, id };
+            try {
+                await DataStore.set(localVideoKey(id), migrated);
+                activeVideo = { id, name: migrated.name, type: migrated.type, size: migrated.size };
+                await DataStore.set(LOCAL_VIDEO_KEY, activeVideo);
+                activeBlob = migrated;
+            } catch {
+                activeVideo = stored || null;
+                activeBlob = stored ?? null;
+            }
+        }
+
+        let migratedLibrary = Array.isArray(lib) ? lib : [];
+        let libraryChanged = false;
+        const legacyLocalPresets = migratedLibrary.filter(item => item.kind === "local" && item.blob instanceof Blob);
+        for (const preset of legacyLocalPresets) {
+            const id = preset.localVideoId || createLocalVideoId();
+            try {
+                await DataStore.set(localVideoKey(id), {
+                    id,
+                    name: preset.fileName || preset.name,
+                    type: preset.blob!.type || "video/mp4",
+                    size: preset.fileSize || preset.blob!.size,
+                    blob: preset.blob
+                } satisfies StoredLocalVideo);
+            } catch {
+                continue;
+            }
+            const { blob: _blob, ...metadata } = preset;
+            migratedLibrary = migratedLibrary.map(item => item.id === preset.id ? { ...metadata, localVideoId: id } : item);
+            libraryChanged = true;
+        }
+        if (libraryChanged) {
+            try {
+                await DataStore.set(LIBRARY_KEY, migratedLibrary);
+            } catch {
+                migratedLibrary = Array.isArray(lib) ? lib : [];
+            }
+        }
+        if (!vwState.isPluginRunning || gen !== vwState.loadGeneration) return;
+
+        if (!activeBlob && activeVideo?.id) {
+            try {
+                activeBlob = await DataStore.get<StoredLocalVideo>(localVideoKey(activeVideo.id));
+            } catch {
+                activeBlob = null;
+            }
+        }
+        const activeRecord = activeBlob?.blob instanceof Blob ? activeBlob : activeVideo?.blob instanceof Blob ? activeVideo : null;
+        if (activeRecord?.blob instanceof Blob) {
+            vwState.localVideoId = activeVideo?.id || null;
+            vwState.localBlobUrl = URL.createObjectURL(activeRecord.blob);
+            vwState.localMeta = { name: activeRecord.name, size: activeRecord.size };
         } else {
+            vwState.localVideoId = null;
             vwState.localMeta = null;
         }
 
-        vwState.libraryPresets = Array.isArray(lib) ? lib : [];
+        vwState.libraryPresets = migratedLibrary;
         vwState.wePropOverrides = propOverrides && typeof propOverrides === "object" ? propOverrides : {};
 
         if (weStored?.folderPath) {
@@ -597,6 +789,7 @@ export async function loadStoredData() {
         syncSlideTimer();
         syncDynamicAccent();
     } catch {
+        vwState.localVideoId = null;
         vwState.localMeta = null;
         vwState.libraryPresets = [];
         vwState.wePropOverrides = {};
@@ -681,35 +874,60 @@ export async function loadStoredData() {
 
 export async function saveLocalVideo(file: File) {
     const gen = ++vwState.loadGeneration;
+    const id = createLocalVideoId();
     const record: StoredLocalVideo = {
+        id,
         name: file.name,
         type: file.type || "video/mp4",
         size: file.size,
         blob: file
     };
-    await DataStore.set(LOCAL_VIDEO_KEY, record);
+    const previousVideoId = vwState.localVideoId;
+    try {
+        await DataStore.set(localVideoKey(id), record);
+        await DataStore.set(LOCAL_VIDEO_KEY, { id, name: record.name, type: record.type, size: record.size });
+    } catch (error) {
+        try {
+            await DataStore.del(localVideoKey(id));
+        } catch {
+            // Preserve the original storage failure.
+        }
+        const name = error instanceof Error ? error.name : "";
+        const message = error instanceof Error ? error.message : String(error);
+        if (name === "QuotaExceededError" || /quota|storage full|database full/i.test(message)) {
+            const quotaError = new Error(`Not enough local storage for this video (${file.size} bytes). Clear saved videos or free Discord storage space and try again.`);
+            quotaError.name = "QuotaExceededError";
+            throw quotaError;
+        }
+        throw error;
+    }
     if (!vwState.isPluginRunning || gen !== vwState.loadGeneration) return;
 
     await clearWeOverride(true);
     if (vwState.localBlobUrl) URL.revokeObjectURL(vwState.localBlobUrl);
     vwState.localBlobUrl = URL.createObjectURL(file);
-    vwState.localMeta = { name: file.name, size: file.size };
+    vwState.localVideoId = id;
+    vwState.localMeta = { name: file.name, size: file.size, type: file.type || record.type };
+    if (previousVideoId) await removeUnreferencedLocalVideo(previousVideoId);
     vwState.activePresetId = null;
     apply();
-    showToast({ text: `Loaded local video: ${file.name}`, variant: "success" });
+    showToast({ text: `Loaded local media: ${file.name}`, variant: "success" });
 }
 
 export async function clearLocalVideo() {
     vwState.loadGeneration++;
+    const previousVideoId = vwState.localVideoId;
     await DataStore.del(LOCAL_VIDEO_KEY);
     await clearWeOverride(true);
     if (vwState.localBlobUrl) {
         URL.revokeObjectURL(vwState.localBlobUrl);
         vwState.localBlobUrl = null;
     }
+    vwState.localVideoId = null;
     vwState.localMeta = null;
     vwState.activePresetId = null;
     apply();
+    if (previousVideoId) await removeUnreferencedLocalVideo(previousVideoId);
     showToast({ text: "Switched back to remote Video URL", variant: "default" });
 }
 
@@ -719,8 +937,17 @@ export async function saveCurrentToLibrary(customName: string) {
 
     let preset: LibraryPreset;
     if (isLocal) {
-        const stored = await DataStore.get<StoredLocalVideo>(LOCAL_VIDEO_KEY);
-        if (!stored?.blob) {
+        let storedRef = await DataStore.get<StoredLocalVideo>(LOCAL_VIDEO_KEY);
+        if (!storedRef?.id && storedRef?.blob instanceof Blob) {
+            const id = createLocalVideoId();
+            const record = { ...storedRef, id };
+            await DataStore.set(localVideoKey(id), record);
+            storedRef = { id, name: record.name, type: record.type, size: record.size };
+            await DataStore.set(LOCAL_VIDEO_KEY, storedRef);
+            vwState.localVideoId = id;
+        }
+        const stored = storedRef?.id ? await DataStore.get<StoredLocalVideo>(localVideoKey(storedRef.id)) : null;
+        if (!storedRef?.id || !(stored?.blob instanceof Blob)) {
             showToast({ text: "Local video data unavailable", variant: "critical" });
             return;
         }
@@ -730,7 +957,7 @@ export async function saveCurrentToLibrary(customName: string) {
             kind: "local",
             fileName: stored.name,
             fileSize: stored.size,
-            blob: stored.blob,
+            localVideoId: storedRef.id,
             filters: captureFilters(),
             createdAt: Date.now()
         };
@@ -768,24 +995,41 @@ export async function activateLibraryPreset(preset: LibraryPreset) {
     await clearWeOverride(true);
     applyFilterValues(preset.filters);
 
-    if (preset.kind === "local" && preset.blob instanceof Blob) {
-        const record: StoredLocalVideo = {
-            name: preset.fileName || preset.name,
-            type: preset.blob.type || "video/mp4",
-            size: preset.fileSize || preset.blob.size,
-            blob: preset.blob
-        };
-        await DataStore.set(LOCAL_VIDEO_KEY, record);
+    if (preset.kind === "local") {
+        let videoId = preset.localVideoId;
+        let stored = videoId ? await DataStore.get<StoredLocalVideo>(localVideoKey(videoId)) : null;
+        if ((!stored || !(stored.blob instanceof Blob)) && preset.blob instanceof Blob) {
+            videoId = videoId || createLocalVideoId();
+            stored = {
+                id: videoId,
+                name: preset.fileName || preset.name,
+                type: preset.blob.type || "video/mp4",
+                size: preset.fileSize || preset.blob.size,
+                blob: preset.blob
+            };
+            await DataStore.set(localVideoKey(videoId), stored);
+        }
+        if (!videoId || !(stored?.blob instanceof Blob)) {
+            showToast({ text: "Local video data unavailable", variant: "critical" });
+            return;
+        }
+        const previousVideoId = vwState.localVideoId;
+        await DataStore.set(LOCAL_VIDEO_KEY, { id: videoId, name: stored.name, type: stored.type, size: stored.size });
         if (vwState.localBlobUrl) URL.revokeObjectURL(vwState.localBlobUrl);
-        vwState.localBlobUrl = URL.createObjectURL(preset.blob);
-        vwState.localMeta = { name: record.name, size: record.size };
+        vwState.localBlobUrl = URL.createObjectURL(stored.blob);
+        vwState.localVideoId = videoId;
+        vwState.localMeta = { name: stored.name, size: stored.size };
+        if (previousVideoId && previousVideoId !== videoId) await removeUnreferencedLocalVideo(previousVideoId);
     } else {
+        const previousVideoId = vwState.localVideoId;
         await DataStore.del(LOCAL_VIDEO_KEY);
         if (vwState.localBlobUrl) {
             URL.revokeObjectURL(vwState.localBlobUrl);
             vwState.localBlobUrl = null;
         }
+        vwState.localVideoId = null;
         vwState.localMeta = null;
+        if (previousVideoId) await removeUnreferencedLocalVideo(previousVideoId);
         if (preset.url) settings.store.videoUrl = preset.url;
         settings.store.lightVideoUrl = preset.lightUrl || "";
     }
@@ -796,11 +1040,13 @@ export async function activateLibraryPreset(preset: LibraryPreset) {
 }
 
 export async function deleteLibraryPreset(id: string) {
+    const deleted = vwState.libraryPresets.find(item => item.id === id);
     const next = vwState.libraryPresets.filter(item => item.id !== id);
     await DataStore.set(LIBRARY_KEY, next);
     vwState.libraryPresets = next;
     if (vwState.activePresetId === id) vwState.activePresetId = null;
     notifyUi();
+    if (deleted?.localVideoId) await removeUnreferencedLocalVideo(deleted.localVideoId);
 }
 
 export function exportUrlPresets() {
@@ -893,15 +1139,20 @@ export async function checkPluginUpdate(silent = false, force = false) {
     }
 }
 
-export async function installPluginUpdate(autoTriggered = false) {
+export async function installPluginUpdate(autoTriggered = false, targetTag?: string) {
     if (!Native?.installVideoWallpaperUpdate || vwState.updateInProgress) return false;
     vwState.updateInProgress = true;
     notifyUi();
-    if (autoTriggered) {
-        showToast({ text: "Downloading VideoWallpaper update & rebuilding Equicord...", variant: "default" });
+    if (autoTriggered || targetTag) {
+        showToast({
+            text: targetTag
+                ? `Switching to ${targetTag} & rebuilding Equicord...`
+                : "Downloading VideoWallpaper update & rebuilding Equicord...",
+            variant: "default"
+        });
     }
     try {
-        const res = await Native.installVideoWallpaperUpdate(VW_PLUGIN_VERSION, settings.store.equicordDir);
+        const res = await Native.installVideoWallpaperUpdate(VW_PLUGIN_VERSION, settings.store.equicordDir, targetTag);
         if (res?.ok) {
             showToast({ text: res.message || "Update started. Discord will restart shortly.", variant: "success" });
             return true;
