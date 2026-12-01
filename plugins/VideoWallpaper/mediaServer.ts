@@ -73,6 +73,11 @@ const WEB_MIME_TYPES: Record<string, string> = {
     ".h": "text/plain; charset=utf-8"
 };
 
+export function clearMediaServerCaches() {
+    webHtmlCache.clear();
+    weAssetsNamesCache = null;
+}
+
 export function registerAllowedRoots(roots: string[]) {
     for (const root of roots) {
         if (!root) continue;
@@ -596,7 +601,14 @@ async function handleStreamRequest(req: http.IncomingMessage, res: http.ServerRe
                 res.end("Not found");
                 return;
             }
-            const stat = fs.statSync(targetPath);
+            let stat: fs.Stats;
+            try {
+                stat = fs.statSync(targetPath);
+            } catch {
+                res.writeHead(404);
+                res.end("Not found");
+                return;
+            }
             if (!stat.isFile()) {
                 res.writeHead(404);
                 res.end("Not a file");
@@ -628,7 +640,14 @@ async function handleStreamRequest(req: http.IncomingMessage, res: http.ServerRe
                 return;
             }
 
-            const stat = fs.statSync(pkgPath);
+            let stat: fs.Stats;
+            try {
+                stat = fs.statSync(pkgPath);
+            } catch {
+                res.writeHead(404);
+                res.end("Not found");
+                return;
+            }
             const etag = `W/"pkg-${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}-${entryName.length}"`;
 
             if (kind === "raw") {

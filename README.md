@@ -72,7 +72,7 @@
     <td width="50%" valign="top">
 
 ### VideoWallpaper Plugin (`plugins/VideoWallpaper/`)
-- **Unified VideoWallpaper Studio in Equicord Settings & Plugin Modal**: Registers a dedicated **VideoWallpaper** tab right inside **Equicord Settings** (matching **Plugins -> VideoWallpaper**) with 5 synchronized tabs: **Wallpaper Engine** library (tags, monitor picker, Explorer folder open), **Steam Workshop** online browser/downloader, live **Properties**, **Looks & Library**, and inline **Engine & Optics** studio settings.
+- **Unified VideoWallpaper Studio in Equicord Settings & Plugin Modal**: Registers a dedicated **VideoWallpaper** tab right inside **Equicord Settings** (matching **Plugins -> VideoWallpaper**) with 5 synchronized tabs: **Wallpaper Engine** library (favorites star & rotation filter, tags, monitor picker, **Desktop WE** sync CLI, Explorer folder open), **Steam Workshop** online browser/downloader (category tags, CDN/Steam subscribe auto-import, managed uninstall), live **Properties**, **Looks & Library**, and inline **Engine & Optics** studio settings with cache diagnostics (`Clear Cache` + `Restart WASAPI`).
 - **Direct Steam Workshop Browse & Download (App `431960`)**: Search Steam Workshop (`Trending` / `Top Rated` / `Most Subscribed` / `Newest`) or paste any Workshop ID / URL inside Discord. Downloads direct Steam CDN assets immediately or launches `steam://url/CommunityFilePage/<id>` and auto-imports + applies the wallpaper once Steam finishes subscribing.
 - **Live WebGL, Video, GIF & Web Scenes**: Runs Steam Wallpaper Engine `scene.pkg` / `scene.json` wallpapers interactively via **WebWallGL v3.1.1**, preserving click pulses (`>= 20ms`), mouse wheels, and smart focus handback.
 - **Hybrid Rust Core**:

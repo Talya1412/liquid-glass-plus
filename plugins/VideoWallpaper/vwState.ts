@@ -65,6 +65,7 @@ export const vwState = {
     lastOcclusionActive: false,
     lastMediaSignature: "",
     weLibraryCache: [] as WallpaperEngineItem[],
+    weFavorites: new Set<string>(),
     weRotationTimer: null as number | null,
     weRotationInFlight: false,
     activeSlideIndex: 0,

@@ -543,3 +543,44 @@ export function writeWallpaperSnapshot(cacheKey = "", dataUrl = ""): boolean {
         return false;
     }
 }
+
+export function getSnapshotCacheStats(): { snapshotCount: number; snapshotBytes: number; } {
+    const dir = getSnapshotCacheDir();
+    if (!dir || !fs.existsSync(dir)) return { snapshotCount: 0, snapshotBytes: 0 };
+    let snapshotCount = 0;
+    let snapshotBytes = 0;
+    try {
+        for (const name of fs.readdirSync(dir)) {
+            if (!name.endsWith("_gpu.jpg")) continue;
+            const st = fs.statSync(path.join(dir, name));
+            if (st.isFile()) {
+                snapshotCount++;
+                snapshotBytes += st.size;
+            }
+        }
+    } catch {
+        // ignore read error
+    }
+    return { snapshotCount, snapshotBytes };
+}
+
+export function clearSnapshotDiskAndLensCache(): number {
+    sdfLensCache.clear();
+    const dir = getSnapshotCacheDir();
+    if (!dir || !fs.existsSync(dir)) return 0;
+    let removed = 0;
+    try {
+        for (const name of fs.readdirSync(dir)) {
+            if (!name.endsWith("_gpu.jpg")) continue;
+            try {
+                fs.unlinkSync(path.join(dir, name));
+                removed++;
+            } catch {
+                // ignore locked file
+            }
+        }
+    } catch {
+        // ignore read error
+    }
+    return removed;
+}

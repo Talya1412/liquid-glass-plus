@@ -884,24 +884,71 @@ export async function resolveWeMediaByPath(
     }
 }
 
+async function resolveAllowedWeFolder(folderPath: string, customPath?: string) {
+    if (!folderPath || !fs.existsSync(folderPath)) {
+        return { ok: false as const, error: "Wallpaper folder not found." };
+    }
+    const resolved = path.resolve(folderPath);
+    const discovered = await discoverPaths(customPath);
+    const allowed = discovered?.allowedRoots || [];
+    const isAllowed = allowed.some(root => {
+        const nr = path.resolve(root);
+        const rel = path.relative(nr, resolved);
+        return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+    });
+    if (!isAllowed) {
+        return { ok: false as const, error: "Path outside discovered Wallpaper Engine directories." };
+    }
+    return { ok: true as const, resolved, discovered };
+}
+
+export async function applyToDesktopWallpaperEngine(folderPath: string, customPath?: string): Promise<{ ok: boolean; error?: string; }> {
+    try {
+        const check = await resolveAllowedWeFolder(folderPath, customPath);
+        if (!check.ok) return { ok: false, error: check.error };
+        const { resolved, discovered } = check;
+        if (!discovered?.installDir) {
+            return { ok: false, error: "Wallpaper Engine install folder not found." };
+        }
+
+        const exe64 = path.join(discovered.installDir, "wallpaper64.exe");
+        const exe32 = path.join(discovered.installDir, "wallpaper32.exe");
+        const exePath = fs.existsSync(exe64) ? exe64 : (fs.existsSync(exe32) ? exe32 : "");
+        if (!exePath) {
+            return { ok: false, error: "wallpaper64.exe / wallpaper32.exe not found." };
+        }
+
+        const projectJson = path.join(resolved, "project.json");
+        let targetFile = fs.existsSync(projectJson) ? projectJson : "";
+        if (!targetFile) {
+            for (const f of fs.readdirSync(resolved)) {
+                const ext = path.extname(f).toLowerCase();
+                if (VIDEO_EXTS.has(ext) || IMAGE_EXTS.has(ext) || f.toLowerCase() === "index.html") {
+                    targetFile = path.join(resolved, f);
+                    break;
+                }
+            }
+        }
+        if (!targetFile) {
+            return { ok: false, error: "No launchable project.json or media file in folder." };
+        }
+
+        await execFileAsync(exePath, ["-control", "openWallpaper", "-file", targetFile], {
+            windowsHide: true,
+            timeout: 8000
+        });
+        return { ok: true };
+    } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+}
+
 export async function openWeItemFolder(folderPath: string, customPath?: string): Promise<{ ok: boolean; error?: string; }> {
     try {
-        if (!folderPath || !fs.existsSync(folderPath)) {
-            return { ok: false, error: "Wallpaper folder not found." };
-        }
-        const resolved = path.resolve(folderPath);
-        const discovered = await discoverPaths(customPath);
-        const allowed = discovered?.allowedRoots || [];
-        const isAllowed = allowed.some(root => {
-            const nr = path.resolve(root);
-            const rel = path.relative(nr, resolved);
-            return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
-        });
-        if (!isAllowed) {
-            return { ok: false, error: "Path outside discovered Wallpaper Engine directories." };
-        }
+        const check = await resolveAllowedWeFolder(folderPath, customPath);
+        if (!check.ok) return { ok: false, error: check.error };
         const { shell } = await import("electron");
-        const errMsg = await shell.openPath(resolved);
+        const errMsg = await shell.openPath(check.resolved);
         return errMsg ? { ok: false, error: errMsg } : { ok: true };
     } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : String(err) };

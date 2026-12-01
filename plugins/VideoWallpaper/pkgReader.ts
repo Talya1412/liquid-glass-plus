@@ -428,3 +428,11 @@ export function checkAnimatedGif(filePath: string): boolean {
     setBoundedCache(animatedGifCache, key, false, 512);
     return false;
 }
+
+export function clearPkgReaderCaches(): void {
+    animatedGifCache.clear();
+    decodedPngCache.clear();
+    sceneAssetCache.clear();
+    sceneAudioCache.clear();
+    pkgHeaderCache.clear();
+}

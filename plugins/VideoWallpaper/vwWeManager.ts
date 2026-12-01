@@ -30,6 +30,7 @@ import {
     LIBRARY_KEY,
     LOCAL_VIDEO_KEY,
     Native,
+    WE_FAVORITES_KEY,
     WE_PROP_OVERRIDES_KEY,
     WE_SYNC_KEY,
     type ExportablePreset,
@@ -38,6 +39,27 @@ import {
     type StoredLocalVideo,
     type StoredWeOverride
 } from "./vwTypes";
+
+export function isWeFavorite(folderPath?: string): boolean {
+    if (!folderPath) return false;
+    return vwState.weFavorites.has(folderPath.toLowerCase());
+}
+
+export function toggleWeFavorite(folderPath: string, title?: string) {
+    if (!folderPath) return;
+    const key = folderPath.toLowerCase();
+    const added = !vwState.weFavorites.has(key);
+    if (added) vwState.weFavorites.add(key);
+    else vwState.weFavorites.delete(key);
+    void DataStore.set(WE_FAVORITES_KEY, [...vwState.weFavorites]);
+    notifyUi();
+    showToast({
+        text: added
+            ? `Added to WE favorites: ${title || folderPath}`
+            : `Removed from WE favorites: ${title || folderPath}`,
+        variant: "default"
+    });
+}
 
 export function updateWePropertyValue(propKey: string, value: boolean | number | string) {
     if (!vwState.activeWeOverride) return;
@@ -451,7 +473,11 @@ export async function rotateNextWeWallpaper(silent = false): Promise<boolean> {
                 vwState.weLibraryCache = res.items;
             }
         }
-        const candidates = vwState.weLibraryCache.filter(it => it.mediaKind !== "unsupported");
+        const allCandidates = vwState.weLibraryCache.filter(it => it.mediaKind !== "unsupported");
+        const favPool = settings.store.weRotationFavoritesOnly && vwState.weFavorites.size > 0
+            ? allCandidates.filter(it => vwState.weFavorites.has(it.folderPath.toLowerCase()))
+            : [];
+        const candidates = favPool.length > 0 ? favPool : allCandidates;
         if (candidates.length === 0) {
             if (!silent) showToast({ text: "No playable Wallpaper Engine wallpapers found to rotate", variant: "default" });
             return false;
@@ -490,13 +516,15 @@ export function syncWeRotationTimer() {
 export async function loadStoredData() {
     const gen = ++vwState.loadGeneration;
     try {
-        const [stored, lib, weStored, propOverrides] = await Promise.all([
+        const [stored, lib, weStored, propOverrides, favList] = await Promise.all([
             DataStore.get<StoredLocalVideo>(LOCAL_VIDEO_KEY),
             DataStore.get<LibraryPreset[]>(LIBRARY_KEY),
             DataStore.get<StoredWeOverride>(WE_SYNC_KEY),
-            DataStore.get<Record<string, Record<string, boolean | number | string>>>(WE_PROP_OVERRIDES_KEY)
+            DataStore.get<Record<string, Record<string, boolean | number | string>>>(WE_PROP_OVERRIDES_KEY),
+            DataStore.get<string[]>(WE_FAVORITES_KEY)
         ]);
         if (!vwState.isPluginRunning || gen !== vwState.loadGeneration) return;
+        vwState.weFavorites = new Set(Array.isArray(favList) ? favList.map(x => String(x).toLowerCase()) : []);
 
         if (vwState.localBlobUrl) {
             URL.revokeObjectURL(vwState.localBlobUrl);

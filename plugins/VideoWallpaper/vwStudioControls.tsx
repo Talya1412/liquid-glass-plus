@@ -167,6 +167,26 @@ export function EngineSettingsTab({ t, s, snap }: { t: TranslateFn; s: any; snap
         { label: t("Auto (Primary Monitor)", "T\u1EF1 \u0111\u1ED9ng (M\u00E0n ch\u00EDnh)"), value: "auto" },
         ...monitors.map(m => ({ label: m, value: m }))
     ];
+    const [cacheInfo, setCacheInfo] = React.useState<{
+        snapshotCount: number;
+        snapshotBytes: number;
+        workshopCount: number;
+        workshopBytes: number;
+    } | null>(null);
+
+    const refreshCacheInfo = React.useCallback(async () => {
+        if (!Native?.getVideoWallpaperCacheInfo) return;
+        try {
+            const info = await Native.getVideoWallpaperCacheInfo();
+            if (info) setCacheInfo(info);
+        } catch {
+            // ignore cache stat failure
+        }
+    }, []);
+
+    React.useEffect(() => {
+        void refreshCacheInfo();
+    }, [refreshCacheInfo]);
 
     return (
         <div className="vc-vw-surface">
@@ -357,6 +377,12 @@ export function EngineSettingsTab({ t, s, snap }: { t: TranslateFn; s: any; snap
                     checked={Boolean(s.weRotationShuffle)}
                     onToggle={v => { settings.store.weRotationShuffle = v; }}
                 />
+                <ToggleCard
+                    label={t("Rotate Favorites Only", "Ch\u1EC9 xoay trong M\u1EE5c Y\u00EAu th\u00EDch")}
+                    desc={t("Cycle only across wallpapers starred in your library.", "Ch\u1EC9 \u0111\u1ED5i lu\u00E2n phi\u00EAn gi\u1EEFa c\u00E1c h\u00ECnh n\u1EC1n b\u1EA1n \u0111\u00E3 g\u1EAFn sao \u2605.")}
+                    checked={Boolean(s.weRotationFavoritesOnly)}
+                    onToggle={v => { settings.store.weRotationFavoritesOnly = v; }}
+                />
                 <SelectCard
                     label={t("WebGL Frame Rate", "Gi\u1EDBi h\u1EA1n FPS WebGL")}
                     desc={t("Frame rate cap for interactive scenes.", "Gi\u1EDBi h\u1EA1n FPS cho scene WebGL t\u01B0\u01A1ng t\u00E1c.")}
@@ -478,6 +504,49 @@ export function EngineSettingsTab({ t, s, snap }: { t: TranslateFn; s: any; snap
                     onChange={v => { settings.store.weCustomPath = v; syncWeAutoWatcher(); }}
                 />
             </div>
+
+            <div className="vc-vw-section-header">
+                <span className="vc-vw-section-label">
+                    {t("Cache & Runtime Diagnostics", "B\u1ED9 nh\u1EDB \u0111\u1EC7m & Ch\u1EA9n \u0111o\u00E1n Runtime")}
+                </span>
+            </div>
+
+            <div className="vc-vw-perf-bar">
+                <span className="vc-vw-subcopy">
+                    {cacheInfo
+                        ? `${t("GPU Snapshots", "\u1EA2nh \u0111\u1EC7m GPU")}: ${cacheInfo.snapshotCount} (${formatBytes(cacheInfo.snapshotBytes)}) | ${t("Workshop Downloads", "T\u1EA3i Workshop")}: ${cacheInfo.workshopCount} (${formatBytes(cacheInfo.workshopBytes)})`
+                        : t("Checking cache usage...", "\u0110ang ki\u1EC3m tra dung l\u01B0\u1EE3ng \u0111\u1EC7m...")}
+                </span>
+                <div className="vc-vw-actions">
+                    <Button
+                        variant="secondary"
+                        size="xs"
+                        onClick={() => {
+                            if (!Native?.clearVideoWallpaperCache) return;
+                            void Native.clearVideoWallpaperCache().then(r => {
+                                showToast({
+                                    text: `${t("Cleared decoded & snapshot cache", "\u0110\u00E3 d\u1ECDn s\u1EA1ch b\u1ED9 nh\u1EDB \u0111\u1EC7m")} (${r?.snapshotsRemoved ?? 0})`,
+                                    variant: "success"
+                                });
+                                void refreshCacheInfo();
+                            });
+                        }}
+                    >
+                        {t("Clear Cache", "D\u1ECDn Cache")}
+                    </Button>
+                    <Button
+                        variant="secondary"
+                        size="xs"
+                        onClick={() => {
+                            void syncAudioSidecarState(true).then(() => {
+                                showToast({ text: t("Refreshed WASAPI audio sidecar", "\u0110\u00E3 l\u00E0m m\u1EDBi WASAPI sidecar"), variant: "default" });
+                            });
+                        }}
+                    >
+                        {t("Restart WASAPI Audio", "Kh\u1EDFi \u0111\u1ED9ng l\u1EA1i WASAPI")}
+                    </Button>
+                </div>
+            </div>
         </div>
     );
 }
@@ -494,6 +563,7 @@ export function SteamWorkshopTab({
 }) {
     const [query, setQuery] = React.useState("");
     const [sort, setSort] = React.useState<SteamWorkshopSort>("trend");
+    const [wsTag, setWsTag] = React.useState("");
     const [page, setPage] = React.useState(1);
     const [loading, setLoading] = React.useState(false);
     const [items, setItems] = React.useState<SteamWorkshopItem[]>([]);
@@ -502,7 +572,7 @@ export function SteamWorkshopTab({
     const pollTimersRef = React.useRef<Record<string, number>>({});
     const loadedOnceRef = React.useRef(false);
 
-    const runSearch = React.useCallback(async (targetPage = page, targetSort = sort) => {
+    const runSearch = React.useCallback(async (targetPage = page, targetSort = sort, targetTag = wsTag) => {
         if (!Native?.browseSteamWorkshop) {
             setErrorMsg(t("Native bridge unavailable (rebuild Equicord Desktop).", "Native bridge kh\u00F4ng kh\u1EA3 d\u1EE5ng (c\u1EA7n build l\u1EA1i Equicord Desktop)."));
             return;
@@ -510,7 +580,7 @@ export function SteamWorkshopTab({
         setLoading(true);
         setErrorMsg("");
         try {
-            const res = await Native.browseSteamWorkshop(query, targetSort, targetPage, s.weCustomPath);
+            const res = await Native.browseSteamWorkshop(query, targetSort, targetPage, s.weCustomPath, targetTag);
             if (!res?.ok) {
                 setErrorMsg(res?.error || t("Failed to reach Steam Workshop.", "Kh\u00F4ng k\u1EBFt n\u1ED1i \u0111\u01B0\u1EE3c Steam Workshop."));
             } else {
@@ -522,7 +592,7 @@ export function SteamWorkshopTab({
         } finally {
             setLoading(false);
         }
-    }, [query, sort, page, s.weCustomPath, t]);
+    }, [query, sort, wsTag, page, s.weCustomPath, t]);
 
     React.useEffect(() => {
         if (!loadedOnceRef.current) {
@@ -665,16 +735,43 @@ export function SteamWorkshopTab({
                             data-active={sort === val}
                             onClick={() => {
                                 setSort(val);
-                                void runSearch(1, val);
+                                void runSearch(1, val, wsTag);
                             }}
                         >
                             {lbl}
                         </button>
                     ))}
                 </div>
-                <Button variant="primary" size="xs" onClick={() => void runSearch(1, sort)}>
+                <Button variant="primary" size="xs" onClick={() => void runSearch(1, sort, wsTag)}>
                     {loading ? "..." : t("Search", "T\u00ECm")}
                 </Button>
+            </div>
+
+            <div className="vc-vw-tag-row">
+                {([
+                    ["", t("All Types", "M\u1ECDi lo\u1EA1i")],
+                    ["Scene", "Scene"],
+                    ["Video", "Video"],
+                    ["Web", "Web"],
+                    ["3840 x 2160", "4K"],
+                    ["Audio responsive", t("Audio Responsive", "Nh\u1EA3y theo nh\u1EA1c")],
+                    ["Anime", "Anime"],
+                    ["Cyberpunk", "Cyberpunk"]
+                ] as const).map(([tagVal, tagLbl]) => (
+                    <button
+                        key={tagLbl}
+                        type="button"
+                        className="vc-vw-tag-chip"
+                        data-active={wsTag === tagVal}
+                        onClick={() => {
+                            const nextTag = wsTag === tagVal ? "" : tagVal;
+                            setWsTag(nextTag);
+                            void runSearch(1, sort, nextTag);
+                        }}
+                    >
+                        {tagLbl}
+                    </button>
+                ))}
             </div>
 
             {errorMsg && <div className="vc-vw-empty-box"><span>{errorMsg}</span></div>}
@@ -683,6 +780,7 @@ export function SteamWorkshopTab({
                 <div className="vc-vw-we-grid vc-vw-scroll">
                     {items.map(item => {
                         const state = dlState[item.id];
+                        const isManagedLocal = Boolean(item.isInstalled && item.localFolder?.toLowerCase().includes("videowallpaper"));
                         const btnLabel = item.isInstalled
                             ? t("Apply", "\u00C1p d\u1EE5ng")
                             : state === "busy"
@@ -698,7 +796,7 @@ export function SteamWorkshopTab({
                             <div key={item.id} className="vc-vw-ws-card" data-installed={item.isInstalled}>
                                 <div className="vc-vw-we-thumb-wrap">
                                     {item.previewUrl && (
-                                        <img className="vc-vw-we-thumb" src={item.previewUrl} alt="" loading="lazy" />
+                                        <img className="vc-vw-we-thumb" src={item.previewUrl} alt="" loading="lazy" decoding="async" />
                                     )}
                                     <span className="vc-vw-we-kind" data-kind={item.weType === "video" ? "video" : item.weType === "web" ? "web" : "image"}>
                                         {item.isInstalled ? t("SAVED", "\u0110\u00C3 C\u00D3") : item.weType.toUpperCase()}
@@ -717,6 +815,25 @@ export function SteamWorkshopTab({
                                         >
                                             {btnLabel}
                                         </Button>
+                                        {isManagedLocal && (
+                                            <Button
+                                                variant="dangerSecondary"
+                                                size="xs"
+                                                onClick={() => {
+                                                    if (!Native?.deleteDownloadedWorkshopItem) return;
+                                                    void Native.deleteDownloadedWorkshopItem(item.id).then(r => {
+                                                        if (r?.ok) {
+                                                            setItems(prev => prev.map(x => (x.id === item.id ? { ...x, isInstalled: false, localFolder: undefined } : x)));
+                                                            void onLibraryUpdated();
+                                                        } else if (r?.error) {
+                                                            showToast({ text: r.error, variant: "critical" });
+                                                        }
+                                                    });
+                                                }}
+                                            >
+                                                x
+                                            </Button>
+                                        )}
                                     </div>
                                 </div>
                             </div>
@@ -732,11 +849,11 @@ export function SteamWorkshopTab({
             )}
 
             <div className="vc-vw-we-toolbar">
-                <Button variant="secondary" size="xs" onClick={() => { if (page > 1) void runSearch(page - 1, sort); }}>
+                <Button variant="secondary" size="xs" onClick={() => { if (page > 1) void runSearch(page - 1, sort, wsTag); }}>
                     {t("Prev Page", "Trang tr\u01B0\u1EDBc")}
                 </Button>
                 <span className="vc-vw-subcopy">{t("Page", "Trang")} {page}</span>
-                <Button variant="secondary" size="xs" onClick={() => void runSearch(page + 1, sort)}>
+                <Button variant="secondary" size="xs" onClick={() => void runSearch(page + 1, sort, wsTag)}>
                     {t("Next Page", "Trang sau")}
                 </Button>
             </div>

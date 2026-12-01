@@ -22,6 +22,7 @@ export const LOCAL_VIDEO_KEY = "VideoWallpaper_localVideo";
 export const LIBRARY_KEY = "VideoWallpaper_library";
 export const WE_SYNC_KEY = "VideoWallpaper_weOverride";
 export const WE_PROP_OVERRIDES_KEY = "VideoWallpaper_wePropertyOverrides";
+export const WE_FAVORITES_KEY = "VideoWallpaper_weFavorites";
 
 export const DEFAULT_VIDEO_URL = "https://v1.pinimg.com/videos/iht/expMp4/45/da/55/45da55b6bb1e2758e51fb1c9446d8a8e_720w.mp4";
 export const REPO_URL = "https://github.com/Talya1412/liquid-glass-plus";

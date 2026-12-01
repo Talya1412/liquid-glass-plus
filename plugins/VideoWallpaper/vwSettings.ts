@@ -364,6 +364,11 @@ export const settings = definePluginSettings({
         description: "Pick random non-repeating wallpapers when auto-rotating",
         default: true
     },
+    weRotationFavoritesOnly: {
+        type: OptionType.BOOLEAN,
+        description: "Rotate only across starred Wallpaper Engine favorites (when available)",
+        default: false
+    },
     parallaxDepth: {
         type: OptionType.SLIDER,
         description: "Subtle 3D mouse-driven depth parallax for background wallpapers (0 = off, best GPU performance)",

@@ -2,6 +2,15 @@
 
 [English](CHANGELOG.md) • **Tiếng Việt**
 
+## v2.13.0 — Tối ưu Toàn diện, Mục Yêu thích WE, Đồng bộ Ra Desktop & Quản lý Cache
+- **Mục Yêu thích & Đồng bộ ra Desktop WE (`vwWeManager.ts`, `vwControlDeck.tsx`, `weDiscovery.ts`, `native.ts`)**:
+  - Thêm ghim sao Yêu thích (`WE_FAVORITES_KEY`) trên từng thẻ hình nền, bộ lọc **Yêu thích** ưu tiên đầu danh sách và tùy chọn **`weRotationFavoritesOnly`** chỉ xoay vòng các hình nền đã gắn sao (Việt hóa đầy đủ).
+  - Thêm nút **`Ra Desktop`** 1 chạm gọi CLI chính thức `wallpaper64.exe`/`wallpaper32.exe -control openWallpaper` để áp dụng thẳng hình nền đang dùng từ Discord ra màn hình Windows Desktop.
+- **Nâng cấp Steam Workshop & Chẩn đoán Cache (`workshopBridge.ts`, `vwStudioControls.tsx`, `mediaServer.ts`, `pkgReader.ts`, `texCodec.ts`)**:
+  - Thêm chip lọc thể loại Steam Workshop (`Scene`, `Video`, `Web`, `4K`, `Nhảy theo nhạc`, `Anime`, `Cyberpunk`) và nút gỡ bỏ an toàn các gói đã tải trong thư mục quản lý (`deleteDownloadedWorkshopItem`).
+  - Thêm thanh **Bộ nhớ đệm & Chẩn đoán Runtime** hiển thị dung lượng cache snapshot GPU + thư mục tải Workshop, nút **`Dọn Cache`** và **`Khởi động lại WASAPI`**.
+  - Thêm `decoding="async"` cho toàn bộ ảnh thu nhỏ trong lưới Workshop/Steam, bắt lỗi an toàn file bị xóa trên `mediaServer.ts` (trả `404` thay vì `500`), và tối ưu Quick Switcher / `.vc-addon-card` trong `LiquidGlass-Plus.theme.css` & `QuickCSS-Snippet.css` (`@version 2.13.0`).
+
 ## v2.12.0 — Duyệt & Tải Steam Workshop trực tiếp, Sửa Flicker khi Cuộn & Đồng bộ Tên VideoWallpaper
 - **Tích hợp tải Steam Workshop trực tiếp (`plugins/VideoWallpaper/workshopBridge.ts`, `vwStudioControls.tsx`, `native.ts`)**:
   - Thêm tab **Tải Steam Workshop** (`App 431960`) hỗ trợ tìm từ khóa, lọc (`Thịnh hành`, `Top đánh giá`, `Phổ biến`, `Mới nhất`), chuyển trang và dán thẳng ID / URL Steam Workshop.

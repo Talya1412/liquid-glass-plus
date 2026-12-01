@@ -72,7 +72,7 @@
     <td width="50%" valign="top">
 
 ### Plugin VideoWallpaper (`plugins/VideoWallpaper/`)
-- **VideoWallpaper Studio đồng nhất trong Equicord Settings & Plugin Modal**: Tích hợp tab **VideoWallpaper** chuyên biệt ngay dưới mục **Equicord Settings** (đồng nhất tên gọi & giao diện 5 tab với **Plugins -> VideoWallpaper**): thư viện **Wallpaper Engine** (lọc tag, đổi màn hình, mở thư mục), duyệt/tải **Steam Workshop**, **Thuộc tính** live, **Bộ lọc & Thư viện**, và **Cấu hình & Quang học**.
+- **VideoWallpaper Studio đồng nhất trong Equicord Settings & Plugin Modal**: Tích hợp tab **VideoWallpaper** chuyên biệt ngay dưới mục **Equicord Settings** (đồng nhất tên gọi & giao diện 5 tab với **Plugins -> VideoWallpaper**): thư viện **Wallpaper Engine** (gắn sao Yêu thích + xoay riêng mục yêu thích, lọc tag, đổi màn hình, nút **Ra Desktop**, mở thư mục), duyệt/tải **Steam Workshop** (lọc theo thể loại tag, tự tải/xóa gói tải), **Thuộc tính** live, **Bộ lọc & Thư viện**, và **Cấu hình & Quang học** kèm chẩn đoán & dọn Cache / khởi động lại WASAPI.
 - **Duyệt & Tải Steam Workshop trực tiếp (App `431960`)**: Tìm kiếm Steam Workshop (`Thịnh hành` / `Top đánh giá` / `Phổ biến` / `Mới nhất`) hoặc dán trực tiếp Workshop ID / link Steam trong Discord. Tự tải file trực tiếp từ Steam CDN khi có `file_url`, hoặc mở Steam Subscribe rồi tự động nhập & áp dụng ngay khi Steam tải xong.
 - **Scene Live WebGL, Video, GIF & Web**: chạy tương tác các hình nền Steam Wallpaper Engine `scene.pkg` / `scene.json` qua **WebWallGL v3.1.1**, giữ nguyên xung click (`>= 20ms`), cuộn chuột và cơ chế trả focus thông minh.
 - **Lõi Rust kết hợp**:

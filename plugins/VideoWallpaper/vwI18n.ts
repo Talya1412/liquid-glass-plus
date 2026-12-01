@@ -119,6 +119,7 @@ export const VI_SETTINGS: Record<string, { d: string; o?: Record<string, string>
         "180": "M\u1ED7i 3 gi\u1EDD"
     } },
     weRotationShuffle: { d: "Ch\u1ECDn ng\u1EABu nhi\u00EAn, kh\u00F4ng l\u1EB7p l\u1EA1i khi t\u1EF1 xoay v\u00F2ng h\u00ECnh n\u1EC1n" },
+    weRotationFavoritesOnly: { d: "Ch\u1EC9 xoay v\u00F2ng trong c\u00E1c h\u00ECnh n\u1EC1n Wallpaper Engine \u0111\u00E3 g\u1EAFn sao y\u00EAu th\u00EDch" },
     parallaxDepth: { d: "Hi\u1EC7u \u1EE9ng chi\u1EC1u s\u00E2u 3D nh\u1EB9 theo chu\u1ED9t cho h\u00ECnh n\u1EC1n (0 = t\u1EAFt, t\u1ED1t nh\u1EA5t cho GPU)" },
     cursorFx: { d: "L\u1EDBp hi\u1EC7u \u1EE9ng ph\u1EA3n h\u1ED3i con tr\u1ECF chu\u1ED9t tr\u00EAn Discord", o: {
         "ripple": "G\u1EE3n s\u00F3ng quang h\u1ECDc khi click",
@@ -208,6 +209,8 @@ const VI_PATTERNS: Array<[RegExp, string]> = [
     [/^Switched wallpaper: (.+)$/, "\u0110\u00E3 chuy\u1EC3n h\u00ECnh n\u1EC1n: $1"],
     [/^Exported (\d+) preset\(s\)$/, "\u0110\u00E3 xu\u1EA5t $1 preset"],
     [/^Imported (\d+) preset\(s\)$/, "\u0110\u00E3 nh\u1EADp $1 preset"],
+    [/^Added to WE favorites: (.+)$/, "\u0110\u00E3 th\u00EAm v\u00E0o y\u00EAu th\u00EDch WE: $1"],
+    [/^Removed from WE favorites: (.+)$/, "\u0110\u00E3 b\u1ECF kh\u1ECFi y\u00EAu th\u00EDch WE: $1"],
     [/^Switched Wallpaper Engine scene mode to `(.+)`\.$/, "\u0110\u00E3 chuy\u1EC3n ch\u1EBF \u0111\u1ED9 scene Wallpaper Engine sang `$1`."]
 ];
 

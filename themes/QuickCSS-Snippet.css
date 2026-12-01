@@ -2,14 +2,14 @@
  * @name Liquid Glass+
  * @description Tactile macOS Liquid Glass+ UI upgrade (curved Fresnel crystal bevels, Rust-extracted directional lighting, adaptive caustic vibrancy, single-pass frosted optics, Regular/Clear materials, and VideoWallpaper integration).
  * @author Talya1412
- * @version 2.11.0
+ * @version 2.13.0
  * @website https://github.com/Talya1412/liquid-glass-plus
  * @source https://github.com/Talya1412/liquid-glass-plus
  * @updateUrl https://raw.githubusercontent.com/Talya1412/liquid-glass-plus/main/themes/LiquidGlass-Plus.theme.css
  */
 
 /* ==========================================================================
-   Liquid Glass+ v2.11.0 (Equicord / Vencord / BetterDiscord Theme Add-On)
+   Liquid Glass+ v2.13.0 (Equicord / Vencord / BetterDiscord Theme Add-On)
    - Curved 1px Fresnel crystal bevels tracking Rust-extracted light direction
    - Pointer-tracking 1px Obsidian-Prism spectral specular rim on composer
    - Directional 172deg top-edge sheen, etched bottom hairline & spring physics
@@ -971,6 +971,7 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 }
 :is([class^="mainCard_"], [class*=" mainCard_"]),
 .vc-addon-card {
+  contain: layout style;
   transition: transform var(--dp-snap-t) var(--dp-snap), box-shadow var(--dp-snap-t) var(--dp-snap);
 }
 :is([class^="mainCard_"], [class*=" mainCard_"]):hover,
@@ -1026,7 +1027,6 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 }
 :is([class^="result_"], [class*=" result_"]) {
   border-radius: 13px !important;
-  corner-shape: squircle;
   transition: background-color var(--dp-snap-t) var(--dp-snap), transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 :is([class^="result_"], [class*=" result_"]):hover {

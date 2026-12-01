@@ -8,7 +8,8 @@ import { CspPolicies, ImageMediaAndCssSrc } from "@main/csp";
 import fs from "node:fs";
 import type { IpcMainInvokeEvent } from "electron";
 import { getAudioSyncStatus, setAudioSyncEnabled, triggerMediaControl } from "./audioSidecar";
-import { ensureStreamServer } from "./mediaServer";
+import { clearMediaServerCaches, ensureStreamServer } from "./mediaServer";
+import { clearPkgReaderCaches } from "./pkgReader";
 import type {
     SmtcMediaResult,
     SteamWorkshopBrowseResult,
@@ -24,19 +25,25 @@ import type {
 } from "./nativeTypes";
 import {
     checkSteamWorkshopDownloadStatus,
+    deleteManagedWorkshopItem,
     downloadSteamWorkshopItem,
+    getManagedWorkshopStats,
     searchSteamWorkshopOnline
 } from "./workshopBridge";
 import { pollSmtcNowPlaying, stopSmtcWorker } from "./smtcBridge";
 import {
     analyzeRgbaWithWasm,
+    clearSnapshotDiskAndLensCache,
     generateSdfLensPngDataUri,
+    getSnapshotCacheStats,
     getTexWasm,
     readWallpaperSnapshot,
     writeWallpaperSnapshot
 } from "./texCodec";
 import {
+    applyToDesktopWallpaperEngine,
     discoverPaths,
+    invalidateDiscoveryCache,
     openWeItemFolder,
     queryActiveWallpaperEngine,
     queryWallpaperEngineLibrary,
@@ -166,9 +173,10 @@ export async function browseSteamWorkshop(
     query = "",
     sort: SteamWorkshopSort = "trend",
     page = 1,
-    customPath?: string
+    customPath?: string,
+    tag = ""
 ): Promise<SteamWorkshopBrowseResult> {
-    return searchSteamWorkshopOnline(query, sort, page, customPath);
+    return searchSteamWorkshopOnline(query, sort, page, customPath, tag);
 }
 
 export async function downloadSteamWorkshopWallpaper(
@@ -185,4 +193,31 @@ export async function getSteamWorkshopDownloadStatus(
     customPath?: string
 ): Promise<SteamWorkshopDownloadResult> {
     return checkSteamWorkshopDownloadStatus(idOrUrl, customPath);
+}
+
+export async function applyWallpaperToDesktopWe(
+    _: IpcMainInvokeEvent,
+    folderPath: string,
+    customPath?: string
+): Promise<{ ok: boolean; error?: string; }> {
+    return applyToDesktopWallpaperEngine(folderPath, customPath);
+}
+
+export async function getVideoWallpaperCacheInfo(_?: IpcMainInvokeEvent) {
+    return {
+        ...getSnapshotCacheStats(),
+        ...getManagedWorkshopStats()
+    };
+}
+
+export async function clearVideoWallpaperCache(_?: IpcMainInvokeEvent) {
+    const snapshotsRemoved = clearSnapshotDiskAndLensCache();
+    clearPkgReaderCaches();
+    clearMediaServerCaches();
+    invalidateDiscoveryCache();
+    return { ok: true, snapshotsRemoved };
+}
+
+export async function deleteDownloadedWorkshopItem(_?: IpcMainInvokeEvent, idOrUrl = "") {
+    return deleteManagedWorkshopItem(idOrUrl);
 }

@@ -121,7 +121,8 @@ export async function searchSteamWorkshopOnline(
     query = "",
     sort: SteamWorkshopSort = "trend",
     page = 1,
-    customPath?: string
+    customPath?: string,
+    tag = ""
 ): Promise<SteamWorkshopBrowseResult> {
     try {
         const discovered = await discoverPaths(customPath);
@@ -146,6 +147,9 @@ export async function searchSteamWorkshopOnline(
             url.searchParams.set("browsesort", safeSort);
             url.searchParams.set("actualsort", safeSort);
             url.searchParams.set("section", "readytouseitems");
+            if (tag && tag.trim()) {
+                url.searchParams.append("requiredtags[]", tag.trim());
+            }
             url.searchParams.set("p", String(safePage));
 
             const res = await fetch(url.toString(), {
@@ -341,5 +345,54 @@ export async function checkSteamWorkshopDownloadStatus(
         return { ok: true, status: "waiting_steam" };
     } catch (err) {
         return { ok: false, status: "error", error: err instanceof Error ? err.message : String(err) };
+    }
+}
+
+export function getManagedWorkshopStats(): { workshopCount: number; workshopBytes: number; } {
+    const root = getManagedWorkshopDir();
+    if (!fs.existsSync(root)) return { workshopCount: 0, workshopBytes: 0 };
+    let workshopCount = 0;
+    let workshopBytes = 0;
+    const sumDir = (dir: string) => {
+        try {
+            for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+                const full = path.join(dir, ent.name);
+                if (ent.isDirectory()) sumDir(full);
+                else if (ent.isFile()) workshopBytes += fs.statSync(full).size;
+            }
+        } catch {
+            // ignore unreadable path
+        }
+    };
+    try {
+        for (const ent of fs.readdirSync(root, { withFileTypes: true })) {
+            if (!ent.isDirectory()) continue;
+            workshopCount++;
+            sumDir(path.join(root, ent.name));
+        }
+    } catch {
+        // ignore missing root
+    }
+    return { workshopCount, workshopBytes };
+}
+
+export function deleteManagedWorkshopItem(rawId: string): { ok: boolean; error?: string; } {
+    const id = parseIdFromQuery(rawId);
+    if (!id) return { ok: false, error: "Invalid Workshop ID." };
+    const root = path.resolve(getManagedWorkshopDir());
+    const target = path.resolve(path.join(root, id));
+    const rel = path.relative(root, target);
+    if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
+        return { ok: false, error: "Refusing to delete outside managed workshop folder." };
+    }
+    if (!fs.existsSync(target)) {
+        return { ok: false, error: "Item is not in managed download folder." };
+    }
+    try {
+        fs.rmSync(target, { recursive: true, force: true });
+        invalidateDiscoveryCache();
+        return { ok: true };
+    } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
 }

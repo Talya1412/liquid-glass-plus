@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.13.0 — Comprehensive Performance Pass, Favorites Rotation, Desktop WE Sync & Cache Diagnostics
+- **Wallpaper Engine Favorites & Desktop Sync (`vwWeManager.ts`, `vwControlDeck.tsx`, `weDiscovery.ts`, `native.ts`)**:
+  - Added per-wallpaper Star/Favorite pinning (`WE_FAVORITES_KEY`), pinned sorting + **Favorites** library filter chip, and **`weRotationFavoritesOnly`** auto-rotation setting (EN/VI localized).
+  - Added 1-click **`Desktop WE`** button invoking `wallpaper64.exe`/`wallpaper32.exe -control openWallpaper` so active Discord wallpapers can be synced back to Windows Desktop immediately.
+- **Steam Workshop UX & Cache Diagnostics (`workshopBridge.ts`, `vwStudioControls.tsx`, `mediaServer.ts`, `pkgReader.ts`, `texCodec.ts`)**:
+  - Added Steam Workshop category/tag filter chips (`All Types`, `Scene`, `Video`, `Web`, `4K`, `Audio Responsive`, `Anime`, `Cyberpunk`) and safe one-click uninstall for managed downloads (`deleteDownloadedWorkshopItem`).
+  - Added `Cache & Runtime Diagnostics` panel displaying GPU Snapshot & Managed Workshop disk usage with 1-click **`Clear Cache`** (snapshots, PKG/TEX decoded caches, web/HTML cache, discovery cache) and **`Restart WASAPI Audio`**.
+  - Added `decoding="async"` on Workshop & Steam grid thumbnails, hardened `mediaServer.ts` against transient missing files (`404` instead of `500`), and removed `corner-shape: squircle` from Quick Switcher results + added `contain: layout style` on `.vc-addon-card` in `LiquidGlass-Plus.theme.css` & `QuickCSS-Snippet.css` (`@version 2.13.0`).
+
 ## v2.12.0 — Steam Workshop Browser & Downloader, Flicker-Free Scrolling & Unified VideoWallpaper Naming
 - **Direct Steam Workshop Integration (`plugins/VideoWallpaper/workshopBridge.ts`, `vwStudioControls.tsx`, `native.ts`)**:
   - Added online **Steam Workshop** tab (`App 431960`) supporting keyword search, sorting (`Trending`, `Top Rated`, `Most Subscribed`, `Newest`), pagination, and direct Workshop ID / URL paste (`steamcommunity.com/sharedfiles/filedetails/?id=...`).
