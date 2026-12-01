@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.14.1 — Stage Stacking Isolation Fix (Keep Wallpaper Strictly Behind Discord UI)
+- **Fixed Stage Z-Index Stacking Context (`vwStage.ts`, `vwInteraction.ts`, `vwTypes.ts`)**:
+  - Mounted all wallpaper stage layers (`backdrop`, `img`, `video`, `web`, `scrim`, `fxCanvas`) inside an isolated stacking container (`#equicord-video-wallpaper-stage`, `z-index: 0; isolation: isolate`) inserted before `#app-mount`, preventing `promoteStageLayer` (`z-index: 1..3`) from painting over Discord's `#app-mount` (`z-index: 1`) while preserving flicker-free layer ordering during wallpaper switches.
+  - Added synchronous-readiness reveal fallbacks for paused/ready `<video>` and `<img>` elements inside `armStageReadyWatchdog`.
+
 ## v2.14.0 — Transition Stuck-Wallpaper Fix, Built-in Auto-Updater & Wallpaper Engine Parser Upgrades
 - **Fixed Stuck Previous Wallpaper When Switching (`vwStage.ts`, `vwWeManager.ts`, `vwState.ts`)**:
   - Replaced equal `zIndex: 0` sibling stacking with dynamic layer elevation (`promoteStageLayer`), guaranteeing incoming `video`, `img`, or `web` stages sit strictly above outgoing layers and retiring inactive layers cleanly.

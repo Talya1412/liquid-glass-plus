@@ -2,6 +2,11 @@
 
 [English](CHANGELOG.md) • **Tiếng Việt**
 
+## v2.14.1 — Cô lập Tầng Hiển Thị Hình Nền (Luôn Nằm Sau Giao Diện Discord)
+- **Sửa lỗi hình nền đè lên toàn bộ giao diện Discord (`vwStage.ts`, `vwInteraction.ts`, `vwTypes.ts`)**:
+  - Gom toàn bộ các lớp hình nền (`backdrop`, `img`, `video`, `web`, `scrim`, `fxCanvas`) vào container cô lập `#equicord-video-wallpaper-stage` (`z-index: 0; isolation: isolate`) đặt ngay trước `#app-mount`, đảm bảo cơ chế nâng tầng `promoteStageLayer` (`z-index: 1..3`) chỉ xếp thứ tự nội bộ giữa các wallpaper và **không bao giờ** đè lên `#app-mount` (`z-index: 1`).
+  - Bổ sung kiểm tra mở khóa hiển thị ngay cho `<video>` / `<img>` đã sẵn sàng trong `armStageReadyWatchdog`.
+
 ## v2.14.0 — Sửa Kẹt Hình Nền Khi Chuyển, Tự Động Cập Nhật (Auto-Updater) & Nâng Cấp Parser Wallpaper Engine
 - **Sửa triệt để lỗi chuyển sang hình nền mới nhưng bị kẹt hình nền cũ (`vwStage.ts`, `vwWeManager.ts`, `vwState.ts`)**:
   - Thêm nâng tầng `promoteStageLayer` thay cho xếp lớp `zIndex: 0` đồng hạng để lớp đang chuyển vào (`video`, `img`, `web`) luôn nằm trên lớp cũ và thu dọn sạch lớp không dùng.

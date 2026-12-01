@@ -10,6 +10,7 @@ import {
     BACKDROP_ID,
     FX_CANVAS_ID,
     IMAGE_ID,
+    STAGE_HOST_ID,
     VIDEO_ID,
     WEB_ID
 } from "./vwTypes";
@@ -60,6 +61,7 @@ function getOrCreateFxCanvas(): HTMLCanvasElement | null {
     if (!vwState.isPluginRunning || (fxMode !== "trail" && fxMode !== "both")) return null;
     let cvs = document.getElementById(FX_CANVAS_ID) as HTMLCanvasElement | null;
     if (!cvs && document.body) {
+        const stageHost = document.getElementById(STAGE_HOST_ID);
         cvs = document.createElement("canvas");
         cvs.id = FX_CANVAS_ID;
         cvs.setAttribute("aria-hidden", "true");
@@ -68,12 +70,21 @@ function getOrCreateFxCanvas(): HTMLCanvasElement | null {
             inset: "0",
             width: "100vw",
             height: "100vh",
-            zIndex: "0",
+            zIndex: stageHost ? "4" : "0",
             pointerEvents: "none",
             mixBlendMode: "screen",
             contain: "strict"
         });
-        document.body.appendChild(cvs);
+        if (stageHost) {
+            stageHost.appendChild(cvs);
+        } else {
+            const appMount = document.getElementById("app-mount");
+            if (appMount && appMount.parentElement === document.body) {
+                document.body.insertBefore(cvs, appMount);
+            } else {
+                document.body.prepend(cvs);
+            }
+        }
     }
     return cvs;
 }

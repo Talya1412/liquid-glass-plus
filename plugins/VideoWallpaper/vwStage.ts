@@ -35,6 +35,7 @@ import {
     SCENE_AUDIO_ID,
     SCRIM_ID,
     SDF_SVG_ID,
+    STAGE_HOST_ID,
     STYLE_ID,
     VIDEO_ID,
     WEB_ID,
@@ -389,6 +390,18 @@ function armStageReadyWatchdog(gen: number, kind: StageKind, expectedSource: str
             vwState.currentStatus = "playing";
             vwState.currentDetail = "WE Web Live";
             notifyUi();
+        } else if (kind === "video") {
+            const video = document.getElementById(VIDEO_ID) as HTMLVideoElement | null;
+            if (video && video.readyState >= 2) {
+                video.style.opacity = String(settings.store.videoOpacity);
+                updatePlaybackState();
+            }
+        } else if (kind === "image") {
+            const img = document.getElementById(IMAGE_ID) as HTMLImageElement | null;
+            if (img && img.complete && img.naturalWidth > 0) {
+                img.style.opacity = String(settings.store.videoOpacity);
+                updatePlaybackState();
+            }
         }
     }, timeoutMs);
 }
@@ -539,6 +552,30 @@ export function ensureDomElements(): {
         document.head.appendChild(style);
     }
 
+    let stageHost = document.getElementById(STAGE_HOST_ID) as HTMLDivElement | null;
+    if (!stageHost) {
+        stageHost = document.createElement("div");
+        stageHost.id = STAGE_HOST_ID;
+        stageHost.setAttribute("aria-hidden", "true");
+        Object.assign(stageHost.style, {
+            position: "fixed",
+            inset: "0",
+            width: "100%",
+            height: "100%",
+            zIndex: "0",
+            isolation: "isolate",
+            pointerEvents: "none",
+            contain: "strict",
+            overflow: "hidden"
+        });
+        const appMount = document.getElementById("app-mount");
+        if (appMount && appMount.parentElement === document.body) {
+            document.body.insertBefore(stageHost, appMount);
+        } else {
+            document.body.prepend(stageHost);
+        }
+    }
+
     let backdrop = document.getElementById(BACKDROP_ID) as HTMLCanvasElement | null;
     if (!backdrop) {
         backdrop = document.createElement("canvas");
@@ -561,7 +598,9 @@ export function ensureDomElements(): {
             transform: "scale(1.16)",
             transition: "opacity 450ms ease"
         });
-        document.body.appendChild(backdrop);
+        stageHost.appendChild(backdrop);
+    } else if (backdrop.parentElement !== stageHost) {
+        stageHost.appendChild(backdrop);
     }
 
     let img = document.getElementById(IMAGE_ID) as HTMLImageElement | null;
@@ -617,7 +656,9 @@ export function ensureDomElements(): {
             updatePlaybackState();
         });
 
-        document.body.appendChild(img);
+        stageHost.appendChild(img);
+    } else if (img.parentElement !== stageHost) {
+        stageHost.appendChild(img);
     }
 
     let video = document.getElementById(VIDEO_ID) as HTMLVideoElement | null;
@@ -706,7 +747,9 @@ export function ensureDomElements(): {
             notifyUi();
         });
 
-        document.body.appendChild(video);
+        stageHost.appendChild(video);
+    } else if (video.parentElement !== stageHost) {
+        stageHost.appendChild(video);
     }
 
     let web = document.getElementById(WEB_ID) as HTMLIFrameElement | null;
@@ -759,7 +802,9 @@ export function ensureDomElements(): {
             vwState.currentError = "Wallpaper frame failed to load.";
             notifyUi();
         });
-        document.body.appendChild(web);
+        stageHost.appendChild(web);
+    } else if (web.parentElement !== stageHost) {
+        stageHost.appendChild(web);
     }
 
     let scrim = document.getElementById(SCRIM_ID) as HTMLDivElement | null;
@@ -775,7 +820,9 @@ export function ensureDomElements(): {
             contain: "strict",
             transition: "background 250ms ease"
         });
-        document.body.appendChild(scrim);
+        stageHost.appendChild(scrim);
+    } else if (scrim.parentElement !== stageHost) {
+        stageHost.appendChild(scrim);
     }
 
     return { backdrop, video, img, web, scrim };
@@ -1180,6 +1227,7 @@ export function resetStageStateAndDom() {
     document.getElementById(WEB_ID)?.remove();
     document.getElementById(BACKDROP_ID)?.remove();
     document.getElementById(SCRIM_ID)?.remove();
+    document.getElementById(STAGE_HOST_ID)?.remove();
     document.getElementById(STYLE_ID)?.remove();
     document.getElementById(ACCENT_STYLE_ID)?.remove();
     vwState.isLivingDriftActive = false;
