@@ -16,7 +16,7 @@ flowchart LR
     subgraph HOST["Tiến trình chính Equicord (native.ts)"]
         SRV["Máy chủ HTTP loopback 127.0.0.1 (pkgHeaderCache + webHtmlCache)"]
         VFS["mp4Vfs (Faststart 206 Range không sao chép)"]
-        WASM["texDecoder.wasm (Rust #![no_std] 13.5 KB)"]
+        WASM["texDecoder.wasm (Rust #![no_std] 14.2 KB)"]
         AUDIO["vw-audio-sidecar.exe (Rust WASAPI + FFT 1024 điểm)"]
     end
 
@@ -52,9 +52,9 @@ flowchart LR
 
 | Thành phần | Vai trò | Công nghệ |
 | --- | --- | --- |
-| `plugins/VideoWallpaper/index.tsx` | Điều khiển các lớp hiển thị (ẩn lớp cũ bằng `display: none`), Control Deck 3 tab có tooltip hướng dẫn & chuyển ngôn ngữ EN/VI, thuộc tính có điều kiện, canvas ambient `48x27` ngoài màn hình, lệnh `/wallpaper`, trả focus, **Standalone Glass Shell** (`data-vw-standalone`) | TypeScript + React |
-| `plugins/VideoWallpaper/native.ts` | Tự dò Wallpaper Engine, máy chủ HTTP Range, `pkgHeaderCache` & `webHtmlCache` có giới hạn, kho GPU snapshot, cầu nối WASM, quản lý tiến trình WASAPI | Node.js / Electron |
-| `plugins/VideoWallpaper/rust-wasm/` | Bộ giải mã `#![no_std]` `wasm32-unknown-unknown` cho LZ4 + DXT1/DXT3/DXT5/RGBA/RG88/R8, thu nhỏ box, màu chủ đạo 4096 bucket + độ sáng + vector ánh sáng định hướng, tạo PNG SDF 2D, CRC32 PNG | Rust (`.wasm` `13.5 KB`) |
+| `plugins/VideoWallpaper/index.tsx` + `vw*.ts(x)` | Bộ điều khiển renderer dạng module (`vwStage.ts`, `vwGlass.ts`, `vwMediaBridge.ts`, `vwInteraction.ts`, `vwWeManager.ts`, `vwControlDeck.tsx`, `vwSettings.ts`, `vwState.ts`, `vwI18n.ts`, `vwPresets.ts`, `vwTypes.ts`) phụ trách lớp phát, **Standalone Glass Shell**, Control Deck, canvas ambient và lệnh `/wallpaper` | TypeScript + React |
+| `plugins/VideoWallpaper/native.ts` + các module native | Điểm vào Electron IPC gọn nhẹ ủy quyền cho `weDiscovery.ts`, `mediaServer.ts`, `pkgReader.ts`, `texCodec.ts`, `audioSidecar.ts`, `smtcBridge.ts` và `nativeTypes.ts` | Node.js / Electron |
+| `plugins/VideoWallpaper/rust-wasm/` | Bộ giải mã `#![no_std]` `wasm32-unknown-unknown` cho LZ4 + DXT1/DXT3/DXT5/RGBA/RG88/R8, thu nhỏ box, màu chủ đạo 4096 bucket + độ sáng + vector ánh sáng định hướng, tạo PNG SDF squircle $p=4$ liên tục $G^2$, CRC32 PNG | Rust (`.wasm` `14.2 KB`) |
 | `plugins/VideoWallpaper/rust-audio/` | Máy chủ HTTP loopback tạm thời + FFT 1024 điểm từ WASAPI loopback của Windows (`bass`/`mid`/`treble`/`beat`) + điều khiển `VK_MEDIA` phần cứng | Rust + `ole32` / `user32` |
 | `plugins/VideoWallpaper/sceneRunner.js` | Bộ chuyển cho WebWallGL v3.1.1 (poll audio có lùi khi im lặng, media, wheel, pointer, guard DPR/FPS, tự ẩn `Simple_Audio_Bars`) | Vanilla JS |
 | `plugins/VideoWallpaper/weCond.ts` | Bộ đánh giá biểu thức AST an toàn cho thuộc tính có điều kiện của Wallpaper Engine | TypeScript |

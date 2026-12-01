@@ -2,6 +2,16 @@
 
 [English](CHANGELOG.md) • **Tiếng Việt**
 
+## Chưa phát hành — Tái cấu trúc Module, Squircle SDF & Nâng cấp Apple HIG
+- **Tái cấu trúc module plugin (`plugins/VideoWallpaper/`)**:
+  - Tách `index.tsx` (5,654 dòng -> 338 dòng) thành các module chuyên trách (`vwTypes.ts`, `vwPresets.ts`, `vwI18n.ts`, `vwSettings.ts`, `vwState.ts`, `vwGlass.ts`, `vwMediaBridge.ts`, `vwInteraction.ts`, `vwStage.ts`, `vwWeManager.ts`, `vwControlDeck.tsx`).
+  - Tách `native.ts` (3,234 dòng -> 139 dòng) thành các module native chuyên biệt (`nativeTypes.ts`, `texCodec.ts`, `pkgReader.ts`, `mediaServer.ts`, `audioSidecar.ts`, `weDiscovery.ts`, `smtcBridge.ts`), gộp logic trùng lặp khi parse HTTP `Range` & đóng gói PNG, đồng thời xử lý race condition khi khởi động SMTC worker đồng thời.
+- **Nâng cấp quang học Liquid Glass & chuẩn Apple HIG**:
+  - Nâng cấp `wasm_generate_sdf_lens_rgba` (`plugins/VideoWallpaper/rust-wasm/src/lib.rs`) sang SDF squircle siêu elip $p=4$ liên tục $G^2$ (`sdf_squircle_box`) và dựng lại `texDecoder.wasm` (`14.2 KB`).
+  - Bổ sung giảm chói thích ứng cho chế độ `Clear` trên nền sáng (`0.26` thay vì `0.14`) trong `vwGlass.ts`.
+  - Nâng cấp Standalone Glass Shell với ánh sáng định hướng `--lg-light-angle`, viền specular hai cực, mặt nạ mờ mép cuộn và fallback đầy đủ cho `prefers-reduced-transparency` / `prefers-reduced-motion` trong `vwGlass.ts`, `styles.css`, `LiquidGlass-Plus.theme.css` và `QuickCSS-Snippet.css`.
+- **Dọn dẹp phát hành & tài liệu**: Gỡ `VideoWallpaper-ControlDeck-Demo.mp4` khỏi release `v2.10.1` và cập nhật `README.md`, `README.vi.md`, `docs/ARCHITECTURE.md`, `docs/ARCHITECTURE.vi.md`.
+
 ## v2.10.1 — Việt hóa toàn bộ Setting, Thông báo & Tài liệu Tiếng Việt
 - **Việt hóa đầy đủ mọi phần trong plugin (`plugins/VideoWallpaper/index.tsx`)**:
   - Dịch toàn bộ 47 mô tả setting và nhãn lựa chọn (`localizeSettingDefs()`), cập nhật trực tiếp trong cửa sổ cài đặt plugin ngay khi đổi `uiLanguage` hoặc bấm nút **EN | VI**.

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — Modular Refactor, Squircle SDF & Liquid Glass HIG Upgrades
+- **Modular Plugin Refactor (`plugins/VideoWallpaper/`)**:
+  - Split `index.tsx` (5,654 lines -> 338 lines) into focused renderer modules (`vwTypes.ts`, `vwPresets.ts`, `vwI18n.ts`, `vwSettings.ts`, `vwState.ts`, `vwGlass.ts`, `vwMediaBridge.ts`, `vwInteraction.ts`, `vwStage.ts`, `vwWeManager.ts`, `vwControlDeck.tsx`).
+  - Split `native.ts` (3,234 lines -> 139 lines) into focused Electron/Node modules (`nativeTypes.ts`, `texCodec.ts`, `pkgReader.ts`, `mediaServer.ts`, `audioSidecar.ts`, `weDiscovery.ts`, `smtcBridge.ts`), consolidating duplicated HTTP `Range` parsing & PNG chunk assembly and fixing concurrent SMTC worker boot races.
+- **Liquid Glass Optical & Apple HIG Upgrades**:
+  - Upgraded Rust WASM `wasm_generate_sdf_lens_rgba` (`plugins/VideoWallpaper/rust-wasm/src/lib.rs`) to a G²-continuous $p=4$ superellipse squircle SDF (`sdf_squircle_box`) and rebuilt `texDecoder.wasm` (`14.2 KB`).
+  - Added Clear-mode bright-backdrop adaptive dimming (`0.26` over bright scenes vs `0.14`) in `vwGlass.ts`.
+  - Upgraded Standalone Glass Shell with directional `--lg-light-angle` sheen, dual-lobe specular bevels, scroll-edge feathering masks, and full `prefers-reduced-transparency` / `prefers-reduced-motion` fallbacks across `vwGlass.ts`, `styles.css`, `LiquidGlass-Plus.theme.css`, and `QuickCSS-Snippet.css`.
+- **Release & Docs Cleanup**: Removed `VideoWallpaper-ControlDeck-Demo.mp4` from `v2.10.1` release assets and updated `README.md`, `README.vi.md`, `docs/ARCHITECTURE.md`, and `docs/ARCHITECTURE.vi.md`.
+
 ## v2.10.1 — Full Vietnamese Localization & Vietnamese Documentation
 - **Complete Vietnamese Coverage (`plugins/VideoWallpaper/index.tsx`)**:
   - Localized all 47 plugin setting descriptions & dropdown option labels (`localizeSettingDefs()`), updating live inside Discord's plugin modal whenever `uiLanguage` (`Auto` / `English` / `Tiếng Việt`) or the Control Deck `EN | VI` toggle changes.

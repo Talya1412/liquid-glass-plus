@@ -47,11 +47,9 @@
   </tr>
   <tr>
     <td align="center" colspan="2">
-      <a href="https://github.com/Talya1412/liquid-glass-plus/releases/download/v2.10.1/VideoWallpaper-ControlDeck-Demo.mp4">
-        <img src="docs/preview-settings.gif" alt="GIF minh họa Control Deck &amp; Cài đặt VideoWallpaper" width="64%" />
-      </a>
+      <img src="docs/preview-settings.gif" alt="GIF minh họa Control Deck &amp; Cài đặt VideoWallpaper" width="64%" />
       <br />
-      <sub><b>Video demo Control Deck &amp; Cài đặt VideoWallpaper</b> — Thư viện Wallpaper Engine, thuộc tính live, tooltip hướng dẫn, chuyển chế độ <code>Regular</code> / <code>Clear</code> &amp; nút <code>EN / VI</code> · <a href="https://github.com/Talya1412/liquid-glass-plus/releases/download/v2.10.1/VideoWallpaper-ControlDeck-Demo.mp4"><b>Xem Video Full HD 46s (MP4)</b></a></sub>
+      <sub><b>Minh họa Control Deck &amp; Cài đặt VideoWallpaper</b> — Thư viện Wallpaper Engine, thuộc tính live, tooltip hướng dẫn, chuyển chế độ <code>Regular</code> / <code>Clear</code> &amp; nút <code>EN / VI</code></sub>
     </td>
   </tr>
 </table>
@@ -76,10 +74,10 @@
 ### Plugin VideoWallpaper (`plugins/VideoWallpaper/`)
 - **Scene Live WebGL, Video, GIF & Web**: chạy tương tác các hình nền Steam Wallpaper Engine `scene.pkg` / `scene.json` qua **WebWallGL v3.1.1**, giữ nguyên xung click (`>= 20ms`), cuộn chuột và cơ chế trả focus thông minh.
 - **Lõi Rust kết hợp**:
-  - [`texDecoder.wasm`](plugins/VideoWallpaper/rust-wasm/src/lib.rs) (`13.5 KB`, `#![no_std]`): tăng tốc `LZ4` + `DXT1`/`DXT3`/`DXT5`/`RGBA`/`RG88`/`R8`, thu nhỏ ảnh dạng box, trích màu chủ đạo 4096 bucket, độ sáng & góc sáng định hướng, tạo PNG thấu kính SDF 2D và CRC32 cho PNG.
+  - [`texDecoder.wasm`](plugins/VideoWallpaper/rust-wasm/src/lib.rs) (`14.2 KB`, `#![no_std]`): tăng tốc `LZ4` + `DXT1`/`DXT3`/`DXT5`/`RGBA`/`RG88`/`R8`, thu nhỏ ảnh dạng box, trích màu chủ đạo 4096 bucket, độ sáng & góc sáng định hướng, tạo PNG thấu kính SDF squircle siêu elip $p=4$ liên tục $G^2$ và CRC32 cho PNG.
   - [`vw-audio-sidecar.exe`](plugins/VideoWallpaper/rust-audio/src/main.rs): bắt âm thanh loopback `WASAPI` của máy + FFT Hann 1024 điểm (`bass`/`mid`/`treble`/`beat`) và điều khiển phím media phần cứng `VK_MEDIA_*`.
 - **Runtime ưu tiên GPU & điều khiển**: nền ambient `contain` kích thước `48x27` dùng `ctx.filter` ngoài màn hình (`filter: none` trong DOM), DPR WebGL Auto giới hạn `1.0x`, `liveUiGuard` theo LongTask, giảm tải khi có modal che, thuộc tính WE có điều kiện (`weCond.ts`) và lệnh `/wallpaper`.
-- **Kính độc lập (Standalone Glass Shell)**: `VideoWallpaper` chạy được trên Discord/Equicord gốc, **không cần theme nào khác**. Khi không phát hiện theme kính bên ngoài (Dapple / LiquidGlass-Plus), plugin tự làm khung Discord trong suốt và thêm các panel kính mờ một lớp (dark + light). Setting `standaloneGlassShell`: `auto` (mặc định) / `on` / `off`.
+- **Kính độc lập (Standalone Glass Shell) & Hỗ trợ truy cập**: `VideoWallpaper` chạy được trên Discord/Equicord gốc, **không cần theme nào khác**. Khi không phát hiện theme kính bên ngoài (Dapple / LiquidGlass-Plus), plugin tự làm khung Discord trong suốt và thêm các panel kính mờ một lớp có ánh sáng định hướng `--lg-light-angle`, viền specular hai cực, làm mờ dần mép cuộn, giảm chói tự động cho chế độ `Clear` trên nền sáng và fallback cho `prefers-reduced-transparency` / `prefers-reduced-motion`. Setting `standaloneGlassShell`: `auto` (mặc định) / `on` / `off`.
 - **Hướng dẫn khi trỏ chuột & giao diện Tiếng Việt**: mọi nút, chế độ, look preset và mục trong Control Deck đều có tooltip giải thích. Đổi nhanh **EN / VI** ngay trên header Control Deck (setting `uiLanguage`: `auto` / `en` / `vi`). Mô tả các setting, menu toolbox, lệnh `/wallpaper`, thông báo toast và trạng thái đều có Tiếng Việt.
 
     </td>
@@ -157,9 +155,17 @@ liquid-glass-plus/
 │   └── preview-*.jpg                  # Ảnh minh họa
 ├── plugins/
 │   └── VideoWallpaper/
-│       ├── index.tsx                  # Bộ điều khiển plugin, Control Deck, media & lệnh slash
-│       ├── native.ts                  # Electron IPC, máy chủ HTTP Range, PKGV/WASM & WASAPI host
-│       ├── texDecoder.wasm            # Module Rust #![no_std] WASM dựng sẵn (13.5 KB)
+│       ├── index.tsx                  # Điểm vào plugin, lệnh slash /wallpaper & menu toolbox
+│       ├── vwControlDeck.tsx          # Control Deck Liquid Glass 3 tab dạng module
+│       ├── vwStage.ts                 # Vòng đời phát 2 lớp, nền ambient & reveal gate
+│       ├── vwGlass.ts                 # Quang học Regular/Clear, độ trễ độ sáng, SDF & Kính Độc Lập
+│       ├── vwMediaBridge.ts           # Đồng bộ audio sidecar, Now Playing Spotify/SMTC & occlusion
+│       ├── vwInteraction.ts           # Parallax spring, vệt con trỏ/ripple, UI guard & trả focus
+│       ├── vwWeManager.ts             # Đồng bộ Wallpaper Engine, thuộc tính live, xoay vòng & preset
+│       ├── vwSettings.ts / vwState.ts / vwPresets.ts / vwI18n.ts / vwTypes.ts
+│       ├── native.ts                  # Đầu mối IPC Electron ủy quyền cho các module native
+│       ├── texCodec.ts / pkgReader.ts / mediaServer.ts / weDiscovery.ts / smtcBridge.ts / audioSidecar.ts / nativeTypes.ts
+│       ├── texDecoder.wasm            # Module Rust #![no_std] WASM dựng sẵn (14.2 KB)
 │       ├── rust-wasm/                 # Crate Rust wasm32-unknown-unknown
 │       ├── rust-audio/                # Sidecar Rust WASAPI loopback FFT + VK_MEDIA cho Windows
 │       ├── sceneLive.html             # Host scene WebWallGL trong sandbox

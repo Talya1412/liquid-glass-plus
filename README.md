@@ -47,11 +47,9 @@
   </tr>
   <tr>
     <td align="center" colspan="2">
-      <a href="https://github.com/Talya1412/liquid-glass-plus/releases/download/v2.10.1/VideoWallpaper-ControlDeck-Demo.mp4">
-        <img src="docs/preview-settings.gif" alt="VideoWallpaper Control Deck &amp; Settings Animated Demo" width="64%" />
-      </a>
+      <img src="docs/preview-settings.gif" alt="VideoWallpaper Control Deck &amp; Settings Animated Demo" width="64%" />
       <br />
-      <sub><b>VideoWallpaper Control Deck &amp; Settings Walkthrough</b> — Wallpaper Engine workshop grid, live properties, hover tooltips, <code>Regular</code> / <code>Clear</code> switching &amp; <code>EN / VI</code> toggle · <a href="https://github.com/Talya1412/liquid-glass-plus/releases/download/v2.10.1/VideoWallpaper-ControlDeck-Demo.mp4"><b>Watch Full 46s HD Video (MP4)</b></a></sub>
+      <sub><b>VideoWallpaper Control Deck &amp; Settings Walkthrough</b> — Wallpaper Engine workshop grid, live properties, hover tooltips, <code>Regular</code> / <code>Clear</code> switching &amp; <code>EN / VI</code> toggle</sub>
     </td>
   </tr>
 </table>
@@ -76,10 +74,10 @@
 ### VideoWallpaper Plugin (`plugins/VideoWallpaper/`)
 - **Live WebGL, Video, GIF & Web Scenes**: Runs Steam Wallpaper Engine `scene.pkg` / `scene.json` wallpapers interactively via **WebWallGL v3.1.1**, preserving click pulses (`>= 20ms`), mouse wheels, and smart focus handback.
 - **Hybrid Rust Core**:
-  - [`texDecoder.wasm`](plugins/VideoWallpaper/rust-wasm/src/lib.rs) (`13.5 KB`, `#![no_std]`): Accelerates `LZ4` + `DXT1`/`DXT3`/`DXT5`/`RGBA`/`RG88`/`R8`, box downsampling, 4096-bucket dominant-color, luminance & directional light-angle extraction, 2D SDF lens PNG generation, and PNG CRC32.
+  - [`texDecoder.wasm`](plugins/VideoWallpaper/rust-wasm/src/lib.rs) (`14.2 KB`, `#![no_std]`): Accelerates `LZ4` + `DXT1`/`DXT3`/`DXT5`/`RGBA`/`RG88`/`R8`, box downsampling, 4096-bucket dominant-color, luminance & directional light-angle extraction, G²-continuous $p=4$ superellipse squircle 2D SDF lens PNG generation, and PNG CRC32.
   - [`vw-audio-sidecar.exe`](plugins/VideoWallpaper/rust-audio/src/main.rs): Captures desktop `WASAPI` loopback + 1024-pt Hann FFT (`bass`/`mid`/`treble`/`beat`) and drives hardware `VK_MEDIA_*` keys.
 - **GPU-First Runtime & Controls**: Offscreen `48x27` `ctx.filter` ambient `contain` backdrop (`filter: none` in DOM), `1.0x`-capped Auto WebGL DPR, LongTask `liveUiGuard`, modal occlusion throttling, conditional WE properties (`weCond.ts`), and `/wallpaper` commands.
-- **Standalone Glass Shell**: `VideoWallpaper` works on vanilla Discord/Equicord with **no extra theme**. When no external glass theme (Dapple / LiquidGlass-Plus) is detected, it makes Discord's app frame transparent and adds single-pass frosted glass panels (dark + light). Setting `standaloneGlassShell`: `auto` (default) / `on` / `off`.
+- **Standalone Glass Shell & Accessibility**: `VideoWallpaper` works on vanilla Discord/Equicord with **no extra theme**. When no external glass theme (Dapple / LiquidGlass-Plus) is detected, it makes Discord's app frame transparent and adds single-pass frosted glass panels with directional `--lg-light-angle` sheen, dual-lobe specular bevels, scroll-edge masks, Clear-mode bright-backdrop dimming, and `prefers-reduced-transparency` / `prefers-reduced-motion` fallbacks. Setting `standaloneGlassShell`: `auto` (default) / `on` / `off`.
 - **Hover Guides & Full Vietnamese UI**: Every Control Deck button, mode, look preset and section shows a hover tooltip explaining what it does. Switch between **EN / VI** live from the Control Deck header (`uiLanguage`: `auto` / `en` / `vi`) — covers Control Deck controls, all 47 setting descriptions/labels, tooltips, status pills, toast alerts, toolbox menu actions, `/wallpaper` slash commands, and documentation ([README.vi.md](README.vi.md), [ARCHITECTURE.vi.md](docs/ARCHITECTURE.vi.md), [CHANGELOG.vi.md](CHANGELOG.vi.md)).
 
     </td>
@@ -150,9 +148,17 @@ liquid-glass-plus/
 │   └── preview-*.jpg                  # Showcase screenshots
 ├── plugins/
 │   └── VideoWallpaper/
-│       ├── index.tsx                  # Plugin controller, Control Deck, media & slash commands
-│       ├── native.ts                  # Electron IPC, HTTP Range server, PKGV/WASM & WASAPI host
-│       ├── texDecoder.wasm            # Prebuilt Rust #![no_std] WASM module (13.5 KB)
+│       ├── index.tsx                  # Plugin entrypoint, /wallpaper commands & toolbox menu
+│       ├── vwControlDeck.tsx          # Modular 3-tab Liquid Glass Control Deck UI
+│       ├── vwStage.ts                 # Dual-stage playback lifecycle, ambient canvas & reveal gates
+│       ├── vwGlass.ts                 # Regular/Clear optics, luminance hysteresis, SDF & Standalone Shell
+│       ├── vwMediaBridge.ts           # Audio sidecar sync, Spotify/SMTC Now Playing & occlusion bridge
+│       ├── vwInteraction.ts           # Parallax spring loop, cursor comet/ripple, UI guard & focus handback
+│       ├── vwWeManager.ts             # Wallpaper Engine sync, live properties, auto-rotation & presets
+│       ├── vwSettings.ts / vwState.ts / vwPresets.ts / vwI18n.ts / vwTypes.ts
+│       ├── native.ts                  # Electron IPC surface delegating to modular native hosts
+│       ├── texCodec.ts / pkgReader.ts / mediaServer.ts / weDiscovery.ts / smtcBridge.ts / audioSidecar.ts / nativeTypes.ts
+│       ├── texDecoder.wasm            # Prebuilt Rust #![no_std] WASM module (14.2 KB)
 │       ├── rust-wasm/                 # Rust wasm32-unknown-unknown crate
 │       ├── rust-audio/                # Rust Windows WASAPI loopback FFT + VK_MEDIA sidecar
 │       ├── sceneLive.html             # Sandboxed WebWallGL scene host
