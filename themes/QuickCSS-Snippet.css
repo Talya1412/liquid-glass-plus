@@ -1171,8 +1171,36 @@ html[data-vw-active="true"]:is(.theme-dark, .theme-darker, .theme-midnight) [dat
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  :root {
+  html:root {
+    --dp-panel-filter: none !important;
+    --dp-dock-filter: none !important;
+    --dp-content-filter: none !important;
+    --dp-menu-filter: none !important;
+    --dp-sheet-filter: none !important;
+    --dp-control-filter: none !important;
+    --dp-control-filter-tall: none !important;
+    --dp-chip-filter: none !important;
     --dp-btn-filter: none !important;
+  }
+  html.theme-dark,
+  html.theme-darker,
+  html.theme-midnight {
+    --dp-panel-bg: rgba(20, 24, 34, 0.94) !important;
+    --dp-dock-bg: rgba(16, 20, 30, 0.96) !important;
+    --dp-content-bg: rgba(18, 22, 32, 0.94) !important;
+    --dp-control-bg: rgba(28, 33, 46, 0.94) !important;
+    --dp-composer-bg: rgba(26, 31, 44, 0.95) !important;
+    --dp-menu-bg: rgba(22, 26, 38, 0.96) !important;
+    --dp-sheet-bg: rgba(20, 24, 36, 0.97) !important;
+  }
+  html.theme-light {
+    --dp-panel-bg: rgba(245, 247, 252, 0.94) !important;
+    --dp-dock-bg: rgba(242, 245, 252, 0.96) !important;
+    --dp-content-bg: rgba(248, 250, 255, 0.95) !important;
+    --dp-control-bg: rgba(240, 244, 252, 0.94) !important;
+    --dp-composer-bg: rgba(244, 247, 254, 0.95) !important;
+    --dp-menu-bg: rgba(248, 250, 255, 0.96) !important;
+    --dp-sheet-bg: rgba(250, 251, 255, 0.97) !important;
   }
   :is([class^="lookFilled_"], [class*=" lookFilled_"], button[data-mana-component="button"]),
   :is([class^="centerButton_"], [class*=" centerButton_"]):is([class^="colorable_"], [class*=" colorable_"]),

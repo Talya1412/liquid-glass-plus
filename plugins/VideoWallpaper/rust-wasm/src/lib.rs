@@ -804,17 +804,27 @@ fn sqrt_f32(x: f32) -> f32 {
 }
 
 #[inline]
-fn sdf_rounded_box(px: f32, py: f32, half_w: f32, half_h: f32, radius: f32) -> f32 {
-    let qx = px.abs() - (half_w - radius);
-    let qy = py.abs() - (half_h - radius);
+fn sdf_squircle_box(px: f32, py: f32, half_w: f32, half_h: f32, radius: f32) -> f32 {
+    let r = radius.max(1.0);
+    let qx = px.abs() - (half_w - r);
+    let qy = py.abs() - (half_h - r);
+    if qx > 0.0 && qy > 0.0 {
+        // G2-continuous p=4 superellipse squircle corner matching Apple ConcentricRectangle curvature
+        let nx = qx / r;
+        let ny = qy / r;
+        let nx2 = nx * nx;
+        let ny2 = ny * ny;
+        let l4 = sqrt_f32(sqrt_f32(nx2 * nx2 + ny2 * ny2));
+        return r * (l4 - 1.0);
+    }
     let ox = if qx > 0.0 { qx } else { 0.0 };
     let oy = if qy > 0.0 { qy } else { 0.0 };
     let inside = if qx > qy { qx } else { qy };
     let clamp_in = if inside < 0.0 { inside } else { 0.0 };
-    sqrt_f32(ox * ox + oy * oy) + clamp_in - radius
+    ox + oy + clamp_in - r
 }
 
-/// Generates an RGBA 2D SDF lens displacement map for SVG <feDisplacementMap>
+/// Generates an RGBA 2D Squircle SDF lens displacement map for SVG <feDisplacementMap>
 /// using inward bezel compression and inverse-quadratic gravitational slope:
 /// R = 128 + dx * 127, G = 128 + dy * 127, B = 128, A = 255.
 #[no_mangle]
@@ -850,16 +860,16 @@ pub extern "C" fn wasm_generate_sdf_lens_rgba(
         let py = (y as f32) + 0.5 - cy;
         for x in 0..width {
             let px = (x as f32) + 0.5 - cx;
-            let d = sdf_rounded_box(px, py, half_w, half_h, r);
+            let d = sdf_squircle_box(px, py, half_w, half_h, r);
             let inset = -d;
 
             let mut dx = 0.0f32;
             let mut dy = 0.0f32;
             if inset >= 0.0 && inset < bev {
-                let gx = sdf_rounded_box(px + 1.0, py, half_w, half_h, r)
-                    - sdf_rounded_box(px - 1.0, py, half_w, half_h, r);
-                let gy = sdf_rounded_box(px, py + 1.0, half_w, half_h, r)
-                    - sdf_rounded_box(px, py - 1.0, half_w, half_h, r);
+                let gx = sdf_squircle_box(px + 1.0, py, half_w, half_h, r)
+                    - sdf_squircle_box(px - 1.0, py, half_w, half_h, r);
+                let gy = sdf_squircle_box(px, py + 1.0, half_w, half_h, r)
+                    - sdf_squircle_box(px, py - 1.0, half_w, half_h, r);
                 let glen = sqrt_f32(gx * gx + gy * gy);
                 if glen > 0.0001 {
                     let nx = gx / glen;

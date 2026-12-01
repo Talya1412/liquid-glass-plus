@@ -1,0 +1,465 @@
+/*
+ * Equicord UserPlugin: VideoWallpaper (Plugin Settings Schema & Late-Bound Callbacks)
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+import { definePluginSettings } from "@api/Settings";
+import { OptionType } from "@utils/types";
+import { localizeSettingDefs, setUiLangResolver } from "./vwI18n";
+import { DEFAULT_VIDEO_URL } from "./vwTypes";
+
+export interface SettingsRuntimeHooks {
+    apply: () => void;
+    updatePlaybackState: () => void;
+    clearWeOverride: (silent?: boolean) => Promise<unknown>;
+    reapplyCurrentWeWallpaper: (silent?: boolean) => Promise<boolean>;
+    syncWeAutoWatcher: () => void;
+    syncFromWallpaperEngine: (opts?: { silent?: boolean; forceRefresh?: boolean; }) => Promise<boolean>;
+    syncSceneFrameState: () => void;
+    syncDynamicAccent: () => void;
+    syncAudioSidecarState: (pushToScene?: boolean) => Promise<void>;
+    pushCurrentMediaSnapshot: (force?: boolean) => void;
+    syncWeRotationTimer: () => void;
+    resetParallax: () => void;
+    clearFxTrail: () => void;
+    syncGlassMaterialVars: () => void;
+    ensureSdfSvgLenses: () => Promise<void>;
+    removeSdfSvgLenses: () => void;
+    syncStandaloneShellState: () => void;
+    clearActivePresetId: () => void;
+    notifyUi: () => void;
+}
+
+const noop = () => {};
+const noopAsync = async () => false;
+
+const hooks: SettingsRuntimeHooks = {
+    apply: noop,
+    updatePlaybackState: noop,
+    clearWeOverride: async () => {},
+    reapplyCurrentWeWallpaper: noopAsync,
+    syncWeAutoWatcher: noop,
+    syncFromWallpaperEngine: noopAsync,
+    syncSceneFrameState: noop,
+    syncDynamicAccent: noop,
+    syncAudioSidecarState: async () => {},
+    pushCurrentMediaSnapshot: noop,
+    syncWeRotationTimer: noop,
+    resetParallax: noop,
+    clearFxTrail: noop,
+    syncGlassMaterialVars: noop,
+    ensureSdfSvgLenses: async () => {},
+    removeSdfSvgLenses: noop,
+    syncStandaloneShellState: noop,
+    clearActivePresetId: noop,
+    notifyUi: noop
+};
+
+/** Bind runtime subsystems to settings onChange callbacks after module initialization. */
+export function bindSettingsRuntimeHooks(next: SettingsRuntimeHooks) {
+    Object.assign(hooks, next);
+}
+
+export const settings = definePluginSettings({
+    videoUrl: {
+        type: OptionType.STRING,
+        description: "Direct URL to the looping video file (mp4/webm) for Dark mode and fallback",
+        default: DEFAULT_VIDEO_URL,
+        onChange: () => {
+            hooks.clearActivePresetId();
+            void hooks.clearWeOverride(true);
+            hooks.apply();
+        }
+    },
+    lightVideoUrl: {
+        type: OptionType.STRING,
+        description: "Optional separate video URL when Discord is in Light theme (leave empty to reuse main video)",
+        default: "",
+        onChange: () => {
+            hooks.clearActivePresetId();
+            void hooks.clearWeOverride(true);
+            hooks.apply();
+        }
+    },
+    brightness: {
+        type: OptionType.SLIDER,
+        description: "Video brightness (lower values improve text legibility over glass)",
+        markers: [0.25, 0.4, 0.55, 0.7, 0.85, 1.0, 1.15],
+        default: 0.7,
+        stickToMarkers: false,
+        onChange: () => hooks.apply()
+    },
+    contrast: {
+        type: OptionType.SLIDER,
+        description: "Video contrast",
+        markers: [0.75, 0.9, 1.0, 1.1, 1.25, 1.4],
+        default: 1.0,
+        stickToMarkers: false,
+        onChange: () => hooks.apply()
+    },
+    saturate: {
+        type: OptionType.SLIDER,
+        description: "Video color saturation (0 = monochrome, 1.05 = natural vivid)",
+        markers: [0, 0.5, 0.85, 1.05, 1.3, 1.6],
+        default: 1.05,
+        stickToMarkers: false,
+        onChange: () => hooks.apply()
+    },
+    hueRotate: {
+        type: OptionType.SLIDER,
+        description: "Hue shift (0 to 360 deg) to harmonize with your accent color",
+        markers: [0, 60, 120, 180, 240, 300, 360],
+        default: 0,
+        stickToMarkers: false,
+        onChange: () => hooks.apply()
+    },
+    blur: {
+        type: OptionType.SLIDER,
+        description: "Pre-blur on the video (px) for a softer ambient backdrop",
+        markers: [0, 2, 4, 8, 12, 16, 20],
+        default: 0,
+        stickToMarkers: false,
+        onChange: () => hooks.apply()
+    },
+    videoOpacity: {
+        type: OptionType.SLIDER,
+        description: "Video layer opacity (lower values blend the static wallpaper underneath)",
+        markers: [0.2, 0.4, 0.6, 0.8, 1.0],
+        default: 1.0,
+        stickToMarkers: false,
+        onChange: () => hooks.apply()
+    },
+    tintOpacity: {
+        type: OptionType.SLIDER,
+        description: "Adaptive dark/light scrim over the video for extra readability",
+        markers: [0, 0.1, 0.2, 0.35, 0.5, 0.6],
+        default: 0,
+        stickToMarkers: false,
+        onChange: () => hooks.apply()
+    },
+    vignette: {
+        type: OptionType.SLIDER,
+        description: "Subtle radial vignette around screen edges so sidebars and dock pop",
+        markers: [0, 0.12, 0.24, 0.36, 0.5, 0.65],
+        default: 0.18,
+        stickToMarkers: false,
+        onChange: () => hooks.apply()
+    },
+    playbackRate: {
+        type: OptionType.SLIDER,
+        description: "Playback speed (0.5x to 0.8x creates a calm ambient slow-motion loop)",
+        markers: [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0],
+        default: 1.0,
+        stickToMarkers: false,
+        onChange: () => hooks.apply()
+    },
+    wallpaperVolume: {
+        type: OptionType.SLIDER,
+        description: "Background wallpaper audio volume (0 = muted default)",
+        markers: [0, 0.15, 0.35, 0.6, 1.0],
+        default: 0,
+        stickToMarkers: false,
+        onChange: () => hooks.updatePlaybackState()
+    },
+    scale: {
+        type: OptionType.SLIDER,
+        description: "Zoom / overscan crop (useful for hiding black bars or corner watermarks)",
+        markers: [1.0, 1.05, 1.1, 1.15, 1.25],
+        default: 1.0,
+        stickToMarkers: false,
+        onChange: () => hooks.apply()
+    },
+    mirror: {
+        type: OptionType.BOOLEAN,
+        description: "Mirror video horizontally (useful to position focal subjects away from sidebars)",
+        default: false,
+        onChange: () => hooks.apply()
+    },
+    fitMode: {
+        type: OptionType.SELECT,
+        description: "How the video fills the Discord window",
+        options: [
+            { label: "Cover - Full Screen (Recommended)", value: "cover", default: true },
+            { label: "Contain - Fit Inside (Ambient Glow)", value: "contain" },
+            { label: "Stretch - Fill Exact Bounds", value: "fill" }
+        ],
+        onChange: () => hooks.apply()
+    },
+    objectPosition: {
+        type: OptionType.SELECT,
+        description: "Focal alignment when cropping with Cover fit mode",
+        options: [
+            { label: "Center", value: "center", default: true },
+            { label: "Top", value: "top" },
+            { label: "Bottom", value: "bottom" },
+            { label: "Left", value: "left" },
+            { label: "Right", value: "right" }
+        ],
+        onChange: () => hooks.apply()
+    },
+    fadeTransition: {
+        type: OptionType.BOOLEAN,
+        description: "Smoothly fade in the video over the static wallpaper once buffered",
+        default: true,
+        onChange: () => hooks.apply()
+    },
+    pauseWhenUnfocused: {
+        type: OptionType.BOOLEAN,
+        description: "Automatically pause video playback when Discord is unfocused or minimized",
+        default: true,
+        onChange: () => hooks.updatePlaybackState()
+    },
+    pauseDuringFullscreen: {
+        type: OptionType.BOOLEAN,
+        description: "Automatically pause background video when watching a fullscreen stream or video",
+        default: true,
+        onChange: () => hooks.updatePlaybackState()
+    },
+    pauseDuringStreamerMode: {
+        type: OptionType.BOOLEAN,
+        description: "Automatically pause background wallpaper when Discord Streamer Mode is active",
+        default: false,
+        onChange: () => hooks.updatePlaybackState()
+    },
+    respectReducedMotion: {
+        type: OptionType.BOOLEAN,
+        description: "Pause video playback when Discord or OS Reduce Motion is enabled",
+        default: true,
+        onChange: () => hooks.updatePlaybackState()
+    },
+    paused: {
+        type: OptionType.BOOLEAN,
+        description: "Manually pause the video wallpaper",
+        default: false,
+        onChange: () => hooks.updatePlaybackState()
+    },
+    weAutoSync: {
+        type: OptionType.BOOLEAN,
+        description: "Auto-sync wallpaper whenever your active Wallpaper Engine wallpaper changes",
+        default: false,
+        onChange: () => {
+            hooks.syncWeAutoWatcher();
+            if (settings.store.weAutoSync) {
+                void hooks.syncFromWallpaperEngine({ silent: false, forceRefresh: true });
+            }
+        }
+    },
+    weAllowScenePreview: {
+        type: OptionType.BOOLEAN,
+        description: "Allow syncing Scene / Web Wallpaper Engine wallpapers (real-time WebGL engine or preview fallback)",
+        default: true
+    },
+    weSceneMode: {
+        type: OptionType.SELECT,
+        description: "How Shader / Interactive Scene wallpapers are rendered inside Discord",
+        options: [
+            { label: "Live WebGL - Interactive Shaders & Motion (Recommended)", value: "webgl", default: true },
+            { label: "Living 4K - Low-CPU Embedded MP4 / Artwork Motion", value: "living" },
+            { label: "Animated Loop - preview.gif Animation", value: "animated" },
+            { label: "Static 4K - Full-Res Artwork Only", value: "static" }
+        ],
+        onChange: () => {
+            void hooks.reapplyCurrentWeWallpaper(true);
+        }
+    },
+    webglFps: {
+        type: OptionType.SELECT,
+        description: "Frame rate limit for Live WebGL & Web wallpapers (lower FPS reduces GPU load)",
+        options: [
+            { label: "60 FPS (Smooth)", value: 60, default: true },
+            { label: "30 FPS (Balanced GPU)", value: 30 },
+            { label: "15 FPS (Power Saver)", value: 15 }
+        ],
+        onChange: () => hooks.syncSceneFrameState()
+    },
+    webglRenderScale: {
+        type: OptionType.SELECT,
+        description: "Internal rendering scale (DPR) for Live WebGL Scene wallpapers",
+        options: [
+            { label: "Auto (Display DPR)", value: 0, default: true },
+            { label: "1.0x (Standard HD)", value: 1 },
+            { label: "0.75x (Eco Performance)", value: 0.75 },
+            { label: "1.5x (Sharp HiDPI)", value: 1.5 },
+            { label: "2.0x (Ultra Crisp)", value: 2 }
+        ],
+        onChange: () => hooks.syncSceneFrameState()
+    },
+    webglVideoTexScale: {
+        type: OptionType.SELECT,
+        description: "Resolution scale for embedded video textures inside WebGL Scene wallpapers",
+        options: [
+            { label: "Auto (Adaptive)", value: 0, default: true },
+            { label: "1.0x (Original Quality)", value: 1 },
+            { label: "0.75x (Balanced VRAM)", value: 0.75 },
+            { label: "0.5x (Half Resolution Eco)", value: 0.5 }
+        ],
+        onChange: () => hooks.syncSceneFrameState()
+    },
+    webglParticles: {
+        type: OptionType.SELECT,
+        description: "Particle density for Live WebGL Scene wallpapers (snow, embers, bokeh)",
+        options: [
+            { label: "High (Original)", value: "high", default: true },
+            { label: "Medium", value: "medium" },
+            { label: "Low", value: "low" },
+            { label: "Off", value: "off" }
+        ],
+        onChange: () => hooks.syncSceneFrameState()
+    },
+    webglPostProcessing: {
+        type: OptionType.SELECT,
+        description: "Bloom & post-processing shader quality for Live WebGL Scene wallpapers",
+        options: [
+            { label: "High (Full Effects)", value: "high", default: true },
+            { label: "Medium", value: "medium" },
+            { label: "Low", value: "low" },
+            { label: "Off (Fastest)", value: "off" }
+        ],
+        onChange: () => hooks.syncSceneFrameState()
+    },
+    webglAntiAliasing: {
+        type: OptionType.SELECT,
+        description: "Anti-aliasing mode for Live WebGL Scene wallpapers",
+        options: [
+            { label: "Off (Fastest)", value: "off", default: true },
+            { label: "FXAA (Smooth Edges)", value: "fxaa" },
+            { label: "MSAA 2x (Crisp Geometry)", value: "msaa2" }
+        ],
+        onChange: () => hooks.syncSceneFrameState()
+    },
+    weSyncAccentColor: {
+        type: OptionType.BOOLEAN,
+        description: "Sync Liquid Glass+ accent color (--dapple-accent) from each wallpaper's WE schemecolor",
+        default: true,
+        onChange: () => hooks.syncDynamicAccent()
+    },
+    weAudioSync: {
+        type: OptionType.BOOLEAN,
+        description: "Capture real Windows desktop audio via Rust WASAPI loopback for audio-reactive scenes",
+        default: true,
+        onChange: () => {
+            void hooks.syncAudioSidecarState(true);
+        }
+    },
+    weMediaSync: {
+        type: OptionType.BOOLEAN,
+        description: "Forward Spotify / Discord Now Playing track, album cover, and playback state to WE wallpapers",
+        default: true,
+        onChange: () => hooks.pushCurrentMediaSnapshot(true)
+    },
+    weRotationMinutes: {
+        type: OptionType.SELECT,
+        description: "Automatically rotate across your Wallpaper Engine library on a timer",
+        options: [
+            { label: "Off (Manual)", value: 0, default: true },
+            { label: "Every 15 Minutes", value: 15 },
+            { label: "Every 30 Minutes", value: 30 },
+            { label: "Every 1 Hour", value: 60 },
+            { label: "Every 3 Hours", value: 180 }
+        ],
+        onChange: () => hooks.syncWeRotationTimer()
+    },
+    weRotationShuffle: {
+        type: OptionType.BOOLEAN,
+        description: "Pick random non-repeating wallpapers when auto-rotating",
+        default: true
+    },
+    parallaxDepth: {
+        type: OptionType.SLIDER,
+        description: "Subtle 3D mouse-driven depth parallax for background wallpapers (0 = off, best GPU performance)",
+        markers: [0, 0.5, 1.0, 1.5, 2.5, 3.5],
+        default: 0,
+        stickToMarkers: false,
+        onChange: () => {
+            if (Number(settings.store.parallaxDepth) <= 0) hooks.resetParallax();
+            hooks.apply();
+        }
+    },
+    cursorFx: {
+        type: OptionType.SELECT,
+        description: "Optical cursor feedback overlay over Discord",
+        options: [
+            { label: "Optical Click Ripple", value: "ripple", default: true },
+            { label: "Luminous Comet Trail", value: "trail" },
+            { label: "Ripple + Comet Trail", value: "both" },
+            { label: "Off", value: "off" }
+        ],
+        onChange: () => {
+            const m = settings.store.cursorFx;
+            if (m !== "trail" && m !== "both") hooks.clearFxTrail();
+        }
+    },
+    liveUiGuard: {
+        type: OptionType.BOOLEAN,
+        description: "Auto-throttle WebGL scene FPS briefly during Discord main-thread stalls or fast scrolling",
+        default: true
+    },
+    dominantAccentFallback: {
+        type: OptionType.BOOLEAN,
+        description: "Extract vibrant Liquid Glass accent color via Rust WASM from wallpaper frames when WE schemecolor is missing",
+        default: true,
+        onChange: () => hooks.syncDynamicAccent()
+    },
+    glassMaterial: {
+        type: OptionType.SELECT,
+        description: "Apple Liquid Glass surface material: Regular (readability-first frosted lens) or Clear (high-transparency media glass)",
+        options: [
+            { label: "Regular - Balanced Frosted Lens (Recommended)", value: "regular", default: true },
+            { label: "Clear - High-Transparency Media Glass", value: "clear" }
+        ],
+        onChange: () => hooks.syncGlassMaterialVars()
+    },
+    enableSdfRefraction: {
+        type: OptionType.BOOLEAN,
+        description: "Enable Rust WASM SVG edge-refraction lenses on glass pills and menus (disabling greatly improves GPU performance)",
+        default: false,
+        onChange: () => {
+            if (settings.store.enableSdfRefraction) {
+                void hooks.ensureSdfSvgLenses();
+            } else {
+                hooks.removeSdfSvgLenses();
+            }
+        }
+    },
+    enableClickRipple: {
+        type: OptionType.BOOLEAN,
+        description: "Show a tactile chromatic shockwave ripple on Discord UI & Control Deck clicks",
+        default: true
+    },
+    weMonitor: {
+        type: OptionType.STRING,
+        description: "Target Wallpaper Engine monitor ID (leave as 'auto' or set e.g. Monitor0, Monitor1)",
+        default: "auto"
+    },
+    weCustomPath: {
+        type: OptionType.STRING,
+        description: "Optional custom path to Wallpaper Engine folder or config.json (leave blank for Steam auto-detect)",
+        default: ""
+    },
+    standaloneGlassShell: {
+        type: OptionType.SELECT,
+        description: "Built-in Liquid Glass UI transparency when no external glass theme (Dapple / LiquidGlass-Plus) is enabled",
+        options: [
+            { label: "Auto - Enable automatically when no transparent theme is active (Recommended)", value: "auto", default: true },
+            { label: "Force On - Always apply built-in frosted glass panels", value: "on" },
+            { label: "Off - Wallpaper only (use your own custom theme)", value: "off" }
+        ],
+        onChange: () => {
+            hooks.syncStandaloneShellState();
+            hooks.notifyUi();
+        }
+    },
+    uiLanguage: {
+        type: OptionType.SELECT,
+        description: "Control Deck interface & hover guide language (Auto follows Discord locale, or force English / Ti\u1EBFng Vi\u1EC7t)",
+        options: [
+            { label: "Auto (System / Discord Locale)", value: "auto", default: true },
+            { label: "English", value: "en" },
+            { label: "Ti\u1EBFng Vi\u1EC7t (Vietnamese)", value: "vi" }
+        ],
+        onChange: () => hooks.notifyUi()
+    }
+});
+
+setUiLangResolver(() => settings.store.uiLanguage || "auto");
+localizeSettingDefs(settings);

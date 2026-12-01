@@ -1,0 +1,782 @@
+/*
+ * Equicord UserPlugin: VideoWallpaper (Wallpaper Engine Sync, Properties, Library & Presets)
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+import * as DataStore from "@api/DataStore";
+import type { WallpaperEngineItem } from "./native";
+import { paintCachedSnapshotBackdrop, syncDynamicAccent, syncGlassMaterialVars } from "./vwGlass";
+import { showToast } from "./vwI18n";
+import {
+    getEffectiveVolume,
+    getWebWallGlFit,
+    getWebWallGlOptions,
+    postToWebFrame,
+    shouldPause,
+    syncSceneFrameState
+} from "./vwMediaBridge";
+import { DEFAULT_FILTERS } from "./vwPresets";
+import { settings } from "./vwSettings";
+import { apply, ensureDomElements, syncSlideTimer, updatePlaybackState } from "./vwStage";
+import {
+    applyFilterValues,
+    captureFilters,
+    getEffectiveWeRawProperties,
+    notifyUi,
+    toWireProps,
+    vwState
+} from "./vwState";
+import {
+    LIBRARY_KEY,
+    LOCAL_VIDEO_KEY,
+    Native,
+    WE_PROP_OVERRIDES_KEY,
+    WE_SYNC_KEY,
+    type ExportablePreset,
+    type LibraryPreset,
+    type StageKind,
+    type StoredLocalVideo,
+    type StoredWeOverride
+} from "./vwTypes";
+
+export function updateWePropertyValue(propKey: string, value: boolean | number | string) {
+    if (!vwState.activeWeOverride) return;
+    const folderKey = vwState.activeWeOverride.folderPath.toLowerCase();
+    vwState.wePropOverrides[folderKey] = {
+        ...(vwState.wePropOverrides[folderKey] || {}),
+        [propKey]: value
+    };
+
+    if (vwState.wePropsSaveTimer !== null) window.clearTimeout(vwState.wePropsSaveTimer);
+    vwState.wePropsSaveTimer = window.setTimeout(() => {
+        vwState.wePropsSaveTimer = null;
+        void DataStore.set(WE_PROP_OVERRIDES_KEY, vwState.wePropOverrides);
+    }, 220);
+
+    const merged = getEffectiveWeRawProperties();
+    if (merged) {
+        if (vwState.activeWeOverride.isWebWallGl) {
+            postToWebFrame({ type: "vw:props", properties: merged });
+        } else if (vwState.currentActiveKind === "web") {
+            postToWebFrame({ __we: 1, op: "applyProps", props: toWireProps(merged) });
+        }
+    }
+    if (propKey.toLowerCase() === "schemecolor") {
+        syncDynamicAccent();
+    }
+    notifyUi();
+}
+
+export async function resetWePropertyOverrides() {
+    if (!vwState.activeWeOverride) return;
+    const folderKey = vwState.activeWeOverride.folderPath.toLowerCase();
+    delete vwState.wePropOverrides[folderKey];
+    if (vwState.wePropsSaveTimer !== null) {
+        window.clearTimeout(vwState.wePropsSaveTimer);
+        vwState.wePropsSaveTimer = null;
+    }
+    await DataStore.set(WE_PROP_OVERRIDES_KEY, vwState.wePropOverrides);
+    const baseProps = vwState.activeWeOverride.importedSettings?.rawProperties || {};
+    if (vwState.activeWeOverride.isWebWallGl) {
+        postToWebFrame({ type: "vw:props", properties: baseProps });
+    } else if (vwState.currentActiveKind === "web") {
+        postToWebFrame({ __we: 1, op: "applyProps", props: toWireProps(baseProps) });
+    }
+    syncDynamicAccent();
+    notifyUi();
+    showToast({ text: `Restored WE properties for ${vwState.activeWeOverride.title}`, variant: "success" });
+}
+
+export async function clearWeOverride(silent = true) {
+    vwState.activeWeOverride = null;
+    vwState.activeWeStreamUrl = "";
+    vwState.activeSceneItemCache = null;
+    vwState.activeSceneLoadId = "";
+    vwState.activeSlideIndex = 0;
+    vwState.extractedDominantColor = null;
+    vwState.analyzedColorKey = "";
+    vwState.activeLightAngle = 135;
+    syncGlassMaterialVars();
+    syncSlideTimer();
+    syncDynamicAccent();
+    await DataStore.del(WE_SYNC_KEY);
+    if (!silent) {
+        apply();
+        showToast({ text: "Cleared Wallpaper Engine sync override", variant: "default" });
+    }
+    notifyUi();
+}
+
+function buildSceneLiveFrameUrl(item: WallpaperEngineItem): string {
+    if (!item.sceneLiveUrl) return "";
+    const fit = getWebWallGlFit(item.sceneResolution);
+    const paused = shouldPause().paused ? "1" : "0";
+    const opts = getWebWallGlOptions();
+    const timeoutMs = Math.max(20000, Math.min(60000, 20000 + Math.round(((item.fileSize || 0) / (1024 * 1024)) * 120)));
+    const loadId = item.id || item.folderPath.toLowerCase();
+    const vol = shouldPause().paused ? 0 : getEffectiveVolume();
+    let url = `${item.sceneLiveUrl.replace(/&audioUrl=[^&]*/g, "")}&fit=${fit}&fps=${opts.fps}&renderDpr=${opts.renderDpr}&videoTexScale=${opts.videoTexScale}&volume=${vol}`
+        + `&aa=${opts.quality.antiAliasing}&particles=${opts.quality.particles}&post=${opts.quality.postProcessing}`
+        + `&timeoutMs=${timeoutMs}&paused=${paused}&loadId=${encodeURIComponent(loadId)}`;
+    if (vwState.currentAudioUrl) {
+        url += `&audioUrl=${encodeURIComponent(vwState.currentAudioUrl)}`;
+    }
+    const folderKey = item.folderPath.toLowerCase();
+    const mergedProps = {
+        ...(item.importedSettings?.rawProperties || {}),
+        ...(vwState.wePropOverrides[folderKey] || {})
+    };
+    if (Object.keys(mergedProps).length > 0) {
+        const serialized = JSON.stringify(mergedProps);
+        if (serialized.length <= 1600) {
+            url += `&props=${encodeURIComponent(serialized)}`;
+        }
+    }
+    return url;
+}
+
+export function resolveWeMediaSelection(
+    item: WallpaperEngineItem,
+    skipWebgl = false
+): { url: string; kind: StageKind; livingDrift: boolean; isWebWallGl?: boolean; modeTag: string; } | null {
+    const sceneMode = (settings.store.weSceneMode || "webgl") as "webgl" | "living" | "animated" | "static";
+    const folderKey = item.folderPath.toLowerCase();
+
+    if (item.weType === "web" && item.webUrl) {
+        return { url: item.webUrl, kind: "web", livingDrift: false, isWebWallGl: false, modeTag: "Live HTML/WebGL" };
+    }
+
+    if (item.weType === "video" && item.streamUrl) {
+        return { url: item.streamUrl, kind: "video", livingDrift: false, isWebWallGl: false, modeTag: "HD Video" };
+    }
+
+    if (item.weType === "scene") {
+        if (!skipWebgl && sceneMode === "webgl" && item.sceneLiveUrl && !vwState.failedWebglFolders.has(folderKey)) {
+            return {
+                url: buildSceneLiveFrameUrl(item),
+                kind: "web",
+                livingDrift: false,
+                isWebWallGl: true,
+                modeTag: "Live WebGL"
+            };
+        }
+
+        if (item.hasEmbeddedMp4 && item.sceneFullUrl) {
+            return {
+                url: item.sceneFullUrl,
+                kind: "video",
+                livingDrift: false,
+                isWebWallGl: false,
+                modeTag: `Scene MP4 ${item.sceneResolution || ""}`.trim()
+            };
+        }
+
+        if (sceneMode === "animated" && item.hasAnimatedPreview && item.previewUrl) {
+            return { url: item.previewUrl, kind: "image", livingDrift: false, isWebWallGl: false, modeTag: "Animated GIF Preview" };
+        }
+
+        const fullUrl = item.sceneFullUrl || item.streamUrl || item.previewUrl;
+        if (fullUrl) {
+            const useDrift = sceneMode !== "static";
+            return {
+                url: fullUrl,
+                kind: "image",
+                livingDrift: useDrift,
+                isWebWallGl: false,
+                modeTag: useDrift
+                    ? `Scene ${item.sceneResolution || "Artwork"} + Living Motion`
+                    : `Scene ${item.sceneResolution || "Artwork"}`
+            };
+        }
+    }
+
+    if (item.mediaKind !== "unsupported" && item.streamUrl) {
+        return {
+            url: item.streamUrl,
+            kind: item.mediaKind,
+            livingDrift: item.mediaKind === "image" && !item.hasAnimatedPreview && sceneMode === "living",
+            isWebWallGl: false,
+            modeTag: item.hasAnimatedPreview ? "Animated GIF" : `${item.weType.toUpperCase()} Preview`
+        };
+    }
+
+    return null;
+}
+
+export function handleWebglRuntimeFallback(item: WallpaperEngineItem) {
+    if (!vwState.activeWeOverride) return;
+    const fallback = resolveWeMediaSelection(item, true);
+    if (fallback) {
+        vwState.activeWeOverride = {
+            ...vwState.activeWeOverride,
+            mediaKind: fallback.kind,
+            isWebWallGl: false,
+            livingDrift: fallback.livingDrift
+        };
+        vwState.activeWeStreamUrl = fallback.url;
+        void DataStore.set(WE_SYNC_KEY, vwState.activeWeOverride);
+        apply();
+        showToast({
+            text: `WebGL fallback for "${item.title}": switched to ${fallback.modeTag}`,
+            variant: "default"
+        });
+    } else {
+        vwState.currentStatus = "error";
+        vwState.currentDetail = "WebGL Error";
+        vwState.currentError = "WebGL scene failed to load";
+        notifyUi();
+    }
+}
+
+export async function applyWallpaperEngineItem(item: WallpaperEngineItem, silent = false) {
+    const chosen = resolveWeMediaSelection(item);
+    if (!chosen) {
+        if (!silent) {
+            showToast({ text: `Wallpaper "${item.title}" has no supported video or preview asset`, variant: "critical" });
+        }
+        return false;
+    }
+
+    vwState.activeSceneItemCache = item;
+    vwState.activeSceneLoadId = chosen.isWebWallGl ? (item.id || item.folderPath.toLowerCase()) : "";
+
+    const sameSelection = vwState.activeWeOverride
+        && vwState.activeWeOverride.folderPath.toLowerCase() === item.folderPath.toLowerCase()
+        && vwState.activeWeStreamUrl === chosen.url
+        && vwState.activeWeOverride.mediaKind === chosen.kind
+        && Boolean(vwState.activeWeOverride.isWebWallGl) === Boolean(chosen.isWebWallGl)
+        && Boolean(vwState.activeWeOverride.livingDrift) === Boolean(chosen.livingDrift);
+    if (sameSelection) return true;
+
+    const override: StoredWeOverride = {
+        itemId: item.id,
+        title: item.title,
+        weType: item.weType,
+        mediaKind: chosen.kind,
+        mediaPath: item.mediaPath,
+        folderPath: item.folderPath,
+        fileSize: item.fileSize,
+        previewUrl: item.previewUrl || item.sceneFullUrl || undefined,
+        isWebWallGl: Boolean(chosen.isWebWallGl),
+        livingDrift: chosen.livingDrift,
+        hasAnimatedPreview: item.hasAnimatedPreview,
+        hasEmbeddedMp4: item.hasEmbeddedMp4,
+        sceneAudioUrl: item.sceneAudioUrl,
+        sceneResolution: item.sceneResolution,
+        slideUrls: item.slideUrls,
+        slideIntervalMs: item.slideIntervalMs,
+        importedSettings: item.importedSettings
+    };
+
+    await DataStore.set(WE_SYNC_KEY, override);
+    vwState.activeWeOverride = override;
+    vwState.activeWeStreamUrl = chosen.url;
+    vwState.activePresetId = null;
+    vwState.activeSlideIndex = 0;
+    vwState.extractedDominantColor = null;
+    vwState.analyzedColorKey = "";
+
+    syncSlideTimer();
+    syncDynamicAccent();
+    apply();
+    notifyUi();
+
+    if (!silent) {
+        showToast({ text: `Synced WE: ${item.title} (${chosen.modeTag})`, variant: "success" });
+    }
+    return true;
+}
+
+export async function reapplyCurrentWeWallpaper(silent = true): Promise<boolean> {
+    if (!vwState.activeWeOverride) return false;
+    const folderKey = vwState.activeWeOverride.folderPath.toLowerCase();
+    if (vwState.activeSceneItemCache && vwState.activeSceneItemCache.folderPath.toLowerCase() === folderKey) {
+        return await applyWallpaperEngineItem(vwState.activeSceneItemCache, silent);
+    }
+    if (!Native?.resolveWallpaperEngineMediaUrl) return false;
+    const resolved = await Native.resolveWallpaperEngineMediaUrl(
+        vwState.activeWeOverride.folderPath || vwState.activeWeOverride.mediaPath,
+        settings.store.weCustomPath,
+        settings.store.weMonitor
+    );
+    if (resolved.item) {
+        return await applyWallpaperEngineItem(resolved.item, silent);
+    }
+    return false;
+}
+
+export async function syncFromWallpaperEngine(opts?: { silent?: boolean; forceRefresh?: boolean; }) {
+    const silent = opts?.silent ?? false;
+    if (!Native?.getActiveWallpaperEngine) {
+        if (!silent) {
+            showToast({ text: "Native bridge unavailable (requires Equicord Desktop rebuild)", variant: "critical" });
+        }
+        return false;
+    }
+
+    try {
+        const res = await Native.getActiveWallpaperEngine(
+            settings.store.weCustomPath,
+            settings.store.weMonitor,
+            opts?.forceRefresh ? 0 : vwState.weLastMtime
+        );
+
+        if (!res.ok) {
+            vwState.weStatusInfo = { found: false, monitor: "", monitors: [], activeTitle: "", activeType: "", error: res.error };
+            notifyUi();
+            if (!silent && res.error) showToast({ text: res.error, variant: "critical" });
+            return false;
+        }
+
+        if (!res.found) {
+            vwState.weStatusInfo = {
+                found: false,
+                monitor: "",
+                monitors: [],
+                activeTitle: "",
+                activeType: "",
+                error: res.error || "Wallpaper Engine not detected"
+            };
+            notifyUi();
+            if (!silent) showToast({ text: vwState.weStatusInfo.error!, variant: "critical" });
+            return false;
+        }
+
+        if (typeof res.mtimeMs === "number") vwState.weLastMtime = res.mtimeMs;
+        if (res.unchanged) return true;
+
+        const item = res.item;
+        vwState.weStatusInfo = {
+            found: true,
+            monitor: res.selectedMonitor || res.monitors?.[0] || "Monitor0",
+            monitors: res.monitors || [],
+            activeTitle: item?.title || "No active wallpaper",
+            activeType: item?.weType || "unknown"
+        };
+
+        if (!item) {
+            notifyUi();
+            if (!silent) showToast({ text: "No active wallpaper found in Wallpaper Engine config", variant: "critical" });
+            return false;
+        }
+
+        if ((item.weType === "scene" || item.weType === "web") && !settings.store.weAllowScenePreview) {
+            notifyUi();
+            if (!silent) {
+                showToast({
+                    text: `"${item.title}" is a ${item.weType} wallpaper. Enable Scene/Web syncing or pick a WE Video wallpaper.`,
+                    variant: "default"
+                });
+            }
+            return false;
+        }
+
+        if (vwState.activeWeOverride?.folderPath?.toLowerCase() === item.folderPath.toLowerCase() && vwState.activeWeStreamUrl) {
+            vwState.activeSceneItemCache = item;
+            const chosen = resolveWeMediaSelection(item);
+            const propsChanged = JSON.stringify(vwState.activeWeOverride.importedSettings || {}) !== JSON.stringify(item.importedSettings || {});
+            const stripTransientParams = (u: string) => u.replace(/&(fit|paused|props|fps|renderDpr|videoTexScale|aa|particles|post|timeoutMs|audioUrl)=[^&]*/g, "");
+            const sourceChanged = chosen
+                ? (chosen.kind !== vwState.activeWeOverride.mediaKind
+                    || Boolean(chosen.isWebWallGl) !== Boolean(vwState.activeWeOverride.isWebWallGl)
+                    || Boolean(chosen.livingDrift) !== Boolean(vwState.activeWeOverride.livingDrift)
+                    || stripTransientParams(chosen.url) !== stripTransientParams(vwState.activeWeStreamUrl))
+                : false;
+
+            if (chosen && (sourceChanged || propsChanged)) {
+                vwState.activeSceneLoadId = chosen.isWebWallGl ? (item.id || item.folderPath.toLowerCase()) : "";
+                vwState.activeWeOverride = {
+                    ...vwState.activeWeOverride,
+                    mediaKind: chosen.kind,
+                    previewUrl: item.previewUrl || item.sceneFullUrl || vwState.activeWeOverride.previewUrl,
+                    isWebWallGl: Boolean(chosen.isWebWallGl),
+                    livingDrift: chosen.livingDrift,
+                    hasAnimatedPreview: item.hasAnimatedPreview,
+                    hasEmbeddedMp4: item.hasEmbeddedMp4,
+                    importedSettings: item.importedSettings
+                };
+                if (sourceChanged) {
+                    vwState.activeWeStreamUrl = chosen.url;
+                }
+                await DataStore.set(WE_SYNC_KEY, vwState.activeWeOverride);
+                if (propsChanged) syncDynamicAccent();
+                apply();
+                syncSceneFrameState();
+                notifyUi();
+                if (!silent) showToast({ text: `Updated WE wallpaper: ${item.title}`, variant: "success" });
+                return true;
+            }
+            notifyUi();
+            if (!silent) showToast({ text: `Already synced: ${item.title}`, variant: "default" });
+            return true;
+        }
+
+        return await applyWallpaperEngineItem(item, silent);
+    } catch (err) {
+        vwState.weStatusInfo = { found: false, monitor: "", monitors: [], activeTitle: "", activeType: "", error: String(err) };
+        notifyUi();
+        if (!silent) showToast({ text: `Wallpaper Engine sync error: ${String(err)}`, variant: "critical" });
+        return false;
+    }
+}
+
+export function handleVisibilityOrFocusSync() {
+    updatePlaybackState();
+    if (vwState.isPluginRunning && settings.store.weAutoSync && document.visibilityState === "visible") {
+        void syncFromWallpaperEngine({ silent: true });
+    }
+}
+
+export function syncWeAutoWatcher() {
+    if (vwState.weWatchTimer !== null) {
+        window.clearInterval(vwState.weWatchTimer);
+        vwState.weWatchTimer = null;
+    }
+
+    if (vwState.isPluginRunning && settings.store.weAutoSync && Native?.getActiveWallpaperEngine) {
+        vwState.weWatchTimer = window.setInterval(() => {
+            if (!vwState.isPluginRunning || !settings.store.weAutoSync || document.visibilityState === "hidden") return;
+            void syncFromWallpaperEngine({ silent: true });
+        }, 2500);
+    }
+}
+
+export async function rotateNextWeWallpaper(silent = false): Promise<boolean> {
+    if (!vwState.isPluginRunning || vwState.weRotationInFlight) return false;
+    vwState.weRotationInFlight = true;
+    try {
+        if (vwState.weLibraryCache.length === 0 && Native?.listWallpaperEngineLibrary) {
+            const res = await Native.listWallpaperEngineLibrary(settings.store.weCustomPath, settings.store.weMonitor);
+            if (res.ok && res.found && Array.isArray(res.items)) {
+                vwState.weLibraryCache = res.items;
+            }
+        }
+        const candidates = vwState.weLibraryCache.filter(it => it.mediaKind !== "unsupported");
+        if (candidates.length === 0) {
+            if (!silent) showToast({ text: "No playable Wallpaper Engine wallpapers found to rotate", variant: "default" });
+            return false;
+        }
+        const currentFolder = vwState.activeWeOverride?.folderPath?.toLowerCase() || "";
+        const pool = candidates.length > 1
+            ? candidates.filter(it => it.folderPath.toLowerCase() !== currentFolder)
+            : candidates;
+
+        let next: WallpaperEngineItem;
+        if (settings.store.weRotationShuffle !== false) {
+            next = pool[Math.floor(Math.random() * pool.length)];
+        } else {
+            const curIdx = candidates.findIndex(it => it.folderPath.toLowerCase() === currentFolder);
+            next = candidates[(curIdx + 1) % candidates.length];
+        }
+        return await applyWallpaperEngineItem(next, silent);
+    } finally {
+        vwState.weRotationInFlight = false;
+    }
+}
+
+export function syncWeRotationTimer() {
+    if (vwState.weRotationTimer !== null) {
+        window.clearInterval(vwState.weRotationTimer);
+        vwState.weRotationTimer = null;
+    }
+    const mins = Number(settings.store.weRotationMinutes) || 0;
+    if (!vwState.isPluginRunning || mins <= 0 || !Native?.listWallpaperEngineLibrary) return;
+    vwState.weRotationTimer = window.setInterval(() => {
+        if (!vwState.isPluginRunning || document.visibilityState === "hidden" || shouldPause().paused) return;
+        void rotateNextWeWallpaper(true);
+    }, mins * 60_000);
+}
+
+export async function loadStoredData() {
+    const gen = ++vwState.loadGeneration;
+    try {
+        const [stored, lib, weStored, propOverrides] = await Promise.all([
+            DataStore.get<StoredLocalVideo>(LOCAL_VIDEO_KEY),
+            DataStore.get<LibraryPreset[]>(LIBRARY_KEY),
+            DataStore.get<StoredWeOverride>(WE_SYNC_KEY),
+            DataStore.get<Record<string, Record<string, boolean | number | string>>>(WE_PROP_OVERRIDES_KEY)
+        ]);
+        if (!vwState.isPluginRunning || gen !== vwState.loadGeneration) return;
+
+        if (vwState.localBlobUrl) {
+            URL.revokeObjectURL(vwState.localBlobUrl);
+            vwState.localBlobUrl = null;
+        }
+
+        if (stored?.blob instanceof Blob) {
+            vwState.localBlobUrl = URL.createObjectURL(stored.blob);
+            vwState.localMeta = { name: stored.name, size: stored.size };
+        } else {
+            vwState.localMeta = null;
+        }
+
+        vwState.libraryPresets = Array.isArray(lib) ? lib : [];
+        vwState.wePropOverrides = propOverrides && typeof propOverrides === "object" ? propOverrides : {};
+
+        if (weStored?.folderPath) {
+            if (weStored.importedSettings?.schemeColor) {
+                vwState.activeWeOverride = weStored;
+                syncDynamicAccent();
+            }
+            if (document.body) ensureDomElements();
+            void paintCachedSnapshotBackdrop(`we:${weStored.folderPath.toLowerCase()}`, "");
+        }
+
+        if ((weStored?.folderPath || weStored?.mediaPath) && Native?.resolveWallpaperEngineMediaUrl) {
+            const resolved = await Native.resolveWallpaperEngineMediaUrl(
+                weStored.folderPath || weStored.mediaPath,
+                settings.store.weCustomPath,
+                settings.store.weMonitor
+            );
+            if (!vwState.isPluginRunning || gen !== vwState.loadGeneration) return;
+            if (resolved.item) {
+                const chosen = resolveWeMediaSelection(resolved.item);
+                if (chosen) {
+                    vwState.activeSceneItemCache = resolved.item;
+                    vwState.activeSceneLoadId = chosen.isWebWallGl ? (resolved.item.id || resolved.item.folderPath.toLowerCase()) : "";
+                    vwState.activeWeOverride = {
+                        itemId: resolved.item.id,
+                        title: resolved.item.title,
+                        weType: resolved.item.weType,
+                        mediaKind: chosen.kind,
+                        mediaPath: resolved.item.mediaPath,
+                        folderPath: resolved.item.folderPath,
+                        fileSize: resolved.item.fileSize,
+                        previewUrl: resolved.item.previewUrl || resolved.item.sceneFullUrl || undefined,
+                        isWebWallGl: Boolean(chosen.isWebWallGl),
+                        livingDrift: chosen.livingDrift,
+                        hasAnimatedPreview: resolved.item.hasAnimatedPreview,
+                        hasEmbeddedMp4: resolved.item.hasEmbeddedMp4,
+                        sceneAudioUrl: resolved.item.sceneAudioUrl,
+                        sceneResolution: resolved.item.sceneResolution,
+                        importedSettings: resolved.item.importedSettings
+                    };
+                    vwState.activeWeStreamUrl = chosen.url;
+                }
+            } else if (resolved.ok && resolved.streamUrl) {
+                vwState.activeWeOverride = weStored;
+                vwState.activeWeStreamUrl = resolved.streamUrl;
+            }
+        }
+        syncSlideTimer();
+        syncDynamicAccent();
+    } catch {
+        vwState.localMeta = null;
+        vwState.libraryPresets = [];
+        vwState.wePropOverrides = {};
+    }
+
+    apply();
+
+    if (Native?.getActiveWallpaperEngine && vwState.isPluginRunning) {
+        if (settings.store.weAutoSync) {
+            void syncFromWallpaperEngine({ silent: true, forceRefresh: true });
+        } else {
+            void Native.getActiveWallpaperEngine(settings.store.weCustomPath, settings.store.weMonitor, 0).then(res => {
+                if (!vwState.isPluginRunning) return;
+                if (res.ok && res.found) {
+                    vwState.weLastMtime = res.mtimeMs || 0;
+                    vwState.weStatusInfo = {
+                        found: true,
+                        monitor: res.selectedMonitor || res.monitors?.[0] || "Monitor0",
+                        monitors: res.monitors || [],
+                        activeTitle: res.item?.title || "No active wallpaper",
+                        activeType: res.item?.weType || "unknown"
+                    };
+                } else {
+                    vwState.weStatusInfo = { found: false, monitor: "", monitors: [], activeTitle: "", activeType: "", error: res.error };
+                }
+                notifyUi();
+            }).catch(() => {});
+        }
+    }
+}
+
+export async function saveLocalVideo(file: File) {
+    const gen = ++vwState.loadGeneration;
+    const record: StoredLocalVideo = {
+        name: file.name,
+        type: file.type || "video/mp4",
+        size: file.size,
+        blob: file
+    };
+    await DataStore.set(LOCAL_VIDEO_KEY, record);
+    if (!vwState.isPluginRunning || gen !== vwState.loadGeneration) return;
+
+    await clearWeOverride(true);
+    if (vwState.localBlobUrl) URL.revokeObjectURL(vwState.localBlobUrl);
+    vwState.localBlobUrl = URL.createObjectURL(file);
+    vwState.localMeta = { name: file.name, size: file.size };
+    vwState.activePresetId = null;
+    apply();
+    showToast({ text: `Loaded local video: ${file.name}`, variant: "success" });
+}
+
+export async function clearLocalVideo() {
+    vwState.loadGeneration++;
+    await DataStore.del(LOCAL_VIDEO_KEY);
+    await clearWeOverride(true);
+    if (vwState.localBlobUrl) {
+        URL.revokeObjectURL(vwState.localBlobUrl);
+        vwState.localBlobUrl = null;
+    }
+    vwState.localMeta = null;
+    vwState.activePresetId = null;
+    apply();
+    showToast({ text: "Switched back to remote Video URL", variant: "default" });
+}
+
+export async function saveCurrentToLibrary(customName: string) {
+    const trimmedName = customName.trim();
+    const isLocal = Boolean(vwState.localBlobUrl && vwState.localMeta);
+
+    let preset: LibraryPreset;
+    if (isLocal) {
+        const stored = await DataStore.get<StoredLocalVideo>(LOCAL_VIDEO_KEY);
+        if (!stored?.blob) {
+            showToast({ text: "Local video data unavailable", variant: "critical" });
+            return;
+        }
+        preset = {
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            name: trimmedName || stored.name.replace(/\.[^.]+$/, ""),
+            kind: "local",
+            fileName: stored.name,
+            fileSize: stored.size,
+            blob: stored.blob,
+            filters: captureFilters(),
+            createdAt: Date.now()
+        };
+    } else {
+        const url = settings.store.videoUrl?.trim();
+        if (!url) {
+            showToast({ text: "Set a Video URL or pick a local file first", variant: "critical" });
+            return;
+        }
+        let defaultName = "Remote Video";
+        try {
+            defaultName = new URL(url).hostname;
+        } catch { /* fallback */ }
+        preset = {
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            name: trimmedName || `${defaultName} #${vwState.libraryPresets.length + 1}`,
+            kind: "url",
+            url,
+            lightUrl: settings.store.lightVideoUrl?.trim() || "",
+            filters: captureFilters(),
+            createdAt: Date.now()
+        };
+    }
+
+    const next = [preset, ...vwState.libraryPresets];
+    await DataStore.set(LIBRARY_KEY, next);
+    vwState.libraryPresets = next;
+    vwState.activePresetId = preset.id;
+    notifyUi();
+    showToast({ text: `Saved preset: ${preset.name}`, variant: "success" });
+}
+
+export async function activateLibraryPreset(preset: LibraryPreset) {
+    vwState.loadGeneration++;
+    await clearWeOverride(true);
+    applyFilterValues(preset.filters);
+
+    if (preset.kind === "local" && preset.blob instanceof Blob) {
+        const record: StoredLocalVideo = {
+            name: preset.fileName || preset.name,
+            type: preset.blob.type || "video/mp4",
+            size: preset.fileSize || preset.blob.size,
+            blob: preset.blob
+        };
+        await DataStore.set(LOCAL_VIDEO_KEY, record);
+        if (vwState.localBlobUrl) URL.revokeObjectURL(vwState.localBlobUrl);
+        vwState.localBlobUrl = URL.createObjectURL(preset.blob);
+        vwState.localMeta = { name: record.name, size: record.size };
+    } else {
+        await DataStore.del(LOCAL_VIDEO_KEY);
+        if (vwState.localBlobUrl) {
+            URL.revokeObjectURL(vwState.localBlobUrl);
+            vwState.localBlobUrl = null;
+        }
+        vwState.localMeta = null;
+        if (preset.url) settings.store.videoUrl = preset.url;
+        settings.store.lightVideoUrl = preset.lightUrl || "";
+    }
+
+    vwState.activePresetId = preset.id;
+    apply();
+    showToast({ text: `Switched wallpaper: ${preset.name}`, variant: "success" });
+}
+
+export async function deleteLibraryPreset(id: string) {
+    const next = vwState.libraryPresets.filter(item => item.id !== id);
+    await DataStore.set(LIBRARY_KEY, next);
+    vwState.libraryPresets = next;
+    if (vwState.activePresetId === id) vwState.activePresetId = null;
+    notifyUi();
+}
+
+export function exportUrlPresets() {
+    const exportable: ExportablePreset[] = vwState.libraryPresets
+        .filter(item => item.kind === "url" && item.url)
+        .map(item => ({
+            name: item.name,
+            url: item.url!,
+            lightUrl: item.lightUrl,
+            filters: item.filters
+        }));
+
+    if (exportable.length === 0 && settings.store.videoUrl?.trim()) {
+        exportable.push({
+            name: "Current VideoWallpaper",
+            url: settings.store.videoUrl.trim(),
+            lightUrl: settings.store.lightVideoUrl?.trim() || "",
+            filters: captureFilters()
+        });
+    }
+
+    const blob = new Blob([JSON.stringify(exportable, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "videowallpaper-presets.json";
+    link.click();
+    URL.revokeObjectURL(url);
+    showToast({ text: `Exported ${exportable.length} preset(s)`, variant: "success" });
+}
+
+export async function importUrlPresets(file: File) {
+    const raw = await file.text();
+    const parsed = JSON.parse(raw) as ExportablePreset[];
+    if (!Array.isArray(parsed)) throw new Error("Invalid preset JSON format");
+
+    const base = captureFilters();
+    const imported: LibraryPreset[] = parsed
+        .filter(item => item && typeof item.url === "string" && item.url.trim())
+        .map((item, idx) => ({
+            id: `${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+            name: (item.name || `Imported #${idx + 1}`).trim(),
+            kind: "url",
+            url: item.url.trim(),
+            lightUrl: item.lightUrl?.trim() || "",
+            filters: { ...base, ...item.filters },
+            createdAt: Date.now()
+        }));
+
+    if (!imported.length) {
+        showToast({ text: "No valid URL presets found in file", variant: "critical" });
+        return;
+    }
+
+    const next = [...imported, ...vwState.libraryPresets];
+    await DataStore.set(LIBRARY_KEY, next);
+    vwState.libraryPresets = next;
+    notifyUi();
+    showToast({ text: `Imported ${imported.length} preset(s)`, variant: "success" });
+}
+
+export function resetVisualFilters() {
+    applyFilterValues(DEFAULT_FILTERS);
+    apply();
+    showToast({ text: "Reset VideoWallpaper visual filters", variant: "success" });
+}

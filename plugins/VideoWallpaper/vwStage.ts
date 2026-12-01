@@ -1,0 +1,1088 @@
+/*
+ * Equicord UserPlugin: VideoWallpaper (Wallpaper Stage DOM, Playback & Frame Lifecycle)
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+import type { WallpaperEngineItem } from "./native";
+import {
+    analyzeAndCacheMediaFrame,
+    buildStandaloneStageCss,
+    getWallpaperSnapshotKey,
+    paintCachedSnapshotBackdrop,
+    syncDynamicAccent,
+    syncGlassMaterialVars,
+    syncStandaloneShellState,
+    updateBackdropLuminanceHysteresis
+} from "./vwGlass";
+import {
+    dispatchMediaControlAction,
+    getEffectiveVolume,
+    postToWebFrame,
+    pushCurrentMediaSnapshot,
+    shouldPause,
+    syncSceneAudioFallback,
+    syncSceneFrameState
+} from "./vwMediaBridge";
+import { settings } from "./vwSettings";
+import { isLightTheme, notifyUi, vwState } from "./vwState";
+import {
+    ACCENT_STYLE_ID,
+    BACKDROP_ID,
+    FX_CANVAS_ID,
+    IMAGE_ID,
+    MATERIAL_STYLE_ID,
+    Native,
+    SCENE_AUDIO_ID,
+    SCRIM_ID,
+    SDF_SVG_ID,
+    STYLE_ID,
+    VIDEO_ID,
+    WEB_ID,
+    type FitMode,
+    type StageKind
+} from "./vwTypes";
+
+type WebglFallbackHandler = (item: WallpaperEngineItem) => void;
+let webglFallbackHandler: WebglFallbackHandler | null = null;
+
+export function setWebglFallbackHandler(fn: WebglFallbackHandler) {
+    webglFallbackHandler = fn;
+}
+
+export function resolveTargetMedia(): { url: string; kind: StageKind; livingDrift?: boolean; } {
+    if (vwState.activeWeOverride && vwState.activeWeStreamUrl) {
+        const slides = vwState.activeWeOverride.slideUrls;
+        const slideUrl = slides && slides.length > 1
+            ? slides[vwState.activeSlideIndex % slides.length]
+            : vwState.activeWeStreamUrl;
+        return {
+            url: slideUrl || vwState.activeWeStreamUrl,
+            kind: vwState.activeWeOverride.mediaKind,
+            livingDrift: Boolean(vwState.activeWeOverride.livingDrift)
+        };
+    }
+    if (vwState.localBlobUrl) return { url: vwState.localBlobUrl, kind: "video" };
+    const lightUrl = settings.store.lightVideoUrl?.trim();
+    if (isLightTheme() && lightUrl) return { url: lightUrl, kind: "video" };
+    return { url: settings.store.videoUrl?.trim() || "", kind: "video" };
+}
+
+export function syncSlideTimer() {
+    if (vwState.activeSlideTimer !== null) {
+        window.clearInterval(vwState.activeSlideTimer);
+        vwState.activeSlideTimer = null;
+    }
+    const slides = vwState.activeWeOverride?.slideUrls;
+    if (!vwState.isPluginRunning || !slides || slides.length < 2) return;
+    const interval = Math.max(5000, Number(vwState.activeWeOverride?.slideIntervalMs) || 60_000);
+    vwState.activeSlideTimer = window.setInterval(() => {
+        if (!vwState.isPluginRunning || vwState.cachedPaused || !vwState.activeWeOverride?.slideUrls?.length) return;
+        vwState.activeSlideIndex = (vwState.activeSlideIndex + 1) % vwState.activeWeOverride.slideUrls.length;
+        apply();
+    }, interval);
+}
+
+export function buildFilterCss(): string {
+    const { brightness, contrast, saturate, blur, hueRotate } = settings.store;
+    const parts = [
+        `brightness(${brightness})`,
+        `contrast(${contrast})`,
+        `saturate(${saturate})`
+    ];
+    if (hueRotate > 0) parts.push(`hue-rotate(${hueRotate}deg)`);
+    if (blur > 0) parts.push(`blur(${blur}px)`);
+    return parts.join(" ");
+}
+
+export function buildTransformCss(): string {
+    const { scale, mirror, blur, fitMode } = settings.store;
+    const parallaxDepth = Number(settings.store.parallaxDepth) || 0;
+    const parallaxPad = parallaxDepth > 0 && fitMode !== "contain" ? 1 + parallaxDepth * 0.024 : 1;
+    const minBlurScale = blur > 0 && fitMode !== "contain" ? 1 + blur * 0.004 : 1;
+    const effectiveScale = Math.max(scale, minBlurScale, parallaxPad);
+    const ops: string[] = [];
+    if (mirror) ops.push("scaleX(-1)");
+    if (effectiveScale > 1.001) ops.push(`scale(${effectiveScale.toFixed(3)})`);
+    return ops.length ? ops.join(" ") : "none";
+}
+
+export function buildScrimStyle(): string {
+    const { tintOpacity, vignette } = settings.store;
+    const tint = tintOpacity > 0
+        ? (isLightTheme() ? `rgba(245, 248, 255, ${tintOpacity})` : `rgba(8, 10, 18, ${tintOpacity})`)
+        : "transparent";
+    if (vignette <= 0) return tint;
+    const edgeColor = isLightTheme()
+        ? `rgba(215, 224, 242, ${vignette})`
+        : `rgba(0, 0, 0, ${vignette})`;
+    return `radial-gradient(ellipse at center, ${tint} 45%, ${edgeColor} 100%)`;
+}
+
+export function syncRootAttributes(paused: boolean) {
+    const root = document.documentElement;
+    if (!root) return;
+    if (vwState.currentActiveSource && !vwState.currentError) {
+        root.setAttribute("data-vw-active", "true");
+        root.setAttribute("data-vw-paused", String(paused));
+    } else {
+        root.removeAttribute("data-vw-active");
+        root.removeAttribute("data-vw-paused");
+    }
+    syncStandaloneShellState();
+}
+
+function paintAmbientFrame() {
+    if (vwState.currentActiveKind === "web") return;
+    const backdrop = vwState.backdropCtx?.canvas?.isConnected
+        ? vwState.backdropCtx.canvas
+        : (document.getElementById(BACKDROP_ID) as HTMLCanvasElement | null);
+    if (!backdrop || vwState.currentError || settings.store.fitMode !== "contain") {
+        return;
+    }
+    if (!vwState.backdropCtx || vwState.backdropCtx.canvas !== backdrop) {
+        vwState.backdropCtx = backdrop.getContext("2d", { alpha: false });
+    }
+    const ctx = vwState.backdropCtx;
+    if (!ctx) return;
+    try {
+        const { brightness, contrast, saturate, blur, hueRotate } = settings.store;
+        const blurPx = Math.max(2, Math.min(6, Math.round((blur + 24) / 14)));
+        const parts = [
+            `brightness(${Math.max(0.35, brightness * 0.86).toFixed(2)})`,
+            `contrast(${contrast})`,
+            `saturate(${Math.min(1.65, saturate * 1.12).toFixed(2)})`,
+            `blur(${blurPx}px)`
+        ];
+        if (hueRotate > 0) parts.push(`hue-rotate(${hueRotate}deg)`);
+        const nextFilter = parts.join(" ");
+        if (ctx.filter !== nextFilter) ctx.filter = nextFilter;
+
+        if (vwState.currentActiveKind === "image") {
+            const img = document.getElementById(IMAGE_ID) as HTMLImageElement | null;
+            if (img && img.complete && img.naturalWidth > 0) {
+                ctx.drawImage(img, 0, 0, backdrop.width, backdrop.height);
+            }
+            return;
+        }
+        const video = document.getElementById(VIDEO_ID) as HTMLVideoElement | null;
+        if (video && video.readyState >= 2) {
+            ctx.drawImage(video, 0, 0, backdrop.width, backdrop.height);
+        }
+    } catch {
+        // Fallback solid backdrop color remains visible if drawing fails
+    }
+}
+
+export function syncAmbientLoop(paused: boolean) {
+    const backdrop = vwState.backdropCtx?.canvas?.isConnected
+        ? vwState.backdropCtx.canvas
+        : (document.getElementById(BACKDROP_ID) as HTMLCanvasElement | null);
+    const useAmbient = Boolean(
+        vwState.isPluginRunning
+        && vwState.currentActiveKind !== "web"
+        && settings.store.fitMode === "contain"
+        && vwState.isContainGapVisible
+        && vwState.currentActiveSource
+        && !vwState.currentError
+    );
+
+    if (backdrop) {
+        const nextDisplay = useAmbient ? "block" : "none";
+        if (backdrop.style.display !== nextDisplay) backdrop.style.display = nextDisplay;
+        const nextOpacity = useAmbient ? String(settings.store.videoOpacity) : "0";
+        const nextBg = isLightTheme() ? "#dfe7f5" : "#0b0e18";
+        if (backdrop.style.opacity !== nextOpacity) backdrop.style.opacity = nextOpacity;
+        if (backdrop.style.background !== nextBg) backdrop.style.background = nextBg;
+    }
+
+    if (vwState.ambientTimer !== null) {
+        window.clearInterval(vwState.ambientTimer);
+        vwState.ambientTimer = null;
+    }
+
+    if (useAmbient) {
+        paintAmbientFrame();
+        if (!paused) {
+            if (vwState.currentActiveKind === "image") {
+                if (/\.(gif|webp)(?:$|\?)/i.test(vwState.currentActiveSource)) {
+                    vwState.ambientTimer = window.setInterval(paintAmbientFrame, 650);
+                }
+            } else {
+                vwState.ambientTimer = window.setInterval(paintAmbientFrame, 600);
+            }
+        }
+    }
+}
+
+export function syncContainLayout(mediaEl: HTMLElement, intrinsicWidth: number, intrinsicHeight: number) {
+    const mode = settings.store.fitMode as FitMode;
+    const vw = vwState.cachedVw || window.innerWidth || 1;
+    const vh = vwState.cachedVh || window.innerHeight || 1;
+
+    if (mode === "contain" && intrinsicWidth > 0 && intrinsicHeight > 0) {
+        const videoRatio = intrinsicWidth / intrinsicHeight;
+        const winRatio = vw / vh;
+
+        if (videoRatio < winRatio * 0.85) {
+            vwState.isContainGapVisible = true;
+            const targetWidth = Math.min(vw, Math.ceil(vh * videoRatio));
+            mediaEl.style.width = `${targetWidth}px`;
+            mediaEl.style.height = "100%";
+            mediaEl.style.margin = "auto";
+            mediaEl.style.objectFit = "fill";
+            const mask = "linear-gradient(to right, transparent 0%, #000 11%, #000 89%, transparent 100%)";
+            if (mediaEl.style.maskImage !== mask) {
+                mediaEl.style.maskImage = mask;
+                mediaEl.style.webkitMaskImage = mask;
+            }
+            return;
+        }
+
+        if (videoRatio > winRatio * 1.28) {
+            vwState.isContainGapVisible = true;
+            const targetHeight = Math.min(vh, Math.ceil(vw / videoRatio));
+            mediaEl.style.width = "100%";
+            mediaEl.style.height = `${targetHeight}px`;
+            mediaEl.style.margin = "auto";
+            mediaEl.style.objectFit = "fill";
+            const mask = "linear-gradient(to bottom, transparent 0%, #000 11%, #000 89%, transparent 100%)";
+            if (mediaEl.style.maskImage !== mask) {
+                mediaEl.style.maskImage = mask;
+                mediaEl.style.webkitMaskImage = mask;
+            }
+            return;
+        }
+    }
+
+    vwState.isContainGapVisible = false;
+    const effectiveFit = mode === "contain" ? "cover" : mode;
+    if (mediaEl.style.width !== "100%") mediaEl.style.width = "100%";
+    if (mediaEl.style.height !== "100%") mediaEl.style.height = "100%";
+    if (mediaEl.style.margin !== "0px" && mediaEl.style.margin !== "0") mediaEl.style.margin = "0";
+    if (mediaEl.style.objectFit !== effectiveFit) mediaEl.style.objectFit = effectiveFit;
+    if (mediaEl.style.maskImage) {
+        mediaEl.style.maskImage = "";
+        mediaEl.style.webkitMaskImage = "";
+    }
+}
+
+export function disposeWarmVideo() {
+    if (vwState.warmHoverTimer !== null) {
+        window.clearTimeout(vwState.warmHoverTimer);
+        vwState.warmHoverTimer = null;
+    }
+    const w = vwState.warmSlot;
+    vwState.warmSlot = null;
+    if (!w) return;
+    window.clearTimeout(w.timer);
+    try {
+        w.el.removeAttribute("src");
+        w.el.load();
+    } catch {
+        // ignore cleanup error
+    }
+}
+
+export function scheduleWarmVideo(url: string, delayMs = 120) {
+    if (!vwState.isPluginRunning || !url) return;
+    if (vwState.warmSlot && vwState.warmSlot.url === url) return;
+    if (vwState.warmHoverTimer !== null) {
+        window.clearTimeout(vwState.warmHoverTimer);
+        vwState.warmHoverTimer = null;
+    }
+    const startWarm = () => {
+        vwState.warmHoverTimer = null;
+        if (!vwState.isPluginRunning) return;
+        if (vwState.warmSlot && vwState.warmSlot.url === url) return;
+        disposeWarmVideo();
+        try {
+            const el = document.createElement("video");
+            el.preload = "metadata";
+            el.muted = true;
+            el.loop = true;
+            el.autoplay = false;
+            el.playsInline = true;
+            el.src = url;
+            const timer = window.setTimeout(() => {
+                if (vwState.warmSlot && vwState.warmSlot.el === el) disposeWarmVideo();
+            }, 18000);
+            vwState.warmSlot = { url, el, timer };
+        } catch {
+            // ignore prewarm failure
+        }
+    };
+    if (delayMs <= 0) startWarm();
+    else vwState.warmHoverTimer = window.setTimeout(startWarm, delayMs);
+}
+
+function syncVideoFpsSampler(paused: boolean) {
+    if (vwState.videoFpsTimer !== null) {
+        window.clearInterval(vwState.videoFpsTimer);
+        vwState.videoFpsTimer = null;
+    }
+    vwState.prevVideoFrames = 0;
+    vwState.prevVideoFpsAt = 0;
+    if (!vwState.isPluginRunning || paused || vwState.currentActiveKind !== "video") return;
+
+    const sample = () => {
+        const video = document.getElementById(VIDEO_ID) as HTMLVideoElement | null;
+        if (!video || vwState.currentActiveKind !== "video" || video.paused || document.visibilityState === "hidden") return;
+        const q = typeof video.getVideoPlaybackQuality === "function" ? video.getVideoPlaybackQuality() : null;
+        const frames = q ? Number(q.totalVideoFrames) : 0;
+        const now = performance.now();
+        if (vwState.prevVideoFpsAt > 0 && frames >= vwState.prevVideoFrames) {
+            const dt = (now - vwState.prevVideoFpsAt) / 1000;
+            if (dt > 0.25) {
+                const fps = Math.max(0, Math.round((frames - vwState.prevVideoFrames) / dt));
+                if (fps !== vwState.currentLiveFps) {
+                    vwState.currentLiveFps = fps;
+                    notifyUi();
+                }
+            }
+        }
+        vwState.prevVideoFrames = frames;
+        vwState.prevVideoFpsAt = now;
+    };
+
+    vwState.videoFpsTimer = window.setInterval(sample, 1000);
+}
+
+function retireInactiveStages(keep: StageKind) {
+    const video = document.getElementById(VIDEO_ID) as HTMLVideoElement | null;
+    const img = document.getElementById(IMAGE_ID) as HTMLImageElement | null;
+    const web = document.getElementById(WEB_ID) as HTMLIFrameElement | null;
+    if (!video || !img || !web) return;
+
+    if (vwState.retireStageTimer !== null) {
+        window.clearTimeout(vwState.retireStageTimer);
+        vwState.retireStageTimer = null;
+    }
+
+    if (keep !== "video") {
+        video.style.opacity = "0";
+        if (!video.paused) video.pause();
+    }
+    if (keep !== "image") {
+        img.style.opacity = "0";
+        img.classList.remove("vw-living-drift");
+    }
+    if (keep !== "web") {
+        web.style.opacity = "0";
+    }
+
+    const delayMs = settings.store.fadeTransition ? 480 : 0;
+    const clearUnused = () => {
+        vwState.retireStageTimer = null;
+        if (vwState.currentActiveKind !== "video") {
+            if (video.src) {
+                video.pause();
+                video.removeAttribute("src");
+                video.load();
+            }
+            video.style.display = "none";
+        }
+        if (vwState.currentActiveKind !== "image") {
+            if (img.src) img.removeAttribute("src");
+            img.style.display = "none";
+        }
+        if (vwState.currentActiveKind !== "web") {
+            if (web.src) web.removeAttribute("src");
+            web.style.display = "none";
+        }
+    };
+    if (delayMs === 0) clearUnused();
+    else vwState.retireStageTimer = window.setTimeout(clearUnused, delayMs);
+}
+
+export function updatePlaybackState() {
+    const video = document.getElementById(VIDEO_ID) as HTMLVideoElement | null;
+    const img = document.getElementById(IMAGE_ID) as HTMLImageElement | null;
+    const web = document.getElementById(WEB_ID) as HTMLIFrameElement | null;
+    if (!video || !img || !web) return;
+
+    video.playbackRate = settings.store.playbackRate;
+
+    if (vwState.currentError) {
+        vwState.cachedPaused = true;
+        vwState.currentStatus = "error";
+        vwState.currentDetail = "Load failed";
+        syncRootAttributes(true);
+        syncAmbientLoop(true);
+        syncVideoFpsSampler(true);
+        notifyUi();
+        return;
+    }
+
+    const { paused, reason } = shouldPause();
+    vwState.cachedPaused = paused;
+    syncSceneAudioFallback(paused);
+
+    if (vwState.currentActiveKind === "web") {
+        if (!video.paused) video.pause();
+        const isWebGl = Boolean(vwState.activeWeOverride?.isWebWallGl);
+        syncSceneFrameState(paused);
+        vwState.currentStatus = paused ? "paused" : "playing";
+        vwState.currentDetail = paused ? reason : isWebGl ? "WE Live WebGL" : "WE Web Live";
+        syncRootAttributes(paused);
+        syncAmbientLoop(true);
+        syncVideoFpsSampler(true);
+        notifyUi();
+        return;
+    }
+
+    if (vwState.currentActiveKind === "image") {
+        if (!video.paused) video.pause();
+        const ready = img.complete && img.naturalWidth > 0;
+        const useDrift = Boolean(vwState.isLivingDriftActive && settings.store.weSceneMode !== "static" && !paused);
+        img.classList.toggle("vw-living-drift", useDrift);
+        vwState.currentStatus = ready ? (paused ? "paused" : "playing") : "loading";
+        vwState.currentDetail = paused
+            ? reason
+            : vwState.isLivingDriftActive
+                ? "Living Scene"
+                : vwState.activeWeOverride?.hasAnimatedPreview
+                    ? "WE GIF Loop"
+                    : "Playing";
+        syncRootAttributes(paused);
+        syncAmbientLoop(paused);
+        syncVideoFpsSampler(true);
+        notifyUi();
+        return;
+    }
+
+    img.classList.remove("vw-living-drift");
+    const targetVol = paused ? 0 : getEffectiveVolume();
+    try {
+        video.volume = targetVol;
+        video.muted = targetVol <= 0;
+    } catch {
+        video.muted = true;
+    }
+    if (paused) {
+        if (!video.paused) video.pause();
+        vwState.currentStatus = "paused";
+        vwState.currentDetail = reason;
+    } else {
+        if (video.paused && vwState.currentActiveSource) {
+            void video.play().catch(() => {});
+        }
+        vwState.currentStatus = video.readyState >= 2 ? "playing" : "loading";
+        vwState.currentDetail = video.readyState >= 2 ? (vwState.activeWeOverride ? "WE Video" : "Playing") : "Buffering...";
+    }
+    syncRootAttributes(paused);
+    syncAmbientLoop(paused);
+    syncVideoFpsSampler(paused);
+    notifyUi();
+}
+
+export function ensureDomElements(): {
+    backdrop: HTMLCanvasElement;
+    video: HTMLVideoElement;
+    img: HTMLImageElement;
+    web: HTMLIFrameElement;
+    scrim: HTMLDivElement;
+} {
+    if (!document.getElementById(STYLE_ID)) {
+        const style = document.createElement("style");
+        style.id = STYLE_ID;
+        style.textContent = buildStandaloneStageCss();
+        document.head.appendChild(style);
+    }
+
+    let backdrop = document.getElementById(BACKDROP_ID) as HTMLCanvasElement | null;
+    if (!backdrop) {
+        backdrop = document.createElement("canvas");
+        backdrop.id = BACKDROP_ID;
+        backdrop.width = 48;
+        backdrop.height = 27;
+        backdrop.setAttribute("aria-hidden", "true");
+        Object.assign(backdrop.style, {
+            position: "fixed",
+            inset: "0",
+            width: "100%",
+            height: "100%",
+            zIndex: "0",
+            pointerEvents: "none",
+            display: "none",
+            opacity: "0",
+            contain: "strict",
+            willChange: "opacity",
+            filter: "none",
+            transform: "scale(1.16)",
+            transition: "opacity 450ms ease"
+        });
+        document.body.appendChild(backdrop);
+    }
+
+    let img = document.getElementById(IMAGE_ID) as HTMLImageElement | null;
+    if (!img) {
+        img = document.createElement("img");
+        img.id = IMAGE_ID;
+        img.setAttribute("aria-hidden", "true");
+        img.alt = "";
+        Object.assign(img.style, {
+            position: "fixed",
+            inset: "0",
+            width: "100%",
+            height: "100%",
+            zIndex: "0",
+            pointerEvents: "none",
+            contain: "strict",
+            willChange: "opacity",
+            opacity: "0"
+        });
+
+        img.addEventListener("load", () => {
+            if (vwState.currentActiveKind !== "image") return;
+            vwState.currentError = null;
+            if (img!.naturalWidth && img!.naturalHeight) {
+                vwState.currentResolution = `${img!.naturalWidth}x${img!.naturalHeight}`;
+            }
+            const revealImg = () => {
+                if (!vwState.isPluginRunning || vwState.currentActiveKind !== "image") return;
+                retireInactiveStages("image");
+                syncContainLayout(img!, img!.naturalWidth, img!.naturalHeight);
+                img!.style.opacity = String(settings.store.videoOpacity);
+                updatePlaybackState();
+                if (settings.store.dominantAccentFallback) {
+                    const snapKey = getWallpaperSnapshotKey();
+                    void analyzeAndCacheMediaFrame(img!, `${snapKey}:${vwState.currentActiveSource}`, snapKey);
+                }
+            };
+            if (typeof img!.decode === "function") {
+                void img!.decode().then(revealImg).catch(revealImg);
+            } else {
+                revealImg();
+            }
+        });
+        img.addEventListener("error", () => {
+            if (vwState.currentActiveKind !== "image" || !vwState.currentActiveSource) return;
+            img!.style.opacity = "0";
+            vwState.currentResolution = null;
+            vwState.currentError = "Wallpaper Engine preview image failed to load.";
+            updatePlaybackState();
+        });
+
+        document.body.appendChild(img);
+    }
+
+    let video = document.getElementById(VIDEO_ID) as HTMLVideoElement | null;
+    if (!video) {
+        video = document.createElement("video");
+        video.id = VIDEO_ID;
+        video.setAttribute("aria-hidden", "true");
+        video.muted = true;
+        video.loop = true;
+        video.autoplay = true;
+        video.playsInline = true;
+        video.disablePictureInPicture = true;
+        video.disableRemotePlayback = true;
+        video.preload = "auto";
+        Object.assign(video.style, {
+            position: "fixed",
+            inset: "0",
+            width: "100%",
+            height: "100%",
+            zIndex: "0",
+            pointerEvents: "none",
+            contain: "strict",
+            willChange: "opacity",
+            opacity: "0"
+        });
+
+        video.addEventListener("loadedmetadata", () => {
+            if (vwState.currentActiveKind !== "video") return;
+            if (video!.videoWidth && video!.videoHeight) {
+                vwState.currentResolution = `${video!.videoWidth}x${video!.videoHeight}`;
+                syncContainLayout(video!, video!.videoWidth, video!.videoHeight);
+                notifyUi();
+            }
+        });
+        const revealVideoStage = () => {
+            if (!vwState.isPluginRunning || vwState.currentActiveKind !== "video") return;
+            vwState.currentError = null;
+            retireInactiveStages("video");
+            syncContainLayout(video!, video!.videoWidth, video!.videoHeight);
+            video!.style.opacity = String(settings.store.videoOpacity);
+            updatePlaybackState();
+            const snapKey = getWallpaperSnapshotKey();
+            void analyzeAndCacheMediaFrame(video!, `${snapKey}:${vwState.currentActiveSource}`, snapKey);
+        };
+        video.addEventListener("loadeddata", () => {
+            if (vwState.currentActiveKind !== "video") return;
+            const rvfc = (video as HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number; }).requestVideoFrameCallback;
+            if (typeof rvfc === "function") {
+                rvfc.call(video, revealVideoStage);
+            } else {
+                window.requestAnimationFrame(revealVideoStage);
+            }
+        });
+        video.addEventListener("canplay", () => {
+            if (vwState.currentActiveKind !== "video" || video!.style.opacity !== "0") return;
+            revealVideoStage();
+        });
+        video.addEventListener("playing", () => {
+            if (vwState.currentActiveKind !== "video") return;
+            vwState.currentError = null;
+            vwState.currentStatus = "playing";
+            vwState.currentDetail = vwState.activeWeOverride ? "WE Synced" : "Playing";
+            syncRootAttributes(false);
+            notifyUi();
+        });
+        video.addEventListener("error", () => {
+            if (vwState.currentActiveKind !== "video") return;
+            const src = vwState.currentActiveSource;
+            if (!src) return;
+            video!.style.opacity = "0";
+            vwState.currentResolution = null;
+            vwState.currentStatus = "error";
+            vwState.currentDetail = "Load failed";
+            vwState.currentError = src.startsWith("blob:")
+                ? "Local video could not be decoded. Try an H.264 MP4 or VP9 WebM file."
+                : "Video failed to load (blocked by CSP, expired URL, or unsupported format). Check Host Permissions or choose a local file.";
+            syncRootAttributes(true);
+            notifyUi();
+        });
+
+        document.body.appendChild(video);
+    }
+
+    let web = document.getElementById(WEB_ID) as HTMLIFrameElement | null;
+    if (!web) {
+        web = document.createElement("iframe");
+        web.id = WEB_ID;
+        web.setAttribute("aria-hidden", "true");
+        web.setAttribute("sandbox", "allow-scripts allow-same-origin");
+        Object.assign(web.style, {
+            position: "fixed",
+            inset: "0",
+            width: "100%",
+            height: "100%",
+            border: "0",
+            zIndex: "0",
+            pointerEvents: "none",
+            contain: "strict",
+            willChange: "opacity",
+            opacity: "0",
+            transition: "opacity 450ms ease"
+        });
+        web.addEventListener("load", () => {
+            if (vwState.currentActiveKind !== "web") return;
+            if (vwState.activeWeOverride?.isWebWallGl) {
+                syncSceneFrameState();
+                return;
+            }
+            vwState.currentError = null;
+            vwState.currentResolution = "Live HTML/WebGL";
+            retireInactiveStages("web");
+            web!.style.opacity = String(settings.store.videoOpacity);
+            updatePlaybackState();
+        });
+        document.body.appendChild(web);
+    }
+
+    let scrim = document.getElementById(SCRIM_ID) as HTMLDivElement | null;
+    if (!scrim) {
+        scrim = document.createElement("div");
+        scrim.id = SCRIM_ID;
+        scrim.setAttribute("aria-hidden", "true");
+        Object.assign(scrim.style, {
+            position: "fixed",
+            inset: "0",
+            zIndex: "0",
+            pointerEvents: "none",
+            contain: "strict",
+            transition: "background 250ms ease"
+        });
+        document.body.appendChild(scrim);
+    }
+
+    return { backdrop, video, img, web, scrim };
+}
+
+function setStyleProp(el: HTMLElement, prop: "filter" | "transform" | "transition" | "objectPosition" | "background", value: string) {
+    if (el.style[prop] !== value) el.style[prop] = value;
+}
+
+export function apply() {
+    if (!vwState.isPluginRunning || !document.body) return;
+
+    syncGlassMaterialVars();
+    const { backdrop, video, img, web, scrim } = ensureDomElements();
+    const target = resolveTargetMedia();
+    const filterCss = buildFilterCss();
+    const transformCss = buildTransformCss();
+    const transitionCss = settings.store.fadeTransition
+        ? "opacity 450ms ease, filter 180ms ease, transform 180ms ease"
+        : "none";
+
+    vwState.isLivingDriftActive = Boolean(target.livingDrift);
+
+    setStyleProp(backdrop, "filter", "none");
+    setStyleProp(backdrop, "transform", settings.store.mirror ? "scaleX(-1) scale(1.16)" : "scale(1.16)");
+
+    setStyleProp(video, "objectPosition", settings.store.objectPosition);
+    setStyleProp(video, "filter", filterCss);
+    setStyleProp(video, "transform", transformCss);
+    setStyleProp(video, "transition", transitionCss);
+    if (video.playbackRate !== settings.store.playbackRate) {
+        video.playbackRate = settings.store.playbackRate;
+    }
+
+    setStyleProp(img, "objectPosition", settings.store.objectPosition);
+    setStyleProp(img, "filter", filterCss);
+    setStyleProp(img, "transform", vwState.isLivingDriftActive ? "none" : transformCss);
+    setStyleProp(img, "transition", transitionCss);
+
+    setStyleProp(web, "filter", filterCss);
+    setStyleProp(web, "transform", transformCss);
+    setStyleProp(web, "transition", transitionCss);
+
+    setStyleProp(scrim, "background", buildScrimStyle());
+
+    if (target.kind === "web") {
+        vwState.currentActiveKind = "web";
+        vwState.isContainGapVisible = false;
+        if (web.style.display !== "block") web.style.display = "block";
+
+        if (target.url !== vwState.currentActiveSource) {
+            vwState.currentActiveSource = target.url;
+            vwState.currentError = null;
+            vwState.currentLiveFps = null;
+            vwState.contextLostRetries = 0;
+            const isWebGl = Boolean(vwState.activeWeOverride?.isWebWallGl);
+            vwState.currentResolution = isWebGl ? null : "Live HTML/WebGL";
+            web.style.opacity = settings.store.fadeTransition ? "0" : String(settings.store.videoOpacity);
+            if (!settings.store.fadeTransition) retireInactiveStages("web");
+            void paintCachedSnapshotBackdrop(getWallpaperSnapshotKey(), target.url);
+            vwState.currentStatus = "loading";
+            vwState.currentDetail = isWebGl ? "Loading WebGL Scene..." : "Loading WE Web...";
+            web.src = target.url;
+        } else {
+            retireInactiveStages("web");
+            web.style.opacity = String(settings.store.videoOpacity);
+            syncSceneFrameState();
+        }
+        updatePlaybackState();
+        return;
+    }
+
+    if (target.kind === "image") {
+        vwState.currentActiveKind = "image";
+        if (img.style.display !== "block") img.style.display = "block";
+        syncContainLayout(img, img.naturalWidth, img.naturalHeight);
+        if (target.url !== vwState.currentActiveSource) {
+            vwState.currentActiveSource = target.url;
+            vwState.currentError = null;
+            vwState.currentResolution = null;
+            vwState.currentLiveFps = null;
+            img.style.opacity = settings.store.fadeTransition ? "0" : String(settings.store.videoOpacity);
+            if (!settings.store.fadeTransition) retireInactiveStages("image");
+            vwState.currentStatus = "loading";
+            vwState.currentDetail = "Loading...";
+            img.src = target.url;
+        } else if (img.complete && img.naturalWidth > 0 && !vwState.currentError) {
+            retireInactiveStages("image");
+            img.style.opacity = String(settings.store.videoOpacity);
+        }
+        updatePlaybackState();
+        return;
+    }
+
+    vwState.currentActiveKind = "video";
+    if (!target.url) {
+        if (video.style.display !== "none") video.style.display = "none";
+    } else if (video.style.display !== "block") {
+        video.style.display = "block";
+    }
+    syncContainLayout(video, video.videoWidth, video.videoHeight);
+
+    if (target.url !== vwState.currentActiveSource) {
+        vwState.currentActiveSource = target.url;
+        vwState.currentError = null;
+        vwState.currentResolution = null;
+        vwState.currentLiveFps = null;
+
+        if (!target.url) {
+            video.removeAttribute("src");
+            video.load();
+            retireInactiveStages("video");
+            video.style.opacity = "0";
+            vwState.currentStatus = "paused";
+            vwState.currentDetail = "No video source";
+            syncRootAttributes(true);
+            syncAmbientLoop(true);
+            syncVideoFpsSampler(true);
+            notifyUi();
+            return;
+        }
+
+        video.style.opacity = settings.store.fadeTransition ? "0" : String(settings.store.videoOpacity);
+        if (!settings.store.fadeTransition) retireInactiveStages("video");
+        vwState.currentStatus = "loading";
+        vwState.currentDetail = "Loading...";
+        video.src = target.url;
+        video.load();
+    } else if (video.readyState >= 2 && !vwState.currentError) {
+        retireInactiveStages("video");
+        video.style.opacity = String(settings.store.videoOpacity);
+    }
+
+    updatePlaybackState();
+}
+
+export function handleWindowResize() {
+    vwState.cachedVw = window.innerWidth || 1;
+    vwState.cachedVh = window.innerHeight || 1;
+    if (vwState.currentActiveKind === "image") {
+        const img = document.getElementById(IMAGE_ID) as HTMLImageElement | null;
+        if (img) syncContainLayout(img, img.naturalWidth, img.naturalHeight);
+        return;
+    }
+    const video = document.getElementById(VIDEO_ID) as HTMLVideoElement | null;
+    if (video) syncContainLayout(video, video.videoWidth, video.videoHeight);
+}
+
+export function handleWebFrameMessage(ev: MessageEvent) {
+    if (!vwState.isPluginRunning || typeof ev.origin !== "string" || !ev.origin.startsWith("http://127.0.0.1:")) return;
+    const data = ev.data;
+    if (!data || typeof data !== "object") return;
+    if (vwState.activeSceneLoadId && data.loadId !== vwState.activeSceneLoadId) return;
+
+    if (data.type === "vw:media-control" && typeof data.action === "string") {
+        dispatchMediaControlAction(data.action);
+        return;
+    }
+
+    if (data.type === "vw:stats") {
+        if (vwState.currentActiveKind !== "web" || !vwState.activeWeOverride?.isWebWallGl) return;
+        const fps = Number.isFinite(Number(data.fps)) ? Math.max(0, Math.round(Number(data.fps))) : null;
+        if (fps !== vwState.currentLiveFps) {
+            vwState.currentLiveFps = fps;
+            notifyUi();
+        }
+        return;
+    }
+
+    if (data.type === "vw:snapshot" && typeof data.dataUrl === "string") {
+        const snapKey = getWallpaperSnapshotKey();
+        if (snapKey && data.dataUrl && Native?.saveWallpaperSnapshot) {
+            void Native.saveWallpaperSnapshot(snapKey, data.dataUrl);
+        }
+        if (Array.isArray(data.rgba64) && settings.store.dominantAccentFallback && Native?.analyzeRgbaDominantColor) {
+            const colorKey = `${snapKey}:${vwState.currentActiveSource}`;
+            if (vwState.analyzedColorKey !== colorKey) {
+                vwState.analyzedColorKey = colorKey;
+                void Native.analyzeRgbaDominantColor(data.rgba64, 64, 64).then(res => {
+                    if (vwState.isPluginRunning && res?.ok && vwState.analyzedColorKey === colorKey) {
+                        updateBackdropLuminanceHysteresis(res.luma, res.lightAngle);
+                        if (res.vivid) {
+                            vwState.extractedDominantColor = res.hex;
+                            syncDynamicAccent();
+                        }
+                    }
+                }).catch(() => undefined);
+            }
+        }
+        return;
+    }
+
+    if (data.type !== "vw:scene-event") return;
+
+    const web = document.getElementById(WEB_ID) as HTMLIFrameElement | null;
+    if (data.status === "ready") {
+        if (vwState.currentActiveKind !== "web") return;
+        vwState.contextLostRetries = 0;
+        vwState.currentError = null;
+        const w = Number(data.width) || 0;
+        const h = Number(data.height) || 0;
+        vwState.currentResolution = w > 0 && h > 0 ? `${w}x${h} WebGL` : "Live WebGL";
+        retireInactiveStages("web");
+        if (web) web.style.opacity = String(settings.store.videoOpacity);
+        syncSceneFrameState();
+        pushCurrentMediaSnapshot(true);
+        updatePlaybackState();
+        if (vwState.snapshotCaptureTimer !== null) window.clearTimeout(vwState.snapshotCaptureTimer);
+        const snapSource = vwState.currentActiveSource;
+        vwState.snapshotCaptureTimer = window.setTimeout(() => {
+            vwState.snapshotCaptureTimer = null;
+            if (vwState.isPluginRunning && vwState.currentActiveKind === "web" && vwState.currentActiveSource === snapSource && !vwState.cachedPaused) {
+                postToWebFrame({ type: "vw:capture" });
+            }
+        }, 1200);
+        return;
+    }
+
+    if (data.status === "context-lost" && vwState.activeWeOverride?.isWebWallGl && web && vwState.currentActiveSource && vwState.contextLostRetries < 2) {
+        vwState.contextLostRetries++;
+        const reloadUrl = vwState.currentActiveSource;
+        window.setTimeout(() => {
+            if (vwState.isPluginRunning && vwState.currentActiveKind === "web" && vwState.currentActiveSource === reloadUrl) {
+                web.src = reloadUrl;
+            }
+        }, 300);
+        return;
+    }
+
+    if (data.status === "error" && vwState.activeWeOverride?.isWebWallGl) {
+        const folderKey = vwState.activeWeOverride.folderPath.toLowerCase();
+        vwState.failedWebglFolders.add(folderKey);
+        const item = vwState.activeSceneItemCache;
+        if (item && item.folderPath.toLowerCase() === folderKey && webglFallbackHandler) {
+            webglFallbackHandler(item);
+            return;
+        }
+        vwState.currentStatus = "error";
+        vwState.currentDetail = "WebGL Error";
+        vwState.currentError = typeof data.detail === "string" ? data.detail : "WebGL scene failed to load";
+        notifyUi();
+    }
+}
+
+export function resetStageStateAndDom() {
+    vwState.isPluginRunning = false;
+    vwState.loadGeneration++;
+
+    vwState.longTaskObserver?.disconnect();
+    vwState.longTaskObserver = null;
+    vwState.isUiPressureThrottled = false;
+    if (vwState.uiPressureTimer !== null) {
+        window.clearTimeout(vwState.uiPressureTimer);
+        vwState.uiPressureTimer = null;
+    }
+    if (vwState.scrollBusyTimer !== null) {
+        window.clearTimeout(vwState.scrollBusyTimer);
+        vwState.scrollBusyTimer = null;
+    }
+    if (vwState.parallaxRafId !== null) {
+        window.cancelAnimationFrame(vwState.parallaxRafId);
+        vwState.parallaxRafId = null;
+    }
+    vwState.parallaxTargetX = 0;
+    vwState.parallaxTargetY = 0;
+    vwState.parallaxCurX = 0;
+    vwState.parallaxCurY = 0;
+    if (vwState.fxRafId !== null) {
+        window.cancelAnimationFrame(vwState.fxRafId);
+        vwState.fxRafId = null;
+    }
+    vwState.fxTrailPoints.length = 0;
+    vwState.fxBurstRings.length = 0;
+    document.getElementById(SDF_SVG_ID)?.remove();
+    document.getElementById(MATERIAL_STYLE_ID)?.remove();
+    vwState.sdfLensesInjected = false;
+    vwState.isOverLightBackdrop = false;
+    vwState.activeLightAngle = 135;
+    document.getElementById(FX_CANVAS_ID)?.remove();
+    if (vwState.activeSlideTimer !== null) {
+        window.clearInterval(vwState.activeSlideTimer);
+        vwState.activeSlideTimer = null;
+    }
+    if (vwState.snapshotCaptureTimer !== null) {
+        window.clearTimeout(vwState.snapshotCaptureTimer);
+        vwState.snapshotCaptureTimer = null;
+    }
+    vwState.extractedDominantColor = null;
+    vwState.analyzedColorKey = "";
+
+    if (vwState.pointerRafId !== null) {
+        window.cancelAnimationFrame(vwState.pointerRafId);
+        vwState.pointerRafId = null;
+    }
+    if (vwState.delayedPointerUpTimer !== null) {
+        window.clearTimeout(vwState.delayedPointerUpTimer);
+        vwState.delayedPointerUpTimer = null;
+    }
+    if (vwState.focusHandbackTimer !== null) {
+        window.clearTimeout(vwState.focusHandbackTimer);
+        vwState.focusHandbackTimer = null;
+    }
+    if (vwState.mediaSyncTimer !== null) {
+        window.clearInterval(vwState.mediaSyncTimer);
+        vwState.mediaSyncTimer = null;
+    }
+    if (vwState.occlusionTimer !== null) {
+        window.clearInterval(vwState.occlusionTimer);
+        vwState.occlusionTimer = null;
+    }
+    vwState.focusLastHostEl = null;
+    vwState.lastMediaSignature = "";
+    vwState.lastWebNonTimelineSig = "";
+    vwState.cachedSmtcMedia = null;
+    vwState.lastOcclusionActive = false;
+    vwState.backdropCtx = null;
+    vwState.cachedPaused = false;
+    void Native?.stopWallpaperEngineNowPlayingWorker?.().catch(() => undefined);
+
+    const sceneAudioEl = document.getElementById(SCENE_AUDIO_ID) as HTMLAudioElement | null;
+    if (sceneAudioEl) {
+        sceneAudioEl.pause();
+        sceneAudioEl.removeAttribute("src");
+        sceneAudioEl.load();
+        sceneAudioEl.remove();
+    }
+    vwState.pendingPointerCoords = null;
+    vwState.activeSceneItemCache = null;
+    vwState.activeSceneLoadId = "";
+    vwState.currentAudioUrl = null;
+    vwState.failedWebglFolders.clear();
+    void Native?.setWallpaperEngineAudioSync?.(false).catch(() => undefined);
+
+    if (vwState.localBlobUrl) {
+        URL.revokeObjectURL(vwState.localBlobUrl);
+        vwState.localBlobUrl = null;
+    }
+    vwState.localMeta = null;
+    vwState.libraryPresets = [];
+    vwState.activePresetId = null;
+    vwState.activeWeOverride = null;
+    vwState.activeWeStreamUrl = "";
+    vwState.weLastMtime = 0;
+    vwState.currentActiveSource = "";
+    vwState.currentActiveKind = "video";
+    vwState.currentResolution = null;
+    vwState.currentLiveFps = null;
+    vwState.currentError = null;
+    syncRootAttributes(true);
+
+    if (vwState.weWatchTimer !== null) {
+        window.clearInterval(vwState.weWatchTimer);
+        vwState.weWatchTimer = null;
+    }
+    if (vwState.weRotationTimer !== null) {
+        window.clearInterval(vwState.weRotationTimer);
+        vwState.weRotationTimer = null;
+    }
+    vwState.weLibraryCache = [];
+    vwState.activeRippleCount = 0;
+    document.querySelectorAll(".vc-lg-ripple").forEach(n => n.remove());
+
+    if (vwState.ambientTimer !== null) {
+        window.clearInterval(vwState.ambientTimer);
+        vwState.ambientTimer = null;
+    }
+    if (vwState.retireStageTimer !== null) {
+        window.clearTimeout(vwState.retireStageTimer);
+        vwState.retireStageTimer = null;
+    }
+    if (vwState.videoFpsTimer !== null) {
+        window.clearInterval(vwState.videoFpsTimer);
+        vwState.videoFpsTimer = null;
+    }
+
+    disposeWarmVideo();
+
+    if (vwState.wePropsSaveTimer !== null) {
+        window.clearTimeout(vwState.wePropsSaveTimer);
+        vwState.wePropsSaveTimer = null;
+    }
+
+    document.getElementById(VIDEO_ID)?.remove();
+    document.getElementById(IMAGE_ID)?.remove();
+    document.getElementById(WEB_ID)?.remove();
+    document.getElementById(BACKDROP_ID)?.remove();
+    document.getElementById(SCRIM_ID)?.remove();
+    document.getElementById(STYLE_ID)?.remove();
+    document.getElementById(ACCENT_STYLE_ID)?.remove();
+    vwState.isLivingDriftActive = false;
+}

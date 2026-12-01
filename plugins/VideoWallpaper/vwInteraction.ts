@@ -1,0 +1,435 @@
+/*
+ * Equicord UserPlugin: VideoWallpaper (Parallax, Cursor FX, UI Guard, Focus & GPU Probe)
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+import { postToWebFrame, syncSceneFrameState } from "./vwMediaBridge";
+import { settings } from "./vwSettings";
+import { vwState } from "./vwState";
+import {
+    BACKDROP_ID,
+    FX_CANVAS_ID,
+    IMAGE_ID,
+    VIDEO_ID,
+    WEB_ID
+} from "./vwTypes";
+
+export function kickParallaxLoop(targetX: number, targetY: number) {
+    vwState.parallaxTargetX = targetX;
+    vwState.parallaxTargetY = targetY;
+    if (vwState.parallaxRafId !== null) return;
+    vwState.parallaxLastAt = performance.now();
+    const step = (now: number) => {
+        const dt = Math.min(48, Math.max(1, now - vwState.parallaxLastAt));
+        vwState.parallaxLastAt = now;
+        const alpha = 1 - Math.exp(-dt / 85);
+        vwState.parallaxCurX += (vwState.parallaxTargetX - vwState.parallaxCurX) * alpha;
+        vwState.parallaxCurY += (vwState.parallaxTargetY - vwState.parallaxCurY) * alpha;
+
+        const dx = Math.abs(vwState.parallaxTargetX - vwState.parallaxCurX);
+        const dy = Math.abs(vwState.parallaxTargetY - vwState.parallaxCurY);
+        const settled = dx < 0.08 && dy < 0.08;
+        const px = settled && Math.abs(vwState.parallaxTargetX) < 0.08 ? 0 : Number(vwState.parallaxCurX.toFixed(2));
+        const py = settled && Math.abs(vwState.parallaxTargetY) < 0.08 ? 0 : Number(vwState.parallaxCurY.toFixed(2));
+        const val = px === 0 && py === 0 ? "0px 0px" : `${px}px ${py}px`;
+
+        for (const id of [VIDEO_ID, IMAGE_ID, WEB_ID, BACKDROP_ID]) {
+            const el = document.getElementById(id) as HTMLElement | null;
+            if (el && el.style.translate !== val) el.style.translate = val;
+        }
+
+        if (settled || vwState.cachedPaused || !vwState.isPluginRunning) {
+            vwState.parallaxCurX = px;
+            vwState.parallaxCurY = py;
+            vwState.parallaxRafId = null;
+            return;
+        }
+        vwState.parallaxRafId = window.requestAnimationFrame(step);
+    };
+    vwState.parallaxRafId = window.requestAnimationFrame(step);
+}
+
+export function clearFxVisuals() {
+    vwState.fxTrailPoints.length = 0;
+    vwState.fxBurstRings.length = 0;
+    document.getElementById(FX_CANVAS_ID)?.remove();
+}
+
+function getOrCreateFxCanvas(): HTMLCanvasElement | null {
+    const fxMode = (settings.store.cursorFx || "ripple") as string;
+    if (!vwState.isPluginRunning || (fxMode !== "trail" && fxMode !== "both")) return null;
+    let cvs = document.getElementById(FX_CANVAS_ID) as HTMLCanvasElement | null;
+    if (!cvs && document.body) {
+        cvs = document.createElement("canvas");
+        cvs.id = FX_CANVAS_ID;
+        cvs.setAttribute("aria-hidden", "true");
+        Object.assign(cvs.style, {
+            position: "fixed",
+            inset: "0",
+            width: "100vw",
+            height: "100vh",
+            zIndex: "0",
+            pointerEvents: "none",
+            mixBlendMode: "screen",
+            contain: "strict"
+        });
+        document.body.appendChild(cvs);
+    }
+    return cvs;
+}
+
+function kickFxLoop() {
+    if (vwState.fxRafId !== null || !vwState.isPluginRunning || vwState.cachedPaused) return;
+    const fxMode = (settings.store.cursorFx || "ripple") as string;
+    if (fxMode !== "trail" && fxMode !== "both") return;
+
+    const tick = (now: number) => {
+        vwState.fxRafId = null;
+        if (!vwState.isPluginRunning || vwState.cachedPaused) return;
+        const cvs = getOrCreateFxCanvas();
+        if (!cvs) return;
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        const vw = vwState.cachedVw || window.innerWidth || 1;
+        const vh = vwState.cachedVh || window.innerHeight || 1;
+        const targetW = Math.max(1, Math.round(vw * dpr));
+        const targetH = Math.max(1, Math.round(vh * dpr));
+        if (cvs.width !== targetW || cvs.height !== targetH) {
+            cvs.width = targetW;
+            cvs.height = targetH;
+        }
+        const ctx = cvs.getContext("2d");
+        if (!ctx) return;
+
+        while (vwState.fxTrailPoints.length > 0 && now - vwState.fxTrailPoints[0].t > 360) vwState.fxTrailPoints.shift();
+        while (vwState.fxBurstRings.length > 0 && now - vwState.fxBurstRings[0].t > 540) vwState.fxBurstRings.shift();
+
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, vw, vh);
+        const accent = vwState.activeAccentColor || "#58b8ff";
+
+        if (vwState.fxTrailPoints.length > 1) {
+            ctx.lineCap = "round";
+            ctx.lineJoin = "round";
+            const bands = 4;
+            const n = vwState.fxTrailPoints.length - 1;
+            for (let b = 0; b < bands; b++) {
+                const start = Math.floor((b * n) / bands);
+                const end = Math.floor(((b + 1) * n) / bands);
+                if (end <= start) continue;
+                const progress = (b + 1) / bands;
+                ctx.beginPath();
+                ctx.moveTo(vwState.fxTrailPoints[start].x, vwState.fxTrailPoints[start].y);
+                for (let i = start + 1; i <= end; i++) {
+                    ctx.lineTo(vwState.fxTrailPoints[i].x, vwState.fxTrailPoints[i].y);
+                }
+                ctx.strokeStyle = accent;
+                ctx.globalAlpha = progress * 0.42;
+                ctx.lineWidth = 1.2 + progress * 3.8;
+                ctx.stroke();
+            }
+        }
+
+        for (let i = 0; i < vwState.fxBurstRings.length; i++) {
+            const r = vwState.fxBurstRings[i];
+            const age = (now - r.t) / 540;
+            if (age < 0 || age >= 1) continue;
+            const ease = 1 - Math.pow(1 - age, 3);
+            ctx.beginPath();
+            ctx.arc(r.x, r.y, 8 + ease * 46, 0, Math.PI * 2);
+            ctx.strokeStyle = accent;
+            ctx.globalAlpha = (1 - age) * 0.55;
+            ctx.lineWidth = 2.2 * (1 - age * 0.65);
+            ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+
+        if (vwState.fxTrailPoints.length > 0 || vwState.fxBurstRings.length > 0) {
+            vwState.fxRafId = window.requestAnimationFrame(tick);
+        }
+    };
+    vwState.fxRafId = window.requestAnimationFrame(tick);
+}
+
+function noteUiScrollActivity() {
+    if (!settings.store.liveUiGuard || vwState.currentActiveKind !== "web" || vwState.cachedPaused) return;
+    if (vwState.scrollBusyTimer !== null) {
+        window.clearTimeout(vwState.scrollBusyTimer);
+    } else {
+        syncSceneFrameState();
+    }
+    vwState.scrollBusyTimer = window.setTimeout(() => {
+        vwState.scrollBusyTimer = null;
+        if (settings.store.liveUiGuard && vwState.currentActiveKind === "web") {
+            syncSceneFrameState();
+        }
+    }, 170);
+}
+
+export function startLongTaskGuard() {
+    if (vwState.longTaskObserver || typeof PerformanceObserver === "undefined") return;
+    try {
+        vwState.longTaskObserver = new PerformanceObserver(list => {
+            if (!vwState.isPluginRunning || !settings.store.liveUiGuard || vwState.cachedPaused) return;
+            const now = performance.now();
+            if (now - vwState.longTaskWindowAt > 6000) {
+                vwState.longTaskScore = 0;
+                vwState.longTaskWindowAt = now;
+            }
+            for (const entry of list.getEntries()) {
+                if (entry.duration >= 150) {
+                    vwState.longTaskScore += entry.duration;
+                }
+            }
+            if (vwState.longTaskScore >= 380) {
+                vwState.longTaskScore = 0;
+                if (!vwState.isUiPressureThrottled) {
+                    vwState.isUiPressureThrottled = true;
+                    if (vwState.currentActiveKind === "web") syncSceneFrameState();
+                }
+                if (vwState.uiPressureTimer !== null) window.clearTimeout(vwState.uiPressureTimer);
+                vwState.uiPressureTimer = window.setTimeout(() => {
+                    vwState.uiPressureTimer = null;
+                    vwState.isUiPressureThrottled = false;
+                    if (vwState.currentActiveKind === "web") syncSceneFrameState();
+                }, 10_000);
+            }
+        });
+        vwState.longTaskObserver.observe({ entryTypes: ["longtask"] });
+    } catch {
+        vwState.longTaskObserver = null;
+    }
+}
+
+export function handlePointerMoveForScene(e: MouseEvent, overrideButtons?: number) {
+    if (!vwState.isPluginRunning || vwState.cachedPaused) return;
+    const parallaxDepth = Number(settings.store.parallaxDepth) || 0;
+    const fxMode = (settings.store.cursorFx || "ripple") as string;
+    const wantTrail = fxMode === "trail" || fxMode === "both";
+    const wantParallax = parallaxDepth > 0 && settings.store.fitMode !== "contain";
+    if (!wantParallax && !wantTrail && vwState.currentActiveKind !== "web") return;
+
+    const vw = vwState.cachedVw || window.innerWidth || 1;
+    const vh = vwState.cachedVh || window.innerHeight || 1;
+
+    if (wantParallax) {
+        const nx = (e.clientX / vw - 0.5) * 2;
+        const ny = (e.clientY / vh - 0.5) * 2;
+        const maxShift = Math.min(vw, vh) * (parallaxDepth * 0.011);
+        kickParallaxLoop(-nx * maxShift, -ny * maxShift);
+    }
+
+    if (wantTrail && overrideButtons === undefined) {
+        const dx = e.clientX - vwState.fxLastX;
+        const dy = e.clientY - vwState.fxLastY;
+        if (dx * dx + dy * dy >= 16) {
+            vwState.fxLastX = e.clientX;
+            vwState.fxLastY = e.clientY;
+            vwState.fxTrailPoints.push({ x: e.clientX, y: e.clientY, t: performance.now() });
+            if (vwState.fxTrailPoints.length > 72) vwState.fxTrailPoints.shift();
+            kickFxLoop();
+        }
+    }
+
+    if (vwState.currentActiveKind !== "web") return;
+    const isWebGl = Boolean(vwState.activeWeOverride?.isWebWallGl);
+    vwState.pendingPointerCoords = {
+        u: isWebGl ? Math.max(0, Math.min(1, e.clientX / vw)) : e.clientX,
+        v: isWebGl ? Math.max(0, Math.min(1, e.clientY / vh)) : e.clientY,
+        buttons: overrideButtons !== undefined ? overrideButtons : (e.buttons || 0)
+    };
+    if (vwState.pointerRafId !== null) return;
+    vwState.pointerRafId = window.requestAnimationFrame(() => {
+        vwState.pointerRafId = null;
+        if (!vwState.pendingPointerCoords) return;
+        if (vwState.activeWeOverride?.isWebWallGl) {
+            postToWebFrame({
+                type: "vw:pointer",
+                u: vwState.pendingPointerCoords.u,
+                v: vwState.pendingPointerCoords.v,
+                buttons: vwState.pendingPointerCoords.buttons
+            });
+        } else {
+            postToWebFrame({
+                __we: 1,
+                op: "pointer",
+                x: vwState.pendingPointerCoords.u,
+                y: vwState.pendingPointerCoords.v,
+                b: vwState.pendingPointerCoords.buttons,
+                m: 0
+            });
+        }
+    });
+}
+
+function handleGlassClickRipple(e: MouseEvent) {
+    if (!vwState.isPluginRunning || vwState.cachedPaused) return;
+    const fxMode = (settings.store.cursorFx || "ripple") as string;
+    if (fxMode === "off") return;
+
+    if (fxMode === "trail" || fxMode === "both") {
+        vwState.fxBurstRings.push({ x: e.clientX, y: e.clientY, t: performance.now() });
+        if (vwState.fxBurstRings.length > 16) vwState.fxBurstRings.shift();
+        kickFxLoop();
+    }
+    if ((fxMode !== "ripple" && fxMode !== "both") || !settings.store.enableClickRipple) return;
+    if (vwState.activeRippleCount >= 2) return;
+    const t = e.target;
+    if (!(t instanceof Element)) return;
+    const hit = t.closest('button, [role="button"], [role="tab"], .vc-vw-we-card, .vc-vw-preset-card, [class*="link_"], [class*="centerButton_"]');
+    if (!hit || !document.body) return;
+
+    vwState.activeRippleCount++;
+    const ripple = document.createElement("div");
+    ripple.className = "vc-lg-ripple";
+    ripple.style.setProperty("--lg-rx", `${Math.round(e.clientX)}px`);
+    ripple.style.setProperty("--lg-ry", `${Math.round(e.clientY)}px`);
+    let removed = false;
+    const remove = () => {
+        if (removed) return;
+        removed = true;
+        vwState.activeRippleCount = Math.max(0, vwState.activeRippleCount - 1);
+        ripple.remove();
+    };
+    ripple.addEventListener("animationend", remove, { once: true });
+    window.setTimeout(remove, 520);
+    document.body.appendChild(ripple);
+}
+
+export function handlePointerDownForScene(e: MouseEvent) {
+    vwState.focusLastGestureAt = Date.now();
+    handleGlassClickRipple(e);
+    if (e.button !== 0) return;
+    vwState.pointerDownAtMs = Date.now();
+    if (vwState.delayedPointerUpTimer !== null) {
+        window.clearTimeout(vwState.delayedPointerUpTimer);
+        vwState.delayedPointerUpTimer = null;
+    }
+    handlePointerMoveForScene(e, 1);
+}
+
+export function handlePointerUpForScene(e: MouseEvent) {
+    vwState.focusLastGestureAt = Date.now();
+    if (e.button !== 0) return;
+    const elapsed = Date.now() - vwState.pointerDownAtMs;
+    if (elapsed < 16) {
+        const cx = e.clientX;
+        const cy = e.clientY;
+        vwState.delayedPointerUpTimer = window.setTimeout(() => {
+            vwState.delayedPointerUpTimer = null;
+            handlePointerMoveForScene({ clientX: cx, clientY: cy, buttons: 0 } as MouseEvent, 0);
+        }, 20);
+        return;
+    }
+    handlePointerMoveForScene(e, 0);
+}
+
+export function handleWheelForScene(e: WheelEvent) {
+    if (!vwState.isPluginRunning) return;
+    noteUiScrollActivity();
+    if (vwState.currentActiveKind !== "web" || vwState.cachedPaused) return;
+    if (vwState.activeWeOverride?.isWebWallGl) {
+        postToWebFrame({
+            type: "vw:wheel",
+            dx: e.deltaX,
+            dy: e.deltaY,
+            mode: e.deltaMode,
+            mods: 0
+        });
+    } else {
+        postToWebFrame({
+            __we: 1,
+            op: "wheel",
+            x: e.clientX,
+            y: e.clientY,
+            dx: e.deltaX,
+            dy: e.deltaY,
+            mode: e.deltaMode,
+            mods: 0
+        });
+    }
+}
+
+export function handleFocusInForHandback(e: FocusEvent) {
+    const el = e.target as HTMLElement | null;
+    if (!el || el === document.body || el === document.documentElement) return;
+    if (el.id === WEB_ID) return;
+    vwState.focusLastHostEl = el;
+    vwState.focusLastUseAt = Date.now();
+}
+
+export function handleKeyUseForHandback(e: KeyboardEvent) {
+    vwState.focusLastGestureAt = Date.now();
+    const el = vwState.focusLastHostEl;
+    if (!el || !(e.target instanceof Node)) return;
+    if (e.target === el || el.contains(e.target)) {
+        vwState.focusLastUseAt = Date.now();
+    }
+}
+
+export function handleFocusOutForHandback(e: FocusEvent) {
+    if (!vwState.isPluginRunning || vwState.currentActiveKind !== "web") return;
+    const prev = e.target as HTMLElement | null;
+    if (!prev || prev !== vwState.focusLastHostEl) return;
+
+    if (vwState.focusHandbackTimer !== null) {
+        window.clearTimeout(vwState.focusHandbackTimer);
+    }
+    vwState.focusHandbackTimer = window.setTimeout(() => {
+        vwState.focusHandbackTimer = null;
+        if (!vwState.isPluginRunning) return;
+        const active = document.activeElement;
+        if (!active || active.id !== WEB_ID) return;
+        const now = Date.now();
+        if (now - vwState.focusLastGestureAt < 1000) return;
+        if (!vwState.focusLastHostEl?.isConnected || now - vwState.focusLastUseAt > 120_000) return;
+        if (now - vwState.focusLastHandbackAt < 300) return;
+        vwState.focusLastHandbackAt = now;
+        try {
+            vwState.focusLastHostEl.focus({ preventScroll: true });
+        } catch {
+            // ignore focus restoration failure
+        }
+    }, 0);
+}
+
+export function handlePointerLeaveForScene() {
+    if (Number(settings.store.parallaxDepth) > 0) {
+        kickParallaxLoop(0, 0);
+    }
+    if (!vwState.isPluginRunning || vwState.currentActiveKind !== "web") return;
+    if (vwState.activeWeOverride?.isWebWallGl) {
+        postToWebFrame({ type: "vw:pointer-leave" });
+    } else {
+        postToWebFrame({ __we: 1, op: "pointerLeave" });
+    }
+}
+
+export function detectGpuAdapterOnce() {
+    if (vwState.gpuAdapterSummary) return;
+    try {
+        const c = document.createElement("canvas");
+        c.width = 1;
+        c.height = 1;
+        const gl = c.getContext("webgl2") || c.getContext("webgl");
+        if (!gl) {
+            vwState.isSoftwareWebGl = true;
+            vwState.gpuAdapterSummary = "WebGL Unavailable";
+            return;
+        }
+        let renderer = "";
+        const ext = gl.getExtension("WEBGL_debug_renderer_info");
+        if (ext) {
+            renderer = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || "");
+        }
+        if (!renderer) {
+            renderer = String(gl.getParameter(gl.RENDERER) || "WebGL GPU");
+        }
+        const clean = renderer.replace(/^ANGLE \([^,]+,\s*/i, "").replace(/,\s*OpenGL.*|\)\s*$/i, "").trim();
+        vwState.gpuAdapterSummary = clean.slice(0, 48) || "Hardware WebGL2";
+        vwState.isSoftwareWebGl = /swiftshader|llvmpipe|softpipe|microsoft basic render|software/i.test(renderer);
+        const lose = gl.getExtension("WEBGL_lose_context");
+        lose?.loseContext();
+    } catch {
+        vwState.gpuAdapterSummary = "WebGL Ready";
+    }
+}

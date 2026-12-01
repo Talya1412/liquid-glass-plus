@@ -1016,3 +1016,39 @@ html.theme-light .vc-vw-hint-inline {
     background: rgba(15, 25, 45, 0.07);
     border-color: rgba(15, 25, 45, 0.18);
 }
+
+@media (prefers-reduced-transparency: reduce) {
+    .vc-vw-deck,
+    .vc-vw-surface,
+    .vc-vw-tabs,
+    .vc-vw-we-card,
+    .vc-vw-look-btn,
+    .vc-vw-prop-row,
+    .vc-vw-lib-item {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        background: var(--background-secondary, rgba(24, 28, 38, 0.94)) !important;
+    }
+    html.theme-light .vc-vw-deck,
+    html.theme-light .vc-vw-surface,
+    html.theme-light .vc-vw-tabs,
+    html.theme-light .vc-vw-we-card,
+    html.theme-light .vc-vw-look-btn,
+    html.theme-light .vc-vw-prop-row,
+    html.theme-light .vc-vw-lib-item {
+        background: var(--background-secondary, rgba(244, 247, 254, 0.95)) !important;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .vc-vw-surface,
+    .vc-vw-tab,
+    .vc-vw-seg-btn,
+    .vc-vw-preset-card,
+    .vc-vw-we-card,
+    .vc-vw-shell-pill,
+    .vc-vw-hint-badge {
+        animation: none !important;
+        transition-duration: 0.01ms !important;
+    }
+}

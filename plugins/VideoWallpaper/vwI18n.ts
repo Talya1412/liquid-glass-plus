@@ -1,0 +1,284 @@
+/*
+ * Equicord UserPlugin: VideoWallpaper (Bilingual EN / VI Localization)
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * All Vietnamese strings are encoded as \uXXXX escapes for the pure-ASCII CI check.
+ */
+
+import { sendBotMessage as sendBotMessageRaw } from "@api/Commands";
+import { showToast as showToastRaw } from "@webpack/common";
+import type { UiLang } from "./vwTypes";
+
+let langPreferenceGetter: () => string = () => "auto";
+
+export function setUiLangResolver(getter: () => string) {
+    langPreferenceGetter = getter;
+}
+
+export function getUiLang(): UiLang {
+    let pref = "auto";
+    try {
+        pref = langPreferenceGetter() || "auto";
+    } catch {
+        pref = "auto";
+    }
+    if (pref === "vi") return "vi";
+    if (pref === "en") return "en";
+    const docLang = typeof document !== "undefined" ? (document.documentElement?.lang || "") : "";
+    const navLang = typeof navigator !== "undefined" ? (navigator.language || "") : "";
+    return /^vi\b/i.test(docLang) || /^vi\b/i.test(navLang) ? "vi" : "en";
+}
+
+export function tr(lang: UiLang, en: string, vi: string): string {
+    return lang === "vi" ? vi : en;
+}
+
+export const VI_SETTINGS: Record<string, { d: string; o?: Record<string, string>; }> = {
+    videoUrl: { d: "Link video l\u1EB7p (mp4/webm) d\u00F9ng cho ch\u1EBF \u0111\u1ED9 T\u1ED1i v\u00E0 l\u00E0m d\u1EF1 ph\u00F2ng" },
+    lightVideoUrl: { d: "Link video ri\u00EAng khi Discord \u1EDF giao di\u1EC7n S\u00E1ng (\u0111\u1EC3 tr\u1ED1ng s\u1EBD d\u00F9ng chung video ch\u00EDnh)" },
+    brightness: { d: "\u0110\u1ED9 s\u00E1ng video (gi\u1EA3m xu\u1ED1ng gi\u00FAp ch\u1EEF tr\u00EAn k\u00EDnh d\u1EC5 \u0111\u1ECDc h\u01A1n)" },
+    contrast: { d: "\u0110\u1ED9 t\u01B0\u01A1ng ph\u1EA3n video" },
+    saturate: { d: "\u0110\u1ED9 \u0111\u1EADm m\u00E0u video (0 = \u0111en tr\u1EAFng, 1.05 = t\u01B0\u01A1i t\u1EF1 nhi\u00EAn)" },
+    hueRotate: { d: "Xoay s\u1EAFc \u0111\u1ED9 (0 \u0111\u1EBFn 360 \u0111\u1ED9) \u0111\u1EC3 h\u00F2a h\u1EE3p v\u1EDBi m\u00E0u nh\u1EA5n c\u1EE7a b\u1EA1n" },
+    blur: { d: "L\u00E0m m\u1EDD video s\u1EB5n (px) \u0111\u1EC3 n\u1EC1n ambient m\u1EC1m m\u1EA1i h\u01A1n" },
+    videoOpacity: { d: "\u0110\u1ED9 \u0111\u1EE5c c\u1EE7a l\u1EDBp video (gi\u1EA3m xu\u1ED1ng s\u1EBD l\u1ED9 h\u00ECnh n\u1EC1n t\u0129nh b\u00EAn d\u01B0\u1EDBi)" },
+    tintOpacity: { d: "L\u1EDBp ph\u1EE7 t\u1ED1i/s\u00E1ng t\u1EF1 th\u00EDch \u1EE9ng ph\u00EDa tr\u00EAn video \u0111\u1EC3 ch\u1EEF d\u1EC5 \u0111\u1ECDc h\u01A1n" },
+    vignette: { d: "Vi\u1EC1n t\u1ED1i nh\u1EB9 \u1EDF r\u00ECa m\u00E0n h\u00ECnh \u0111\u1EC3 sidebar v\u00E0 dock n\u1ED5i b\u1EADt h\u01A1n" },
+    playbackRate: { d: "T\u1ED1c \u0111\u1ED9 ph\u00E1t (0.5x \u0111\u1EBFn 0.8x t\u1EA1o c\u1EA3m gi\u00E1c slow-motion \u00EAm d\u1ECBu)" },
+    wallpaperVolume: { d: "\u00C2m l\u01B0\u1EE3ng c\u1EE7a h\u00ECnh n\u1EC1n (0 = t\u1EAFt ti\u1EBFng, m\u1EB7c \u0111\u1ECBnh)" },
+    scale: { d: "Ph\u00F3ng to / c\u1EAFt r\u00ECa (h\u1EEFu \u00EDch \u0111\u1EC3 che vi\u1EC1n \u0111en ho\u1EB7c watermark \u1EDF g\u00F3c)" },
+    mirror: { d: "L\u1EADt ngang video (gi\u00FAp \u0111\u1EB7t nh\u00E2n v\u1EADt ch\u00EDnh xa kh\u1ECFi sidebar)" },
+    fitMode: { d: "C\u00E1ch video l\u1EA5p \u0111\u1EA7y c\u1EEDa s\u1ED5 Discord", o: {
+        "cover": "Ph\u1EE7 k\u00EDn - To\u00E0n m\u00E0n h\u00ECnh (Khuy\u00EAn d\u00F9ng)",
+        "contain": "V\u1EEBa khung - Gi\u1EEF nguy\u00EAn khung (Vi\u1EC1n s\u00E1ng ambient)",
+        "fill": "K\u00E9o gi\u00E3n - L\u1EA5p \u0111\u00FAng k\u00EDch th\u01B0\u1EDBc c\u1EEDa s\u1ED5"
+    } },
+    objectPosition: { d: "V\u1ECB tr\u00ED ti\u00EAu \u0111i\u1EC3m khi c\u1EAFt h\u00ECnh \u1EDF ch\u1EBF \u0111\u1ED9 Ph\u1EE7 k\u00EDn", o: {
+        "center": "Gi\u1EEFa",
+        "top": "Tr\u00EAn",
+        "bottom": "D\u01B0\u1EDBi",
+        "left": "Tr\u00E1i",
+        "right": "Ph\u1EA3i"
+    } },
+    fadeTransition: { d: "M\u1EDD d\u1EA7n video v\u00E0o tr\u00EAn h\u00ECnh n\u1EC1n t\u0129nh sau khi \u0111\u00E3 t\u1EA3i xong" },
+    pauseWhenUnfocused: { d: "T\u1EF1 t\u1EA1m d\u1EEBng video khi Discord m\u1EA5t focus ho\u1EB7c b\u1ECB thu nh\u1ECF" },
+    pauseDuringFullscreen: { d: "T\u1EF1 t\u1EA1m d\u1EEBng video n\u1EC1n khi b\u1EA1n xem stream ho\u1EB7c video to\u00E0n m\u00E0n h\u00ECnh" },
+    pauseDuringStreamerMode: { d: "T\u1EF1 t\u1EA1m d\u1EEBng h\u00ECnh n\u1EC1n khi Streamer Mode c\u1EE7a Discord \u0111ang b\u1EADt" },
+    respectReducedMotion: { d: "T\u1EA1m d\u1EEBng video khi Discord ho\u1EB7c h\u1EC7 \u0111i\u1EC1u h\u00E0nh b\u1EADt Gi\u1EA3m chuy\u1EC3n \u0111\u1ED9ng" },
+    paused: { d: "T\u1EA1m d\u1EEBng h\u00ECnh n\u1EC1n video th\u1EE7 c\u00F4ng" },
+    weAutoSync: { d: "T\u1EF1 \u0111\u1ED3ng b\u1ED9 khi h\u00ECnh n\u1EC1n \u0111ang ch\u1EA1y trong Wallpaper Engine thay \u0111\u1ED5i" },
+    weAllowScenePreview: { d: "Cho ph\u00E9p \u0111\u1ED3ng b\u1ED9 h\u00ECnh n\u1EC1n Scene / Web c\u1EE7a Wallpaper Engine (engine WebGL th\u1EDDi gian th\u1EF1c ho\u1EB7c \u1EA3nh preview d\u1EF1 ph\u00F2ng)" },
+    weSceneMode: { d: "C\u00E1ch hi\u1EC3n th\u1ECB h\u00ECnh n\u1EC1n Shader / Scene t\u01B0\u01A1ng t\u00E1c b\u00EAn trong Discord", o: {
+        "webgl": "Live WebGL - Shader & chuy\u1EC3n \u0111\u1ED9ng t\u01B0\u01A1ng t\u00E1c (Khuy\u00EAn d\u00F9ng)",
+        "living": "Living 4K - MP4 nh\u00FAng / chuy\u1EC3n \u0111\u1ED9ng tranh, t\u1ED1n \u00EDt CPU",
+        "animated": "V\u00F2ng l\u1EB7p \u0111\u1ED9ng - \u1EA2nh \u0111\u1ED9ng preview.gif",
+        "static": "T\u0129nh 4K - Ch\u1EC9 \u1EA3nh g\u1ED1c \u0111\u1ED9 ph\u00E2n gi\u1EA3i \u0111\u1EA7y \u0111\u1EE7"
+    } },
+    webglFps: { d: "Gi\u1EDBi h\u1EA1n FPS cho h\u00ECnh n\u1EC1n Live WebGL & Web (FPS th\u1EA5p gi\u00FAp gi\u1EA3m t\u1EA3i GPU)", o: {
+        "15": "15 FPS (Ti\u1EBFt ki\u1EC7m \u0111i\u1EC7n)",
+        "30": "30 FPS (C\u00E2n b\u1EB1ng GPU)",
+        "60": "60 FPS (M\u01B0\u1EE3t)"
+    } },
+    webglRenderScale: { d: "T\u1EF7 l\u1EC7 render n\u1ED9i b\u1ED9 (DPR) cho h\u00ECnh n\u1EC1n Live WebGL Scene", o: {
+        "0": "T\u1EF1 \u0111\u1ED9ng (Theo DPR m\u00E0n h\u00ECnh)",
+        "1": "1.0x (HD chu\u1EA9n)",
+        "2": "2.0x (C\u1EF1c n\u00E9t)",
+        "0.75": "0.75x (Ti\u1EBFt ki\u1EC7m hi\u1EC7u n\u0103ng)",
+        "1.5": "1.5x (S\u1EAFc n\u00E9t HiDPI)"
+    } },
+    webglVideoTexScale: { d: "T\u1EF7 l\u1EC7 \u0111\u1ED9 ph\u00E2n gi\u1EA3i cho texture video nh\u00FAng trong h\u00ECnh n\u1EC1n WebGL Scene", o: {
+        "0": "T\u1EF1 \u0111\u1ED9ng (Th\u00EDch \u1EE9ng)",
+        "1": "1.0x (Ch\u1EA5t l\u01B0\u1EE3ng g\u1ED1c)",
+        "0.75": "0.75x (C\u00E2n b\u1EB1ng VRAM)",
+        "0.5": "0.5x (N\u1EEDa \u0111\u1ED9 ph\u00E2n gi\u1EA3i, ti\u1EBFt ki\u1EC7m)"
+    } },
+    webglParticles: { d: "M\u1EADt \u0111\u1ED9 h\u1EA1t cho h\u00ECnh n\u1EC1n Live WebGL Scene (tuy\u1EBFt, t\u00E0n l\u1EEDa, bokeh)", o: {
+        "high": "Cao (G\u1ED1c)",
+        "medium": "V\u1EEBa",
+        "low": "Th\u1EA5p",
+        "off": "T\u1EAFt"
+    } },
+    webglPostProcessing: { d: "Ch\u1EA5t l\u01B0\u1EE3ng bloom & h\u1EADu k\u1EF3 shader cho h\u00ECnh n\u1EC1n Live WebGL Scene", o: {
+        "high": "Cao (\u0110\u1EA7y \u0111\u1EE7 hi\u1EC7u \u1EE9ng)",
+        "medium": "V\u1EEBa",
+        "low": "Th\u1EA5p",
+        "off": "T\u1EAFt (Nhanh nh\u1EA5t)"
+    } },
+    webglAntiAliasing: { d: "Ch\u1EBF \u0111\u1ED9 kh\u1EED r\u0103ng c\u01B0a cho h\u00ECnh n\u1EC1n Live WebGL Scene", o: {
+        "off": "T\u1EAFt (Nhanh nh\u1EA5t)",
+        "fxaa": "FXAA (Vi\u1EC1n m\u01B0\u1EE3t)",
+        "msaa2": "MSAA 2x (H\u00ECnh kh\u1ED1i s\u1EAFc n\u00E9t)"
+    } },
+    weSyncAccentColor: { d: "\u0110\u1ED3ng b\u1ED9 m\u00E0u nh\u1EA5n Liquid Glass+ (--dapple-accent) theo schemecolor c\u1EE7a t\u1EEBng h\u00ECnh n\u1EC1n WE" },
+    weAudioSync: { d: "B\u1EAFt \u00E2m thanh th\u1EADt c\u1EE7a m\u00E1y t\u00EDnh Windows qua Rust WASAPI loopback cho scene nh\u1EA1y theo \u00E2m thanh" },
+    weMediaSync: { d: "Chuy\u1EC3n b\u00E0i h\u00E1t, \u1EA3nh b\u00ECa v\u00E0 tr\u1EA1ng th\u00E1i ph\u00E1t t\u1EEB Spotify / Discord Now Playing sang h\u00ECnh n\u1EC1n WE" },
+    weRotationMinutes: { d: "T\u1EF1 \u0111\u1ED9ng xoay v\u00F2ng c\u00E1c h\u00ECnh n\u1EC1n trong th\u01B0 vi\u1EC7n Wallpaper Engine theo th\u1EDDi gian", o: {
+        "0": "T\u1EAFt (Th\u1EE7 c\u00F4ng)",
+        "15": "M\u1ED7i 15 ph\u00FAt",
+        "30": "M\u1ED7i 30 ph\u00FAt",
+        "60": "M\u1ED7i 1 gi\u1EDD",
+        "180": "M\u1ED7i 3 gi\u1EDD"
+    } },
+    weRotationShuffle: { d: "Ch\u1ECDn ng\u1EABu nhi\u00EAn, kh\u00F4ng l\u1EB7p l\u1EA1i khi t\u1EF1 xoay v\u00F2ng h\u00ECnh n\u1EC1n" },
+    parallaxDepth: { d: "Hi\u1EC7u \u1EE9ng chi\u1EC1u s\u00E2u 3D nh\u1EB9 theo chu\u1ED9t cho h\u00ECnh n\u1EC1n (0 = t\u1EAFt, t\u1ED1t nh\u1EA5t cho GPU)" },
+    cursorFx: { d: "L\u1EDBp hi\u1EC7u \u1EE9ng ph\u1EA3n h\u1ED3i con tr\u1ECF chu\u1ED9t tr\u00EAn Discord", o: {
+        "ripple": "G\u1EE3n s\u00F3ng quang h\u1ECDc khi click",
+        "trail": "V\u1EC7t sao ch\u1ED5i ph\u00E1t s\u00E1ng",
+        "both": "G\u1EE3n s\u00F3ng + V\u1EC7t sao ch\u1ED5i",
+        "off": "T\u1EAFt"
+    } },
+    liveUiGuard: { d: "T\u1EF1 gi\u1EA3m FPS scene WebGL trong th\u1EDDi gian ng\u1EAFn khi Discord b\u1ECB \u0111\u1EE9ng lu\u1ED3ng ch\u00EDnh ho\u1EB7c cu\u1ED9n nhanh" },
+    dominantAccentFallback: { d: "Tr\u00EDch m\u00E0u nh\u1EA5n Liquid Glass s\u1ED1ng \u0111\u1ED9ng t\u1EEB khung h\u00ECnh h\u00ECnh n\u1EC1n b\u1EB1ng Rust WASM khi WE kh\u00F4ng c\u00F3 schemecolor" },
+    glassMaterial: { d: "Ch\u1EA5t li\u1EC7u k\u00EDnh Apple Liquid Glass: Th\u01B0\u1EDDng (th\u1EA5u k\u00EDnh m\u1EDD \u01B0u ti\u00EAn d\u1EC5 \u0111\u1ECDc) ho\u1EB7c Trong (k\u00EDnh media trong su\u1ED1t cao)", o: {
+        "regular": "Th\u01B0\u1EDDng - Th\u1EA5u k\u00EDnh m\u1EDD c\u00E2n b\u1EB1ng (Khuy\u00EAn d\u00F9ng)",
+        "clear": "Trong - K\u00EDnh media trong su\u1ED1t cao"
+    } },
+    enableSdfRefraction: { d: "B\u1EADt th\u1EA5u k\u00EDnh kh\u00FAc x\u1EA1 vi\u1EC1n SVG (Rust WASM) tr\u00EAn c\u00E1c vi\u00EAn k\u00EDnh v\u00E0 menu (t\u1EAFt s\u1EBD c\u1EA3i thi\u1EC7n hi\u1EC7u n\u0103ng GPU r\u00F5 r\u1EC7t)" },
+    enableClickRipple: { d: "Hi\u1EC7n g\u1EE3n s\u00F3ng s\u1ED1c m\u00E0u khi click tr\u00EAn giao di\u1EC7n Discord & Control Deck" },
+    weMonitor: { d: "ID m\u00E0n h\u00ECnh Wallpaper Engine c\u1EA7n d\u00F9ng (\u0111\u1EC3 'auto' ho\u1EB7c nh\u1EADp v\u00ED d\u1EE5 Monitor0, Monitor1)" },
+    weCustomPath: { d: "\u0110\u01B0\u1EDDng d\u1EABn t\u00F9y ch\u1ECDn t\u1EDBi th\u01B0 m\u1EE5c Wallpaper Engine ho\u1EB7c config.json (\u0111\u1EC3 tr\u1ED1ng \u0111\u1EC3 t\u1EF1 d\u00F2 theo Steam)" },
+    standaloneGlassShell: { d: "\u0110\u1ED9 trong su\u1ED1t k\u00EDnh Liquid Glass t\u00EDch h\u1EE3p khi kh\u00F4ng d\u00F9ng theme k\u00EDnh b\u00EAn ngo\u00E0i (Dapple / LiquidGlass-Plus)", o: {
+        "auto": "T\u1EF1 \u0111\u1ED9ng - T\u1EF1 b\u1EADt khi kh\u00F4ng c\u00F3 theme trong su\u1ED1t n\u00E0o (Khuy\u00EAn d\u00F9ng)",
+        "on": "Lu\u00F4n b\u1EADt - Lu\u00F4n d\u00F9ng c\u00E1c khung k\u00EDnh m\u1EDD t\u00EDch h\u1EE3p",
+        "off": "T\u1EAFt - Ch\u1EC9 hi\u1EC7n h\u00ECnh n\u1EC1n (d\u00F9ng theme ri\u00EAng c\u1EE7a b\u1EA1n)"
+    } },
+    uiLanguage: { d: "Ng\u00F4n ng\u1EEF giao di\u1EC7n Control Deck & h\u01B0\u1EDBng d\u1EABn khi tr\u1ECF chu\u1ED9t (T\u1EF1 \u0111\u1ED9ng theo ng\u00F4n ng\u1EEF Discord, ho\u1EB7c ch\u1ECDn English / Ti\u1EBFng Vi\u1EC7t)", o: {
+        "auto": "T\u1EF1 \u0111\u1ED9ng (Theo h\u1EC7 th\u1ED1ng / Discord)",
+        "en": "English",
+        "vi": "Ti\u1EBFng Vi\u1EC7t"
+    } }
+};
+
+const VI_EXACT: Record<string, string> = {
+    "Initializing": "\u0110ang kh\u1EDFi t\u1EA1o",
+    "Buffering...": "\u0110ang \u0111\u1EC7m...",
+    "WE Live WebGL": "WE Live WebGL",
+    "WE Web Live": "WE Web tr\u1EF1c ti\u1EBFp",
+    "WE Video": "WE Video",
+    "WE Synced": "WE \u0111\u00E3 \u0111\u1ED3ng b\u1ED9",
+    "WE GIF Loop": "WE GIF l\u1EB7p",
+    "Living Scene": "Scene s\u1ED1ng \u0111\u1ED9ng",
+    "Load failed": "T\u1EA3i th\u1EA5t b\u1EA1i",
+    "WebGL Error": "L\u1ED7i WebGL",
+    "Loading WebGL Scene...": "\u0110ang t\u1EA3i Scene WebGL...",
+    "Loading WE Web...": "\u0110ang t\u1EA3i WE Web...",
+    "No video source": "Ch\u01B0a c\u00F3 ngu\u1ED3n video",
+    "WebGL scene failed to load": "Kh\u00F4ng t\u1EA3i \u0111\u01B0\u1EE3c scene WebGL",
+    "Wallpaper Engine preview image failed to load.": "Kh\u00F4ng t\u1EA3i \u0111\u01B0\u1EE3c \u1EA3nh preview c\u1EE7a Wallpaper Engine.",
+    "Local video could not be decoded. Try an H.264 MP4 or VP9 WebM file.": "Kh\u00F4ng gi\u1EA3i m\u00E3 \u0111\u01B0\u1EE3c video n\u1ED9i b\u1ED9. H\u00E3y th\u1EED file MP4 H.264 ho\u1EB7c WebM VP9.",
+    "Video failed to load (blocked by CSP, expired URL, or unsupported format). Check Host Permissions or choose a local file.": "Kh\u00F4ng t\u1EA3i \u0111\u01B0\u1EE3c video (b\u1ECB CSP ch\u1EB7n, link h\u1EBFt h\u1EA1n ho\u1EB7c \u0111\u1ECBnh d\u1EA1ng kh\u00F4ng h\u1ED7 tr\u1EE3). H\u00E3y ki\u1EC3m tra Host Permissions ho\u1EB7c ch\u1ECDn file t\u1EEB m\u00E1y.",
+    "Cleared Wallpaper Engine sync override": "\u0110\u00E3 t\u1EAFt ch\u1EBF \u0111\u1ED9 \u0111\u1ED3ng b\u1ED9 Wallpaper Engine",
+    "Native bridge unavailable (requires Equicord Desktop rebuild)": "Kh\u00F4ng c\u00F3 Native bridge (c\u1EA7n build l\u1EA1i Equicord Desktop)",
+    "No active wallpaper found in Wallpaper Engine config": "Kh\u00F4ng t\u00ECm th\u1EA5y h\u00ECnh n\u1EC1n \u0111ang ch\u1EA1y trong c\u1EA5u h\u00ECnh Wallpaper Engine",
+    "No playable Wallpaper Engine wallpapers found to rotate": "Kh\u00F4ng c\u00F3 h\u00ECnh n\u1EC1n Wallpaper Engine n\u00E0o ph\u00E1t \u0111\u01B0\u1EE3c \u0111\u1EC3 xoay v\u00F2ng",
+    "Switched back to remote Video URL": "\u0110\u00E3 chuy\u1EC3n l\u1EA1i v\u1EC1 link video tr\u1EF1c tuy\u1EBFn",
+    "Local video data unavailable": "Kh\u00F4ng c\u00F3 d\u1EEF li\u1EC7u video n\u1ED9i b\u1ED9",
+    "Set a Video URL or pick a local file first": "H\u00E3y nh\u1EADp link video ho\u1EB7c ch\u1ECDn file t\u1EEB m\u00E1y tr\u01B0\u1EDBc",
+    "No valid URL presets found in file": "Kh\u00F4ng t\u00ECm th\u1EA5y preset URL h\u1EE3p l\u1EC7 trong file",
+    "Reset VideoWallpaper visual filters": "\u0110\u00E3 \u0111\u1EB7t l\u1EA1i b\u1ED9 l\u1ECDc h\u00ECnh \u1EA3nh VideoWallpaper",
+    "Wallpaper Engine installation or config.json not found.": "Kh\u00F4ng t\u00ECm th\u1EA5y b\u1EA3n c\u00E0i Wallpaper Engine ho\u1EB7c config.json.",
+    "Wallpaper Engine folder not found.": "Kh\u00F4ng t\u00ECm th\u1EA5y th\u01B0 m\u1EE5c Wallpaper Engine.",
+    "Synced Wallpaper Engine folder/file no longer exists on disk.": "Th\u01B0 m\u1EE5c/file Wallpaper Engine \u0111\u00E3 \u0111\u1ED3ng b\u1ED9 kh\u00F4ng c\u00F2n t\u1ED3n t\u1EA1i tr\u00EAn \u1ED5 \u0111\u0129a.",
+    "File is not an allowed Wallpaper Engine video or image asset.": "File n\u00E0y kh\u00F4ng ph\u1EA3i video ho\u1EB7c \u1EA3nh Wallpaper Engine \u0111\u01B0\u1EE3c cho ph\u00E9p.",
+    "Unsupported media control action": "Thao t\u00E1c \u0111i\u1EC1u khi\u1EC3n media kh\u00F4ng \u0111\u01B0\u1EE3c h\u1ED7 tr\u1EE3",
+    "Media key trigger unavailable": "Kh\u00F4ng th\u1EC3 g\u1EEDi ph\u00EDm media",
+    "VideoWallpaper paused.": "VideoWallpaper \u0111\u00E3 t\u1EA1m d\u1EEBng.",
+    "VideoWallpaper resumed.": "VideoWallpaper \u0111\u00E3 ph\u00E1t ti\u1EBFp.",
+    "Syncing active Wallpaper Engine wallpaper...": "\u0110ang \u0111\u1ED3ng b\u1ED9 h\u00ECnh n\u1EC1n Wallpaper Engine \u0111ang ch\u1EA1y...",
+    "Switching to next Wallpaper Engine wallpaper...": "\u0110ang chuy\u1EC3n sang h\u00ECnh n\u1EC1n Wallpaper Engine k\u1EBF ti\u1EBFp...",
+    "Custom Video URL": "Link video t\u00F9y ch\u1EC9nh",
+    "Pause Video Wallpaper": "T\u1EA1m d\u1EEBng h\u00ECnh n\u1EC1n video",
+    "Auto-Pause When Unfocused": "T\u1EF1 t\u1EA1m d\u1EEBng khi m\u1EA5t focus",
+    "Auto-Sync Wallpaper Engine": "T\u1EF1 \u0111\u1ED3ng b\u1ED9 Wallpaper Engine",
+    "Sync from Wallpaper Engine": "\u0110\u1ED3ng b\u1ED9 t\u1EEB Wallpaper Engine",
+    "Next Wallpaper Engine Scene": "Scene Wallpaper Engine k\u1EBF ti\u1EBFp",
+    "Saved Video Wallpapers": "H\u00ECnh n\u1EC1n video \u0111\u00E3 l\u01B0u"
+};
+
+const VI_PATTERNS: Array<[RegExp, string]> = [
+    [/^Restored WE properties for (.+)$/, "\u0110\u00E3 kh\u00F4i ph\u1EE5c thu\u1ED9c t\u00EDnh WE cho $1"],
+    [/^WebGL fallback for "(.+)": switched to (.+)$/, "WebGL kh\u00F4ng kh\u1EA3 d\u1EE5ng cho \"$1\": \u0111\u00E3 chuy\u1EC3n sang $2"],
+    [/^Wallpaper "(.+)" has no supported video or preview asset$/, "H\u00ECnh n\u1EC1n \"$1\" kh\u00F4ng c\u00F3 video ho\u1EB7c \u1EA3nh preview \u0111\u01B0\u1EE3c h\u1ED7 tr\u1EE3"],
+    [/^Synced WE: (.+) \((.+)\)$/, "\u0110\u00E3 \u0111\u1ED3ng b\u1ED9 WE: $1 ($2)"],
+    [/^"(.+)" is a (\w+) wallpaper\. Enable Scene\/Web syncing or pick a WE Video wallpaper\.$/, "\"$1\" l\u00E0 h\u00ECnh n\u1EC1n $2. H\u00E3y b\u1EADt \u0111\u00F2ng b\u1ED9 Scene/Web ho\u1EB7c ch\u1ECDn h\u00ECnh n\u1EC1n WE d\u1EA1ng Video."],
+    [/^Updated WE wallpaper: (.+)$/, "\u0110\u00E3 c\u1EADp nh\u1EADt h\u00ECnh n\u1EC1n WE: $1"],
+    [/^Already synced: (.+)$/, "\u0110\u00E3 \u0111\u1ED3ng b\u1ED9 s\u1EB5n: $1"],
+    [/^Wallpaper Engine sync error: (.+)$/, "L\u1ED7i \u0111\u1ED3ng b\u1ED9 Wallpaper Engine: $1"],
+    [/^Loaded local video: (.+)$/, "\u0110\u00E3 n\u1EA1p video t\u1EEB m\u00E1y: $1"],
+    [/^Saved preset: (.+)$/, "\u0110\u00E3 l\u01B0u preset: $1"],
+    [/^Switched wallpaper: (.+)$/, "\u0110\u00E3 chuy\u1EC3n h\u00ECnh n\u1EC1n: $1"],
+    [/^Exported (\d+) preset\(s\)$/, "\u0110\u00E3 xu\u1EA5t $1 preset"],
+    [/^Imported (\d+) preset\(s\)$/, "\u0110\u00E3 nh\u1EADp $1 preset"],
+    [/^Switched Wallpaper Engine scene mode to `(.+)`\.$/, "\u0110\u00E3 chuy\u1EC3n ch\u1EBF \u0111\u1ED9 scene Wallpaper Engine sang `$1`."]
+];
+
+const STATUS_DETAIL_VI: Record<string, string> = {
+    "Playing": "\u0110ang ph\u00E1t",
+    "Paused": "\u0110\u00E3 t\u1EA1m d\u1EEBng",
+    "Paused (Reduce Motion)": "T\u1EA1m d\u1EEBng (Gi\u1EA3m chuy\u1EC3n \u0111\u1ED9ng)",
+    "Paused (Fullscreen)": "T\u1EA1m d\u1EEBng (To\u00E0n m\u00E0n h\u00ECnh)",
+    "Paused (Streamer Mode)": "T\u1EA1m d\u1EEBng (Streamer Mode)",
+    "Paused (Unfocused)": "T\u1EA1m d\u1EEBng (M\u1EA5t focus)",
+    "Loading...": "\u0110ang t\u1EA3i...",
+    "Live Scene (WebGL)": "Scene tr\u1EF1c ti\u1EBFp (WebGL)",
+    "Living Frame (4K)": "Khung h\u00ECnh s\u1ED1ng (4K)",
+    "Web Wallpaper": "H\u00ECnh n\u1EC1n Web",
+    "Static Image": "\u1EA2nh t\u0129nh",
+    "Error": "L\u1ED7i",
+    "Idle": "\u0110ang ch\u1EDD",
+    "Stopped": "\u0110\u00E3 d\u1EEBng"
+};
+
+export function localizeStatusDetail(detail: string, lang: UiLang): string {
+    if (lang !== "vi") return detail;
+    return STATUS_DETAIL_VI[detail] || localizeRuntime(detail);
+}
+
+export function localizeRuntime(text: string): string {
+    if (typeof text !== "string" || !text || getUiLang() !== "vi") return text;
+    const exact = VI_EXACT[text];
+    if (exact) return exact;
+    for (const [re, tpl] of VI_PATTERNS) {
+        if (re.test(text)) return text.replace(re, tpl);
+    }
+    return text;
+}
+
+export function localizeSettingDefs(settingsObj: unknown) {
+    const defs = (settingsObj as any)?.def as Record<string, any> | undefined;
+    if (!defs) return;
+    for (const [key, vi] of Object.entries(VI_SETTINGS)) {
+        const def = defs[key];
+        if (!def || def.__vwLocalized) continue;
+        const enDesc = def.description;
+        Object.defineProperty(def, "description", {
+            configurable: true,
+            enumerable: true,
+            get: () => (getUiLang() === "vi" ? vi.d : enDesc)
+        });
+        if (Array.isArray(def.options) && vi.o) {
+            for (const opt of def.options) {
+                const viLabel = vi.o[String(opt.value)];
+                if (!viLabel) continue;
+                const enLabel = opt.label;
+                Object.defineProperty(opt, "label", {
+                    configurable: true,
+                    enumerable: true,
+                    get: () => (getUiLang() === "vi" ? viLabel : enLabel)
+                });
+            }
+        }
+        def.__vwLocalized = true;
+    }
+}
+
+export type ToastOptions = Parameters<typeof showToastRaw>[0];
+
+export function showToast(opts: ToastOptions) {
+    const o = opts as any;
+    showToastRaw(o && typeof o.text === "string" ? { ...o, text: localizeRuntime(o.text) } : opts);
+}
+
+export function sendBotMessage(channelId: string, message: Parameters<typeof sendBotMessageRaw>[1]) {
+    const m = message as any;
+    return sendBotMessageRaw(channelId, m && typeof m.content === "string" ? { ...m, content: localizeRuntime(m.content) } : message);
+}
