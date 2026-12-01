@@ -69,6 +69,7 @@
         return;
     }
 
+    let alive = true;
     let settled = false;
     let desiredPaused = params.get("paused") === "1";
     let isOccluded = false;
@@ -277,7 +278,7 @@
         quality: currentQuality,
         volume: currentVolume,
         autoplay: !desiredPaused,
-        autoQuality: true,
+        autoQuality: params.get("autoq") !== "0",
         fadeIn: true,
         bake: true,
         localAssets: localAssetsMode,
@@ -360,10 +361,14 @@
         const height = (info && Number(info.height)) || (scene.canvas && scene.canvas.height) || 0;
         const announceReady = () => {
             if (!alive) return;
-            postEvent("ready", { width, height });
-            startStatsLoop();
-            syncAudioLoop(audioUrl);
-            if (!audioUrl) syncAudioBarsVisibility(false);
+            try {
+                postEvent("ready", { width, height });
+                startStatsLoop();
+                syncAudioLoop(audioUrl);
+                if (!audioUrl) syncAudioBarsVisibility(false);
+            } catch (err) {
+                fail(err);
+            }
         };
         if (typeof window.requestAnimationFrame === "function") {
             window.requestAnimationFrame(() => window.requestAnimationFrame(announceReady));
@@ -518,6 +523,7 @@
     });
 
     window.addEventListener("pagehide", () => {
+        alive = false;
         stopWatchers();
         try {
             scene.destroy();

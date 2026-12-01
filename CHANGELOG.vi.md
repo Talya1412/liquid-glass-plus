@@ -2,6 +2,14 @@
 
 [English](CHANGELOG.md) • **Tiếng Việt**
 
+## v2.14.2 — Sửa Lỗi Treo WebWallGL `ReferenceError: alive` & Học Hỏi `dsh-wallpaper-engine`
+- **Sửa triệt để kẹt mọi scene `WEBGL` / `SCENE MP4` khi chuyển (`plugins/VideoWallpaper/sceneRunner.js`)**:
+  - Khai báo biến `let alive = true` (tự tắt trong `pagehide`) vốn bị thiếu trước đó khiến `announceReady()` ném `ReferenceError: alive is not defined` ngay sau khi `scene.load()` xong — làm sự kiện `vw:scene-event ready`, đo FPS và đồng bộ phổ âm thanh WASAPI không bao giờ chạy và giữ nguyên hình nền cũ trên màn hình.
+  - Bọc `announceReady()` trong `try/catch` gọi `fail(err)` để lỗi luôn được bắt và fallback ngay thay vì chết im trong `requestAnimationFrame`.
+  - Hỗ trợ tham số `?autoq=0` học từ `dsh-wallpaper-engine` (`lib/webwallgl/renderer.js`).
+- **Tỷ lệ thời gian chờ theo dung lượng gói `scene.pkg` (`plugins/VideoWallpaper/vwStage.ts`)**:
+  - Học hỏi `dsh-wallpaper-engine` (`src/live-layer/probe.js`): `armStageReadyWatchdog` tự co giãn từ `24s` đến `64s` theo kích thước `fileSize` MB thay vì cố định `28s` cho các gói nặng >300 MB.
+
 ## v2.14.1 — Cô lập Tầng Hiển Thị Hình Nền (Luôn Nằm Sau Giao Diện Discord)
 - **Sửa lỗi hình nền đè lên toàn bộ giao diện Discord (`vwStage.ts`, `vwInteraction.ts`, `vwTypes.ts`)**:
   - Gom toàn bộ các lớp hình nền (`backdrop`, `img`, `video`, `web`, `scrim`, `fxCanvas`) vào container cô lập `#equicord-video-wallpaper-stage` (`z-index: 0; isolation: isolate`) đặt ngay trước `#app-mount`, đảm bảo cơ chế nâng tầng `promoteStageLayer` (`z-index: 1..3`) chỉ xếp thứ tự nội bộ giữa các wallpaper và **không bao giờ** đè lên `#app-mount` (`z-index: 1`).

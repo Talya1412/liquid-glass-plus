@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.14.2 — Fix WebWallGL Scene `ReferenceError: alive` Hang & Adopt `dsh-wallpaper-engine` Budget Scaling
+- **Fixed Stuck Scene / WebGL Wallpapers (`plugins/VideoWallpaper/sceneRunner.js`)**:
+  - Declared missing `let alive = true` (cleaned up on `pagehide`), which previously threw `ReferenceError: alive is not defined` inside `announceReady()` after `scene.load()` resolved — preventing `vw:scene-event ready`, FPS telemetry, and WASAPI audio spectrum syncing from ever firing on `scene` wallpapers (`WEBGL` and `SCENE MP4` running in Live WebGL mode).
+  - Wrapped `announceReady()` in `try/catch` forwarding failures cleanly to `fail(err)` so exceptions no longer die silently inside `requestAnimationFrame`.
+  - Respected optional `?autoq=0` flag (`dsh-wallpaper-engine` `lib/webwallgl/renderer.js` pattern) instead of hardcoding `autoQuality: true`.
+- **Size-Scaled First-Frame Watchdog (`plugins/VideoWallpaper/vwStage.ts`)**:
+  - Adopted `dsh-wallpaper-engine` (`src/live-layer/probe.js`) package-size budget scaling in `armStageReadyWatchdog` (`24s..64s` scaled by `fileSize` MB) so large 300MB+ `.pkg` scenes are not aborted prematurely.
+
 ## v2.14.1 — Stage Stacking Isolation Fix (Keep Wallpaper Strictly Behind Discord UI)
 - **Fixed Stage Z-Index Stacking Context (`vwStage.ts`, `vwInteraction.ts`, `vwTypes.ts`)**:
   - Mounted all wallpaper stage layers (`backdrop`, `img`, `video`, `web`, `scrim`, `fxCanvas`) inside an isolated stacking container (`#equicord-video-wallpaper-stage`, `z-index: 0; isolation: isolate`) inserted before `#app-mount`, preventing `promoteStageLayer` (`z-index: 1..3`) from painting over Discord's `#app-mount` (`z-index: 1`) while preserving flicker-free layer ordering during wallpaper switches.

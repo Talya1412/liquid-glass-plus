@@ -368,7 +368,10 @@ function promoteStageLayer(keep: StageKind) {
 
 function armStageReadyWatchdog(gen: number, kind: StageKind, expectedSource: string) {
     clearStageReadyWatchdog();
-    const timeoutMs = kind === "web" ? 28_000 : 12_000;
+    const pkgMb = (vwState.activeWeOverride?.fileSize || 0) / 1_048_576;
+    const timeoutMs = kind === "web"
+        ? Math.max(24_000, Math.min(64_000, 22_000 + Math.round(pkgMb * 120)))
+        : 12_000;
     vwState.stageReadyWatchdogTimer = window.setTimeout(() => {
         vwState.stageReadyWatchdogTimer = null;
         if (!vwState.isPluginRunning || vwState.stageTransitionGen !== gen || vwState.currentActiveSource !== expectedSource) return;
