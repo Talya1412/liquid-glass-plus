@@ -136,7 +136,7 @@ function cleanup() {
     vwState.reducedMotionQuery?.removeEventListener("change", updatePlaybackState);
     vwState.reducedMotionQuery = null;
 
-    removeFromArray(SettingsPlugin.customEntries, e => e.key === "equicord_wallpaper_engine");
+    removeFromArray(SettingsPlugin.customEntries, e => e.key === "equicord_video_wallpaper");
     resetStageStateAndDom();
 }
 
@@ -281,11 +281,11 @@ export default definePlugin({
 
     start() {
         vwState.isPluginRunning = true;
-        removeFromArray(SettingsPlugin.customEntries, e => e.key === "equicord_wallpaper_engine");
+        removeFromArray(SettingsPlugin.customEntries, e => e.key === "equicord_video_wallpaper");
         SettingsPlugin.customEntries.push({
-            key: "equicord_wallpaper_engine",
-            title: "Wallpaper Engine",
-            panelTitle: "Wallpaper Engine & Liquid Glass+",
+            key: "equicord_video_wallpaper",
+            title: "VideoWallpaper",
+            panelTitle: "VideoWallpaper Studio",
             Component: WallpaperEngineSettingsPage,
             Icon: ImageIcon
         });

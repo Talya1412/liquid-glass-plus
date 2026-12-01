@@ -5,6 +5,8 @@
 
 import { Button } from "@components/Button";
 import { React } from "@webpack/common";
+import type { SteamWorkshopItem, SteamWorkshopSort } from "./native";
+import { getUiLang, showToast } from "./vwI18n";
 import {
     ensureSdfSvgLenses,
     removeSdfSvgLenses,
@@ -16,8 +18,10 @@ import { pushCurrentMediaSnapshot, syncAudioSidecarState, syncSceneFrameState } 
 import { settings } from "./vwSettings";
 import { kickParallaxLoop, clearFxVisuals } from "./vwInteraction";
 import { apply, updatePlaybackState } from "./vwStage";
-import type { StatusSnapshot } from "./vwTypes";
+import { formatBytes } from "./vwState";
+import { Native, type StatusSnapshot } from "./vwTypes";
 import {
+    applyWallpaperEngineItem,
     reapplyCurrentWeWallpaper,
     resetVisualFilters,
     syncFromWallpaperEngine,
@@ -42,7 +46,7 @@ interface RangeCardProps {
 function RangeCard({ label, desc, value, min, max, step, decimals = 2, suffix = "", onChange }: RangeCardProps) {
     const safeVal = Number.isFinite(value) ? value : min;
     return (
-        <div className="vc-vw-setting-card vc-vw-prism-rim">
+        <div className="vc-vw-setting-card">
             <div className="vc-vw-setting-head">
                 <span className="vc-vw-setting-title">{label}</span>
                 <span className="vc-vw-prop-val">{safeVal.toFixed(decimals)}{suffix}</span>
@@ -70,7 +74,7 @@ interface ToggleCardProps {
 
 function ToggleCard({ label, desc, checked, onToggle }: ToggleCardProps) {
     return (
-        <div className="vc-vw-setting-card vc-vw-prism-rim">
+        <div className="vc-vw-setting-card">
             <div className="vc-vw-setting-head">
                 <span className="vc-vw-setting-title">{label}</span>
                 <button
@@ -107,7 +111,7 @@ function SelectCard<T extends string | number>({
 }) {
     const idx = Math.max(0, options.findIndex(o => o.value === value || String(o.value) === String(value)));
     return (
-        <label className="vc-vw-setting-card vc-vw-prism-rim">
+        <label className="vc-vw-setting-card">
             <div className="vc-vw-setting-head">
                 <span className="vc-vw-setting-title">{label}</span>
             </div>
@@ -142,7 +146,7 @@ function TextCard({
     onChange: (v: string) => void;
 }) {
     return (
-        <label className="vc-vw-setting-card vc-vw-prism-rim">
+        <label className="vc-vw-setting-card">
             <span className="vc-vw-setting-title">{label}</span>
             <input
                 className="vc-vw-prop-input"
@@ -473,6 +477,268 @@ export function EngineSettingsTab({ t, s, snap }: { t: TranslateFn; s: any; snap
                     placeholder="C:\\Program Files (x86)\\Steam\\steamapps\\common\\wallpaper_engine"
                     onChange={v => { settings.store.weCustomPath = v; syncWeAutoWatcher(); }}
                 />
+            </div>
+        </div>
+    );
+}
+
+/** Online Steam Workshop browser and direct downloader / Steam auto-importer for Wallpaper Engine. */
+export function SteamWorkshopTab({
+    t,
+    s,
+    onLibraryUpdated
+}: {
+    t: TranslateFn;
+    s: any;
+    onLibraryUpdated: () => Promise<void>;
+}) {
+    const [query, setQuery] = React.useState("");
+    const [sort, setSort] = React.useState<SteamWorkshopSort>("trend");
+    const [page, setPage] = React.useState(1);
+    const [loading, setLoading] = React.useState(false);
+    const [items, setItems] = React.useState<SteamWorkshopItem[]>([]);
+    const [errorMsg, setErrorMsg] = React.useState("");
+    const [dlState, setDlState] = React.useState<Record<string, "busy" | "waiting" | "downloading">>({});
+    const pollTimersRef = React.useRef<Record<string, number>>({});
+    const loadedOnceRef = React.useRef(false);
+
+    const runSearch = React.useCallback(async (targetPage = page, targetSort = sort) => {
+        if (!Native?.browseSteamWorkshop) {
+            setErrorMsg(t("Native bridge unavailable (rebuild Equicord Desktop).", "Native bridge kh\u00F4ng kh\u1EA3 d\u1EE5ng (c\u1EA7n build l\u1EA1i Equicord Desktop)."));
+            return;
+        }
+        setLoading(true);
+        setErrorMsg("");
+        try {
+            const res = await Native.browseSteamWorkshop(query, targetSort, targetPage, s.weCustomPath);
+            if (!res?.ok) {
+                setErrorMsg(res?.error || t("Failed to reach Steam Workshop.", "Kh\u00F4ng k\u1EBFt n\u1ED1i \u0111\u01B0\u1EE3c Steam Workshop."));
+            } else {
+                setItems(res.items || []);
+                setPage(res.page || targetPage);
+            }
+        } catch (err) {
+            setErrorMsg(String(err));
+        } finally {
+            setLoading(false);
+        }
+    }, [query, sort, page, s.weCustomPath, t]);
+
+    React.useEffect(() => {
+        if (!loadedOnceRef.current) {
+            loadedOnceRef.current = true;
+            void runSearch(1, sort);
+        }
+        return () => {
+            for (const tid of Object.values(pollTimersRef.current)) {
+                window.clearTimeout(tid);
+            }
+            pollTimersRef.current = {};
+        };
+    }, []);
+
+    const applyInstalledFolder = React.useCallback(async (folderPath: string, itemTitle?: string) => {
+        if (!Native?.resolveWallpaperEngineMediaUrl) return;
+        const resolved = await Native.resolveWallpaperEngineMediaUrl(folderPath, s.weCustomPath, s.weMonitor);
+        if (resolved?.ok && resolved.item) {
+            await applyWallpaperEngineItem(resolved.item, false);
+            await onLibraryUpdated();
+            showToast({
+                text: `${t("Applied downloaded wallpaper", "\u0110\u00E3 t\u1EA3i & \u00E1p d\u1EE5ng")}: ${itemTitle || resolved.item.title}`,
+                variant: "success"
+            });
+        }
+    }, [s.weCustomPath, s.weMonitor, onLibraryUpdated, t]);
+
+    const startWatchPoll = React.useCallback((id: string, title: string, attempt = 0) => {
+        if (attempt >= 120) {
+            setDlState(prev => {
+                const next = { ...prev };
+                delete next[id];
+                return next;
+            });
+            return;
+        }
+        pollTimersRef.current[id] = window.setTimeout(async () => {
+            if (!Native?.getSteamWorkshopDownloadStatus) return;
+            const st = await Native.getSteamWorkshopDownloadStatus(id, s.weCustomPath);
+            if (st?.status === "installed" && st.folderPath) {
+                setDlState(prev => {
+                    const next = { ...prev };
+                    delete next[id];
+                    return next;
+                });
+                setItems(prev => prev.map(x => (x.id === id ? { ...x, isInstalled: true, localFolder: st.folderPath } : x)));
+                await applyInstalledFolder(st.folderPath, title);
+                return;
+            }
+            if (st?.status === "downloading") {
+                setDlState(prev => ({ ...prev, [id]: "downloading" }));
+            }
+            startWatchPoll(id, title, attempt + 1);
+        }, 1500);
+    }, [s.weCustomPath, applyInstalledFolder]);
+
+    const handleDownloadOrApply = async (item: SteamWorkshopItem) => {
+        if (item.isInstalled && item.localFolder) {
+            await applyInstalledFolder(item.localFolder, item.title);
+            return;
+        }
+        if (!Native?.downloadSteamWorkshopWallpaper) return;
+        setDlState(prev => ({ ...prev, [item.id]: "busy" }));
+        try {
+            const res = await Native.downloadSteamWorkshopWallpaper(item.id, s.weCustomPath);
+            if (res?.ok && res.status === "installed" && res.folderPath) {
+                setDlState(prev => {
+                    const next = { ...prev };
+                    delete next[item.id];
+                    return next;
+                });
+                setItems(prev => prev.map(x => (x.id === item.id ? { ...x, isInstalled: true, localFolder: res.folderPath } : x)));
+                await applyInstalledFolder(res.folderPath, item.title);
+            } else if (res?.ok && res.status === "waiting_steam") {
+                setDlState(prev => ({ ...prev, [item.id]: "waiting" }));
+                showToast({
+                    text: t(
+                        "Opened in Steam - click Subscribe and Discord will auto-import & apply as soon as it finishes downloading.",
+                        "\u0110\u00E3 m\u1EDF trong Steam - b\u1EA5m Subscribe, plugin s\u1EBD t\u1EF1 nh\u1EADp & \u00E1p d\u1EE5ng ngay khi Steam t\u1EA3i xong."
+                    ),
+                    variant: "default"
+                });
+                startWatchPoll(item.id, item.title, 0);
+            } else {
+                setDlState(prev => {
+                    const next = { ...prev };
+                    delete next[item.id];
+                    return next;
+                });
+                showToast({ text: res?.error || t("Download failed", "T\u1EA3i th\u1EA5t b\u1EA1i"), variant: "critical" });
+            }
+        } catch (err) {
+            setDlState(prev => {
+                const next = { ...prev };
+                delete next[item.id];
+                return next;
+            });
+            showToast({ text: String(err), variant: "critical" });
+        }
+    };
+
+    const lang = getUiLang();
+
+    return (
+        <div className="vc-vw-surface">
+            <div className="vc-vw-we-head">
+                <div className="vc-vw-we-status">
+                    <span className="vc-vw-we-title">
+                        {t("Steam Workshop Browser (App 431960)", "Duy\u1EC7t & T\u1EA3i t\u1EEB Steam Workshop (App 431960)")}
+                    </span>
+                    <span className="vc-vw-we-sub">
+                        {t(
+                            "Search Wallpaper Engine Workshop or paste an item ID / URL. Direct CDN assets download inside Discord; Steam UGC items auto-import upon Subscribe.",
+                            "T\u00ECm h\u00ECnh n\u1EC1n ho\u1EB7c d\u00E1n ID / link Workshop. File CDN t\u1EA3i th\u1EB3ng; m\u1EE5c Steam UGC t\u1EF1 \u0111\u1ED3ng nh\u1EADp & \u00E1p d\u1EE5ng ngay sau khi Subscribe."
+                        )}
+                    </span>
+                </div>
+            </div>
+
+            <div className="vc-vw-we-toolbar">
+                <input
+                    className="vc-vw-name-input"
+                    type="text"
+                    placeholder={t("Keyword, Workshop ID, or steamcommunity.com URL...", "T\u1EEB kh\u00F3a, Workshop ID ho\u1EB7c link Steam...")}
+                    value={query}
+                    onChange={e => setQuery(e.target.value)}
+                    onKeyDown={e => { if (e.key === "Enter") void runSearch(1, sort); }}
+                />
+                <div className="vc-vw-segmented">
+                    {([
+                        ["trend", lang === "vi" ? "Th\u1ECBnh h\u00E0nh" : "Trending"],
+                        ["toprated", lang === "vi" ? "Top \u0111\u00E1nh gi\u00E1" : "Top Rated"],
+                        ["totaluniquesubscribers", lang === "vi" ? "Ph\u1ED5 bi\u1EBFn" : "Most Sub"],
+                        ["mostrecent", lang === "vi" ? "M\u1EDBi nh\u1EA5t" : "Newest"]
+                    ] as const).map(([val, lbl]) => (
+                        <button
+                            key={val}
+                            type="button"
+                            className="vc-vw-seg-btn"
+                            data-active={sort === val}
+                            onClick={() => {
+                                setSort(val);
+                                void runSearch(1, val);
+                            }}
+                        >
+                            {lbl}
+                        </button>
+                    ))}
+                </div>
+                <Button variant="primary" size="xs" onClick={() => void runSearch(1, sort)}>
+                    {loading ? "..." : t("Search", "T\u00ECm")}
+                </Button>
+            </div>
+
+            {errorMsg && <div className="vc-vw-empty-box"><span>{errorMsg}</span></div>}
+
+            {items.length > 0 ? (
+                <div className="vc-vw-we-grid vc-vw-scroll">
+                    {items.map(item => {
+                        const state = dlState[item.id];
+                        const btnLabel = item.isInstalled
+                            ? t("Apply", "\u00C1p d\u1EE5ng")
+                            : state === "busy"
+                                ? "..."
+                                : state === "downloading"
+                                    ? t("Steam DL...", "Steam \u0111ang t\u1EA3i...")
+                                    : state === "waiting"
+                                        ? t("Waiting Steam", "Ch\u1EDD Subscribe")
+                                        : item.hasDirectFileUrl
+                                            ? t("Download", "T\u1EA3i tr\u1EF1c ti\u1EBFp")
+                                            : t("Get via Steam", "T\u1EA3i qua Steam");
+                        return (
+                            <div key={item.id} className="vc-vw-ws-card" data-installed={item.isInstalled}>
+                                <div className="vc-vw-we-thumb-wrap">
+                                    {item.previewUrl && (
+                                        <img className="vc-vw-we-thumb" src={item.previewUrl} alt="" loading="lazy" />
+                                    )}
+                                    <span className="vc-vw-we-kind" data-kind={item.weType === "video" ? "video" : item.weType === "web" ? "web" : "image"}>
+                                        {item.isInstalled ? t("SAVED", "\u0110\u00C3 C\u00D3") : item.weType.toUpperCase()}
+                                    </span>
+                                </div>
+                                <div className="vc-vw-ws-body">
+                                    <span className="vc-vw-lib-name" title={item.title}>{item.title}</span>
+                                    <span className="vc-vw-ws-sub">
+                                        {item.fileSize > 0 ? `${formatBytes(item.fileSize)} | ` : ""}#{item.id}
+                                    </span>
+                                    <div className="vc-vw-ws-actions">
+                                        <Button
+                                            variant={item.isInstalled ? "positive" : state ? "secondary" : "primary"}
+                                            size="xs"
+                                            onClick={() => void handleDownloadOrApply(item)}
+                                        >
+                                            {btnLabel}
+                                        </Button>
+                                    </div>
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>
+            ) : (
+                !errorMsg && (
+                    <div className="vc-vw-empty-box">
+                        <span>{loading ? t("Loading Steam Workshop...", "\u0110ang t\u1EA3i Steam Workshop...") : t("No Workshop items found.", "Kh\u00F4ng t\u00ECm th\u1EA5y h\u00ECnh n\u1EC1n n\u00E0o.")}</span>
+                    </div>
+                )
+            )}
+
+            <div className="vc-vw-we-toolbar">
+                <Button variant="secondary" size="xs" onClick={() => { if (page > 1) void runSearch(page - 1, sort); }}>
+                    {t("Prev Page", "Trang tr\u01B0\u1EDBc")}
+                </Button>
+                <span className="vc-vw-subcopy">{t("Page", "Trang")} {page}</span>
+                <Button variant="secondary" size="xs" onClick={() => void runSearch(page + 1, sort)}>
+                    {t("Next Page", "Trang sau")}
+                </Button>
             </div>
         </div>
     );

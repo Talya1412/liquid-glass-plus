@@ -5,7 +5,6 @@
     padding: 14px;
     margin-bottom: 16px;
     border-radius: var(--dp-r-card, 20px);
-    corner-shape: squircle;
     border: 1px solid transparent;
     background:
         linear-gradient(var(--lg-light-angle, 135deg), rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.03) 48%, rgba(255, 255, 255, 0.07) 100%) padding-box,
@@ -83,7 +82,6 @@
     aspect-ratio: 16 / 9;
     max-height: 188px;
     border-radius: 16px;
-    corner-shape: squircle;
     overflow: hidden;
     background: radial-gradient(circle at center, rgba(28, 38, 64, 0.52), rgba(8, 11, 20, 0.8));
     border: 1px solid var(--dp-hairline, var(--border-subtle, rgba(255, 255, 255, 0.14)));
@@ -198,7 +196,6 @@
     gap: 4px;
     padding: 4px;
     border-radius: 14px;
-    corner-shape: squircle;
     background: rgba(12, 16, 28, 0.36);
     border: 1px solid var(--dp-hairline, rgba(255, 255, 255, 0.1));
 }
@@ -251,21 +248,9 @@
     gap: 10px;
     padding: 12px;
     border-radius: 16px;
-    corner-shape: squircle;
     background: rgba(14, 18, 30, 0.28);
     border: 1px solid var(--dp-hairline, rgba(255, 255, 255, 0.1));
-    animation: vw-surface-enter 200ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-@keyframes vw-surface-enter {
-    0% {
-        opacity: 0;
-        transform: translateY(5px) scale(0.99);
-    }
-    100% {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-    }
+    contain: layout style;
 }
 
 .vc-vw-we-head {
@@ -389,6 +374,9 @@
     gap: 8px;
     max-height: 268px;
     overflow-y: auto;
+    overscroll-behavior: contain;
+    contain: layout paint;
+    transform: translateZ(0);
     padding-right: 4px;
 }
 
@@ -397,16 +385,15 @@
     display: flex;
     flex-direction: column;
     border-radius: 14px;
-    corner-shape: squircle;
     overflow: hidden;
     background: rgba(255, 255, 255, 0.04);
     border: 1px solid rgba(255, 255, 255, 0.1);
     cursor: pointer;
     text-align: left;
     padding: 0;
-    content-visibility: auto;
-    contain-intrinsic-size: 132px;
-    transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1), border-color 150ms ease, box-shadow 150ms ease;
+    contain: layout style paint;
+    transform: translateZ(0);
+    transition: transform 180ms cubic-bezier(0.22, 1.25, 0.36, 1), border-color 150ms ease, box-shadow 150ms ease;
 }
 
 .vc-vw-we-card:hover {
@@ -454,9 +441,8 @@
     font-weight: 700;
     letter-spacing: 0.04em;
     color: #fff;
-    background: rgba(12, 16, 28, 0.78);
+    background: rgba(10, 14, 24, 0.90);
     border: 1px solid rgba(255, 255, 255, 0.22);
-    backdrop-filter: blur(8px);
 }
 
 .vc-vw-we-kind[data-kind="video"] {
@@ -659,7 +645,6 @@
     gap: 2px;
     padding: 7px 9px;
     border-radius: 13px;
-    corner-shape: squircle;
     border: 1px solid rgba(255, 255, 255, 0.14);
     background: linear-gradient(var(--lg-light-angle, 145deg), rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.02));
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
@@ -746,7 +731,6 @@
     gap: 8px;
     padding: 7px 10px;
     border-radius: 12px;
-    corner-shape: squircle;
     background: rgba(255, 255, 255, 0.04);
     border: 1px solid rgba(255, 255, 255, 0.12);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
@@ -1129,11 +1113,10 @@ html.theme-light .vc-vw-hint-inline {
     gap: 8px;
     padding: 11px 13px;
     border-radius: 13px;
-    corner-shape: squircle;
     background: var(--lg-card-bg, rgba(255, 255, 255, 0.04));
     border: 1px solid var(--dp-hairline, rgba(255, 255, 255, 0.11));
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 -1px 0 rgba(0, 0, 0, 0.24);
-    transition: border-color 180ms cubic-bezier(0.22, 1.25, 0.36, 1), transform 180ms cubic-bezier(0.22, 1.25, 0.36, 1);
+    transition: border-color 180ms cubic-bezier(0.22, 1.25, 0.36, 1);
 }
 
 .vc-vw-setting-card:hover {
@@ -1187,4 +1170,51 @@ html.theme-light .vc-vw-hint-inline {
     background: color-mix(in srgb, var(--dapple-accent, #0a84ff) 24%, transparent);
     border-color: color-mix(in srgb, var(--dapple-accent, #0a84ff) 75%, #fff 20%);
     color: #fff;
+}
+
+/* Steam Workshop Online Browser & Downloader */
+.vc-vw-ws-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    border-radius: 14px;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    contain: layout style paint;
+    transform: translateZ(0);
+    transition: border-color 150ms ease, transform 180ms cubic-bezier(0.22, 1.25, 0.36, 1);
+}
+
+.vc-vw-ws-card:hover {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--dapple-accent, #0a84ff) 55%, rgba(255, 255, 255, 0.3));
+}
+
+.vc-vw-ws-card[data-installed="true"] {
+    border-color: color-mix(in srgb, var(--status-positive, #34c759) 62%, transparent);
+}
+
+.vc-vw-ws-body {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 8px;
+    flex: 1 1 auto;
+}
+
+.vc-vw-ws-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.vc-vw-ws-sub {
+    font-size: 10px;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }

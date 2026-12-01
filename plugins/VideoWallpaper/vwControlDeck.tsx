@@ -17,7 +17,7 @@ import { getLocalizedLookCopy, LOOK_PRESETS } from "./vwPresets";
 import { settings } from "./vwSettings";
 import { apply, buildFilterCss, buildScrimStyle, buildTransformCss, resolveTargetMedia, scheduleWarmVideo } from "./vwStage";
 import { applyFilterValues, formatBytes, getSnapshot, hexToRgbTriplet, notifyUi, rgbTripletToHex, statusListeners, vwState } from "./vwState";
-import { EngineSettingsTab } from "./vwStudioControls";
+import { EngineSettingsTab, SteamWorkshopTab } from "./vwStudioControls";
 import { Native, PLUGIN_SOURCE_URL, REPO_URL, type FitMode, type FocalPosition, type StandaloneMode, type StatusSnapshot } from "./vwTypes";
 import {
     activateLibraryPreset,
@@ -808,7 +808,7 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
     const previewVideoRef = React.useRef<HTMLVideoElement>(null);
     const [presetName, setPresetName] = React.useState("");
     const [isDragging, setIsDragging] = React.useState(false);
-    const [activeTab, setActiveTab] = React.useState<"we" | "props" | "looks" | "engine">("we");
+    const [activeTab, setActiveTab] = React.useState<"we" | "workshop" | "props" | "looks" | "engine">("we");
     const [weLoading, setWeLoading] = React.useState(false);
     const [weItems, setWeItems] = React.useState<WallpaperEngineItem[]>([]);
     const [weScannedOnce, setWeScannedOnce] = React.useState(false);
@@ -1037,7 +1037,7 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
     const modalThemeClass = getTheme() !== Theme.Light ? "dark" : "light";
 
     return (
-        <div ref={panelRef} className={`vc-vw-panel${studio ? " vc-vw-prism-rim" : ""}`}>
+        <div ref={panelRef} className="vc-vw-panel">
             {!studio && modalLinksEl && ReactDOM.createPortal(
                 <>
                     <Tooltip text={t("Website", "Trang web")}>
@@ -1289,6 +1289,13 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
                         </button>
                     )}
                 </Tooltip>
+                <Tooltip text={t("Browse Steam Workshop online and download or auto-import Wallpaper Engine items inside Discord.", "Duy\u1EC7t & t\u1EA3i h\u00ECnh n\u1EC1n t\u1EEB Steam Workshop tr\u1EF1c ti\u1EBFp ngay trong Discord.")}>
+                    {tooltipProps => (
+                        <button {...tooltipProps} type="button" role="tab" className="vc-vw-tab" data-active={activeTab === "workshop"} aria-selected={activeTab === "workshop"} onClick={() => setActiveTab("workshop")}>
+                            <span>{t("Steam Workshop", "T\u1EA3i Steam Workshop")}</span>
+                        </button>
+                    )}
+                </Tooltip>
                 <Tooltip text={t("Customize the active Wallpaper Engine wallpaper's own sliders, switches, colors, and dropdowns live inside Discord.", "Ch\u1EC9nh c\u00E1c thanh tr\u01B0\u1EE3t, c\u00F4ng t\u1EAFc, m\u00E0u s\u1EAFc v\u00E0 thu\u1ED9c t\u00EDnh ri\u00EAng c\u1EE7a Wallpaper Engine ngay trong Discord.")}>
                     {tooltipProps => (
                         <button {...tooltipProps} type="button" role="tab" className="vc-vw-tab" data-active={activeTab === "props"} aria-selected={activeTab === "props"} onClick={() => setActiveTab("props")}>
@@ -1305,15 +1312,13 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
                         </button>
                     )}
                 </Tooltip>
-                {studio && (
-                    <Tooltip text={t("Tune Liquid Glass+ material (Regular / Clear), SDF refraction, parallax, WebGL quality, monitors, and auto-pause.", "Tinh ch\u1EC9nh k\u00EDnh Regular / Clear, kh\u00FAc x\u1EA1 SDF, parallax, ch\u1EA5t l\u01B0\u1EE3ng WebGL, m\u00E0n h\u00ECnh v\u00E0 t\u1EF1 t\u1EA1m d\u1EEBng.")}>
-                        {tooltipProps => (
-                            <button {...tooltipProps} type="button" role="tab" className="vc-vw-tab" data-active={activeTab === "engine"} aria-selected={activeTab === "engine"} onClick={() => setActiveTab("engine")}>
-                                <span>{t("Engine & Optics", "C\u1EA5u h\u00ECnh & Quang h\u1ECDc")}</span>
-                            </button>
-                        )}
-                    </Tooltip>
-                )}
+                <Tooltip text={t("Tune Liquid Glass+ material (Regular / Clear), SDF refraction, parallax, WebGL quality, monitors, and auto-pause.", "Tinh ch\u1EC9nh k\u00EDnh Regular / Clear, kh\u00FAc x\u1EA1 SDF, parallax, ch\u1EA5t l\u01B0\u1EE3ng WebGL, m\u00E0n h\u00ECnh v\u00E0 t\u1EF1 t\u1EA1m d\u1EEBng.")}>
+                    {tooltipProps => (
+                        <button {...tooltipProps} type="button" role="tab" className="vc-vw-tab" data-active={activeTab === "engine"} aria-selected={activeTab === "engine"} onClick={() => setActiveTab("engine")}>
+                            <span>{t("Engine & Optics", "C\u1EA5u h\u00ECnh & Quang h\u1ECDc")}</span>
+                        </button>
+                    )}
+                </Tooltip>
             </div>
 
             {activeTab === "we" && (
@@ -1331,6 +1336,14 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
                     setWeSearch={setWeSearch}
                     loadWeLibrary={loadWeLibrary}
                     sceneModeTooltips={sceneModeTooltips}
+                />
+            )}
+
+            {activeTab === "workshop" && (
+                <SteamWorkshopTab
+                    t={t}
+                    s={s}
+                    onLibraryUpdated={async () => { await loadWeLibrary(true); }}
                 />
             )}
 
@@ -1358,7 +1371,7 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
                 />
             )}
 
-            {studio && activeTab === "engine" && (
+            {activeTab === "engine" && (
                 <EngineSettingsTab t={t} s={s} snap={snap} />
             )}
 

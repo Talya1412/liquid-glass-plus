@@ -72,7 +72,8 @@
     <td width="50%" valign="top">
 
 ### Plugin VideoWallpaper (`plugins/VideoWallpaper/`)
-- **Wallpaper Engine Studio ngay trong Equicord Settings**: tích hợp tab **Wallpaper Engine** riêng ngay dưới mục **Equicord Settings** (cùng hàng *Equicord*, *Plugins*, *Themes*) chứa đầy đủ thư viện Workshop, lọc theo thẻ tag, đổi màn hình, mở thư mục nhanh, thuộc tính WE live, Look Preset và tab **Cấu hình & Quang học**.
+- **VideoWallpaper Studio đồng nhất trong Equicord Settings & Plugin Modal**: Tích hợp tab **VideoWallpaper** chuyên biệt ngay dưới mục **Equicord Settings** (đồng nhất tên gọi & giao diện 5 tab với **Plugins -> VideoWallpaper**): thư viện **Wallpaper Engine** (lọc tag, đổi màn hình, mở thư mục), duyệt/tải **Steam Workshop**, **Thuộc tính** live, **Bộ lọc & Thư viện**, và **Cấu hình & Quang học**.
+- **Duyệt & Tải Steam Workshop trực tiếp (App `431960`)**: Tìm kiếm Steam Workshop (`Thịnh hành` / `Top đánh giá` / `Phổ biến` / `Mới nhất`) hoặc dán trực tiếp Workshop ID / link Steam trong Discord. Tự tải file trực tiếp từ Steam CDN khi có `file_url`, hoặc mở Steam Subscribe rồi tự động nhập & áp dụng ngay khi Steam tải xong.
 - **Scene Live WebGL, Video, GIF & Web**: chạy tương tác các hình nền Steam Wallpaper Engine `scene.pkg` / `scene.json` qua **WebWallGL v3.1.1**, giữ nguyên xung click (`>= 20ms`), cuộn chuột và cơ chế trả focus thông minh.
 - **Lõi Rust kết hợp**:
   - [`texDecoder.wasm`](plugins/VideoWallpaper/rust-wasm/src/lib.rs) (`14.2 KB`, `#![no_std]`): tăng tốc `LZ4` + `DXT1`/`DXT3`/`DXT5`/`RGBA`/`RG88`/`R8`, thu nhỏ ảnh dạng box, trích màu chủ đạo 4096 bucket, độ sáng & góc sáng định hướng, tạo PNG thấu kính SDF squircle siêu elip $p=4$ liên tục $G^2$ và CRC32 cho PNG.

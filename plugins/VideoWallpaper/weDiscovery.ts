@@ -174,6 +174,10 @@ export async function discoverPaths(customPath?: string): Promise<DiscoveredPath
 
         const projectDirs: string[] = [];
         if (workshopDir && fs.existsSync(workshopDir)) projectDirs.push(workshopDir);
+        const managedWsDir = path.join(process.env.APPDATA || process.env.HOME || "", "Equicord", "VideoWallpaper", "workshop");
+        if (managedWsDir && fs.existsSync(managedWsDir) && !projectDirs.includes(managedWsDir)) {
+            projectDirs.push(managedWsDir);
+        }
         if (installDir) {
             for (const sub of ["projects/myprojects", "projects/defaultprojects"]) {
                 const p = path.join(installDir, sub);
@@ -842,6 +846,14 @@ export async function queryWallpaperEngineLibrary(
             error: err instanceof Error ? err.message : String(err)
         };
     }
+}
+
+export function invalidateDiscoveryCache(): void {
+    cachedDiscovery = null;
+}
+
+export function registerExternalRoot(dirPath: string): void {
+    registerAllowedRoots([dirPath]);
 }
 
 export async function resolveWeMediaByPath(

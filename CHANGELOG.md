@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.12.0 — Steam Workshop Browser & Downloader, Flicker-Free Scrolling & Unified VideoWallpaper Naming
+- **Direct Steam Workshop Integration (`plugins/VideoWallpaper/workshopBridge.ts`, `vwStudioControls.tsx`, `native.ts`)**:
+  - Added online **Steam Workshop** tab (`App 431960`) supporting keyword search, sorting (`Trending`, `Top Rated`, `Most Subscribed`, `Newest`), pagination, and direct Workshop ID / URL paste (`steamcommunity.com/sharedfiles/filedetails/?id=...`).
+  - Downloads direct Steam CDN assets straight into Discord's managed workshop library (`%APPDATA%\Equicord\VideoWallpaper\workshop`) or opens `steam://url/CommunityFilePage/<id>` and auto-imports + applies the wallpaper immediately when Steam finishes subscribing.
+  - Added Steam thumbnail hosts (`images.steamusercontent.com`, `steamuserimages-a.akamaihd.net`) to `CspPolicies`.
+- **Fixed Scroll Flicker in Wallpaper Engine Grid & Studio (`styles.css`, `vwControlDeck.tsx`, `vwStudioControls.tsx`)**:
+  - Removed variable-height `content-visibility: auto`, per-card `backdrop-filter: blur(8px)`, experimental `corner-shape: squircle` inside overflow scrollers, and outer `.vc-vw-panel` / `.vc-vw-setting-card` `::before` mask repaints; added compositor layer containment (`contain: layout paint`, `overscroll-behavior: contain`, `transform: translateZ(0)`).
+- **Unified Settings Name & 5-Tab Studio (`index.tsx`, `vwControlDeck.tsx`)**:
+  - Renamed the Equicord Settings sidebar entry from `Wallpaper Engine` to **`VideoWallpaper`** (`panelTitle: "VideoWallpaper Studio"`) and exposed all 5 Studio tabs identically in both **Equicord Settings -> VideoWallpaper** and **Plugins -> VideoWallpaper**.
+
 ## v2.11.0 — Full Equicord Wallpaper Engine Studio, Obsidian-Prism Optics, Modular Refactor & Auto-Restart
 - **Native Equicord Settings Integration (`plugins/VideoWallpaper/index.tsx`, `vwControlDeck.tsx`, `vwStudioControls.tsx`)**:
   - Registered a dedicated **Wallpaper Engine** tab directly inside **Equicord Settings** (`SettingsPlugin.customEntries`) hosting the full 4-tab Studio (`Wallpaper Engine` Workshop + tag chips + folder open action, `Properties`, `Looks & Library`, and inline `Engine & Optics` studio settings).

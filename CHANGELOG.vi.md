@@ -2,6 +2,16 @@
 
 [English](CHANGELOG.md) • **Tiếng Việt**
 
+## v2.12.0 — Duyệt & Tải Steam Workshop trực tiếp, Sửa Flicker khi Cuộn & Đồng bộ Tên VideoWallpaper
+- **Tích hợp tải Steam Workshop trực tiếp (`plugins/VideoWallpaper/workshopBridge.ts`, `vwStudioControls.tsx`, `native.ts`)**:
+  - Thêm tab **Tải Steam Workshop** (`App 431960`) hỗ trợ tìm từ khóa, lọc (`Thịnh hành`, `Top đánh giá`, `Phổ biến`, `Mới nhất`), chuyển trang và dán thẳng ID / URL Steam Workshop.
+  - Tự tải trực tiếp file CDN về `%APPDATA%\Equicord\VideoWallpaper\workshop` khi có `file_url`, hoặc mở `steam://url/CommunityFilePage/<id>` rồi theo dõi tự động để nhập & áp dụng ngay khi Steam tải xong.
+  - Bổ sung domain ảnh thumbnail Steam (`images.steamusercontent.com`, `steamuserimages-a.akamaihd.net`) vào `CspPolicies`.
+- **Sửa lỗi nhấp nháy (flicker) khi cuộn (`styles.css`, `vwControlDeck.tsx`, `vwStudioControls.tsx`)**:
+  - Gỡ `content-visibility: auto`, `backdrop-filter` lồng trong thẻ `.vc-vw-we-kind`, `corner-shape: squircle` trên container cuộn và bỏ mask `::before` khỏi thẻ/panel cuộn; thêm cô lập layer GPU (`contain: layout paint`, `overscroll-behavior: contain`, `transform: translateZ(0)`).
+- **Đồng nhất tên & giao diện Studio 5 tab (`index.tsx`, `vwControlDeck.tsx`)**:
+  - Đổi tên mục trong **Equicord Settings** từ `Wallpaper Engine` thành **`VideoWallpaper`** (`VideoWallpaper Studio`) và đồng bộ đầy đủ cả 5 tab ở cả **Equicord Settings -> VideoWallpaper** lẫn **Plugins -> VideoWallpaper**.
+
 ## v2.11.0 — Studio Wallpaper Engine trong Equicord Settings, Quang học Prism, Tái cấu trúc Module & Tự Restart
 - **Tích hợp thẳng vào Equicord Settings (`plugins/VideoWallpaper/index.tsx`, `vwControlDeck.tsx`, `vwStudioControls.tsx`)**:
   - Đăng ký tab **Wallpaper Engine** chuyên biệt ngay dưới mục **Equicord Settings** (`SettingsPlugin.customEntries`) với Studio 4 tab hoàn chỉnh (Workshop + lọc thẻ tag + nút mở thư mục, `Thuộc tính`, `Bộ lọc & Thư viện`, và tab `Cấu hình & Quang học` chỉnh trực tiếp mọi thông số trong Discord).

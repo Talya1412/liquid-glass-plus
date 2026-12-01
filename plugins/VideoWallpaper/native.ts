@@ -11,6 +11,10 @@ import { getAudioSyncStatus, setAudioSyncEnabled, triggerMediaControl } from "./
 import { ensureStreamServer } from "./mediaServer";
 import type {
     SmtcMediaResult,
+    SteamWorkshopBrowseResult,
+    SteamWorkshopDownloadResult,
+    SteamWorkshopItem,
+    SteamWorkshopSort,
     WallpaperEngineActiveResult,
     WallpaperEngineImportedSettings,
     WallpaperEngineItem,
@@ -18,6 +22,11 @@ import type {
     WePropertyDescriptor,
     WePropertyOption
 } from "./nativeTypes";
+import {
+    checkSteamWorkshopDownloadStatus,
+    downloadSteamWorkshopItem,
+    searchSteamWorkshopOnline
+} from "./workshopBridge";
 import { pollSmtcNowPlaying, stopSmtcWorker } from "./smtcBridge";
 import {
     analyzeRgbaWithWasm,
@@ -35,11 +44,17 @@ import {
     resolveWeMediaByPath
 } from "./weDiscovery";
 
-// Allow local loopback streaming for Wallpaper Engine MP4/WebM/PNG/GIF videos, images, Web HTML frames, and local WASAPI audio spectrum.
+// Allow local loopback streaming for Wallpaper Engine MP4/WebM/PNG/GIF videos, images, Web HTML frames, WASAPI audio, and Steam Workshop thumbnails.
 CspPolicies["http://127.0.0.1:*"] = [...ImageMediaAndCssSrc, "frame-src", "connect-src"];
+CspPolicies["https://images.steamusercontent.com"] = ImageMediaAndCssSrc;
+CspPolicies["https://steamuserimages-a.akamaihd.net"] = ImageMediaAndCssSrc;
 
 export type {
     SmtcMediaResult,
+    SteamWorkshopBrowseResult,
+    SteamWorkshopDownloadResult,
+    SteamWorkshopItem,
+    SteamWorkshopSort,
     WallpaperEngineActiveResult,
     WallpaperEngineImportedSettings,
     WallpaperEngineItem,
@@ -144,4 +159,30 @@ export async function openWallpaperEngineFolder(
     customPath?: string
 ): Promise<{ ok: boolean; error?: string; }> {
     return openWeItemFolder(folderPath, customPath);
+}
+
+export async function browseSteamWorkshop(
+    _: IpcMainInvokeEvent,
+    query = "",
+    sort: SteamWorkshopSort = "trend",
+    page = 1,
+    customPath?: string
+): Promise<SteamWorkshopBrowseResult> {
+    return searchSteamWorkshopOnline(query, sort, page, customPath);
+}
+
+export async function downloadSteamWorkshopWallpaper(
+    _: IpcMainInvokeEvent,
+    idOrUrl: string,
+    customPath?: string
+): Promise<SteamWorkshopDownloadResult> {
+    return downloadSteamWorkshopItem(idOrUrl, customPath);
+}
+
+export async function getSteamWorkshopDownloadStatus(
+    _: IpcMainInvokeEvent,
+    idOrUrl: string,
+    customPath?: string
+): Promise<SteamWorkshopDownloadResult> {
+    return checkSteamWorkshopDownloadStatus(idOrUrl, customPath);
 }

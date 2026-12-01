@@ -174,6 +174,41 @@ export interface SmtcMediaResult {
     thumbnail?: string;
 }
 
+export type SteamWorkshopSort = "trend" | "toprated" | "mostrecent" | "totaluniquesubscribers";
+
+export interface SteamWorkshopItem {
+    id: string;
+    title: string;
+    previewUrl: string;
+    fileUrl: string;
+    filename: string;
+    fileSize: number;
+    subscriptions: number;
+    favorited: number;
+    views: number;
+    timeUpdated: number;
+    tags: string[];
+    weType: string;
+    hasDirectFileUrl: boolean;
+    isInstalled: boolean;
+    localFolder?: string;
+}
+
+export interface SteamWorkshopBrowseResult {
+    ok: boolean;
+    page: number;
+    items: SteamWorkshopItem[];
+    error?: string;
+}
+
+export interface SteamWorkshopDownloadResult {
+    ok: boolean;
+    status: "installed" | "downloading" | "waiting_steam" | "error";
+    folderPath?: string;
+    steamOpened?: boolean;
+    error?: string;
+}
+
 /** Insert or promote an entry in a bounded insertion-ordered Map cache. */
 export function setBoundedCache<K, V>(map: Map<K, V>, key: K, val: V, maxSize: number): void {
     if (map.has(key)) {

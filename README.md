@@ -72,7 +72,8 @@
     <td width="50%" valign="top">
 
 ### VideoWallpaper Plugin (`plugins/VideoWallpaper/`)
-- **Full Wallpaper Engine Studio in Equicord Settings**: Registers a dedicated **Wallpaper Engine** tab right inside **Equicord Settings** (next to *Equicord*, *Plugins*, *Themes*) with full-page Workshop browsing, tag filters, monitor switcher, open-in-Explorer action, live Scene Properties, Look Presets, and an inline **Engine & Optics** studio tab.
+- **Unified VideoWallpaper Studio in Equicord Settings & Plugin Modal**: Registers a dedicated **VideoWallpaper** tab right inside **Equicord Settings** (matching **Plugins -> VideoWallpaper**) with 5 synchronized tabs: **Wallpaper Engine** library (tags, monitor picker, Explorer folder open), **Steam Workshop** online browser/downloader, live **Properties**, **Looks & Library**, and inline **Engine & Optics** studio settings.
+- **Direct Steam Workshop Browse & Download (App `431960`)**: Search Steam Workshop (`Trending` / `Top Rated` / `Most Subscribed` / `Newest`) or paste any Workshop ID / URL inside Discord. Downloads direct Steam CDN assets immediately or launches `steam://url/CommunityFilePage/<id>` and auto-imports + applies the wallpaper once Steam finishes subscribing.
 - **Live WebGL, Video, GIF & Web Scenes**: Runs Steam Wallpaper Engine `scene.pkg` / `scene.json` wallpapers interactively via **WebWallGL v3.1.1**, preserving click pulses (`>= 20ms`), mouse wheels, and smart focus handback.
 - **Hybrid Rust Core**:
   - [`texDecoder.wasm`](plugins/VideoWallpaper/rust-wasm/src/lib.rs) (`14.2 KB`, `#![no_std]`): Accelerates `LZ4` + `DXT1`/`DXT3`/`DXT5`/`RGBA`/`RG88`/`R8`, box downsampling, 4096-bucket dominant-color, luminance & directional light-angle extraction, G²-continuous $p=4$ superellipse squircle 2D SDF lens PNG generation, and PNG CRC32.
