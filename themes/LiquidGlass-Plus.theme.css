@@ -2,7 +2,7 @@
  * @name Liquid Glass+
  * @description Tactile macOS Liquid Glass+ UI upgrade (100% standalone transparent panels, curved Fresnel crystal bevels, Rust-extracted directional lighting, single-pass frosted optics, Regular/Clear materials, and VideoWallpaper integration).
  * @author Talya1412
- * @version 3.1.0
+ * @version 3.2.0
  * @website https://github.com/Talya1412/liquid-glass-plus
  * @source https://github.com/Talya1412/liquid-glass-plus
  * @updateUrl https://raw.githubusercontent.com/Talya1412/liquid-glass-plus/main/themes/LiquidGlass-Plus.theme.css
@@ -11,7 +11,7 @@
 @import url("https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap");
 
 /* ==========================================================================
-   Liquid Glass+ v3.1.0 - 100% Standalone Liquid Glass UI + Optical Enhancements
+   Liquid Glass+ v3.2.0 - 100% Standalone Liquid Glass UI + Optical Enhancements
    Zero external base theme dependencies. Pure --lg-* design tokens.
    ========================================================================== */
 
@@ -201,20 +201,6 @@ html.theme-dark, html.theme-darker, html.theme-midnight {
   --lg-code-comment: #c6c8d0;
   --lg-code-bg: rgba(6, 8, 14, 0.34); /* a darker well, so code stands out from the frost */
   --lg-name-filter: brightness(1.22);
-  --lg-edge: rgba(10, 12, 20, 0.42);
-  /* --lg-dim-* come from build.mjs, measured from each wallpaper. */
-  --lg-panel-filter: blur(18px) saturate(calc(1.7 * var(--lg-sat))) brightness(var(--lg-dim-panel, 0.66));
-  --lg-dock-filter: blur(16px) saturate(calc(1.8 * var(--lg-sat))) brightness(0.82);
-  --lg-content-filter: blur(26px) saturate(calc(1.65 * var(--lg-sat))) brightness(var(--lg-dim-content, 0.5));
-  --lg-menu-filter: blur(32px) saturate(calc(1.9 * var(--lg-sat))) brightness(0.42);
-  --lg-sheet-filter: blur(42px) saturate(calc(1.9 * var(--lg-sat))) brightness(0.5);
-  --lg-panel-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 38%), rgba(12, 14, 22, 0.24);
-  --lg-dock-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.03) 42%, rgba(255, 255, 255, 0.08)), rgba(10, 10, 16, 0.26);
-  --lg-content-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 30%), rgba(10, 12, 20, 0.36);
-  --lg-control-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.05)), rgba(16, 18, 26, 0.34);
-  --lg-composer-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.04)), rgba(14, 16, 24, 0.54);
-  --lg-menu-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 40%), rgba(30, 30, 38, 0.76);
-  --lg-sheet-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0) 36%), rgba(30, 30, 38, 0.72);
 }
 
 html.theme-light {
@@ -229,21 +215,6 @@ html.theme-light {
   --lg-code-number: #1a1da0;
   --lg-code-comment: #3a4550;
   --lg-code-bg: rgba(255, 255, 255, 0.5);
-  --lg-edge: rgba(255, 255, 255, 0.44);
-  /* The mirror of the dark clamp: contrast() lifts the floor, so dark bands can't reach the text.
-     --lg-lift-* come from build.mjs, measured from each wallpaper. */
-  --lg-panel-filter: blur(18px) saturate(calc(1.9 * var(--lg-sat))) contrast(var(--lg-lift-panel, 0.42)) brightness(1.16);
-  --lg-dock-filter: blur(16px) saturate(calc(1.9 * var(--lg-sat))) contrast(0.7) brightness(1.2);
-  --lg-content-filter: blur(26px) saturate(calc(1.8 * var(--lg-sat))) contrast(var(--lg-lift-content, 0.36)) brightness(1.16);
-  --lg-menu-filter: blur(32px) saturate(calc(1.8 * var(--lg-sat))) contrast(0.45) brightness(1.35);
-  --lg-sheet-filter: blur(42px) saturate(calc(1.7 * var(--lg-sat))) contrast(0.45) brightness(1.35);
-  --lg-panel-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0) 42%), rgba(255, 255, 255, 0.42);
-  --lg-dock-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.14) 44%, rgba(255, 255, 255, 0.34)), rgba(255, 255, 255, 0.14);
-  --lg-content-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 30%), rgba(255, 255, 255, 0.52);
-  --lg-control-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.34)), rgba(255, 255, 255, 0.16);
-  --lg-composer-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.5)), rgba(255, 255, 255, 0.2);
-  --lg-menu-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0) 40%), rgba(250, 250, 253, 0.88);
-  --lg-sheet-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0) 36%), rgba(248, 248, 252, 0.86);
 }
 
 /* --------------------------------------------------------------------------
@@ -253,24 +224,7 @@ html.theme-light {
 html.theme-light, html.theme-dark, html.theme-darker, html.theme-midnight {
     --lg-wallpaper: none;
     --lg-canvas: var(--lg-solid-canvas);
-    --lg-panel-bg: var(--lg-solid-panel);
-    --lg-dock-bg: var(--lg-solid-panel);
-    --lg-content-bg: var(--lg-solid-content);
-    --lg-control-bg: var(--lg-solid-control);
-    --lg-composer-bg: var(--lg-solid-control);
-    --lg-menu-bg: var(--lg-solid-menu);
-    --lg-sheet-bg: var(--lg-solid-panel);
     --lg-backdrop-bg: var(--lg-scrim); /* a solid backdrop would hide the page completely */
-}
-
-:root {
-    --lg-panel-filter: none !important;
-    --lg-dock-filter: none !important;
-    --lg-content-filter: none !important;
-    --lg-control-filter: none !important;
-    --lg-control-filter-tall: none !important;
-    --lg-menu-filter: none !important;
-    --lg-sheet-filter: none !important;
 }
 }
 
@@ -909,21 +863,22 @@ html:not(.app-focused) :is([class^="winButtons_"], [class*=" winButtons_"]):not(
 
 /* Magnification, with the neighbours following. */
 [data-list-id="guildsnav"] :is([class^="listItem_"], [class*=" listItem_"]) {
-  transition: transform var(--lg-spring-t) var(--lg-spring);
+  contain: layout style;
+  transition: transform 220ms cubic-bezier(0.22, 1.25, 0.36, 1);
 }
 
 [data-list-id="guildsnav"] :is([class^="listItem_"], [class*=" listItem_"]):hover {
-  transform: scale(1.12);
+  transform: scale(1.1);
   z-index: 2;
 }
 
 [data-list-id="guildsnav"] :is([class^="listItem_"], [class*=" listItem_"]):hover + :is([class^="listItem_"], [class*=" listItem_"]) {
-  transform: scale(1.05);
+  transform: scale(1.04);
 }
 
 [data-list-id="guildsnav"] :is([class^="listItem_"], [class*=" listItem_"]):active {
-  transform: scale(1.03);
-  transition-duration: var(--lg-snap-t);
+  transform: scale(0.96);
+  transition-duration: 90ms;
 }
 
 [data-list-id="guildsnav"] :is([class^="item_"], [class*=" item_"]) {
@@ -983,12 +938,6 @@ html:not(.app-focused) :is([class^="winButtons_"], [class*=" winButtons_"]):not(
   min-height: 32px;
   padding-inline: 10px;
   border-radius: var(--lg-r-row);
-  corner-shape: squircle;
-  transition: background-color var(--lg-snap-t) var(--lg-snap), transform var(--lg-snap-t) var(--lg-snap);
-}
-
-:is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="link_"], [class*=" link_"]):active {
-  transform: scale(0.98);
 }
 
 :is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="name_"], [class*=" name_"]) {
@@ -1184,11 +1133,14 @@ html:not(.app-focused) :is([class^="winButtons_"], [class*=" winButtons_"]):not(
   box-shadow: var(--lg-menu-shadow);
 }
 
+:is([class^="messageListItem_"], [class*=" messageListItem_"]) {
+  contain: style;
+}
+
 :is([class^="messageListItem_"], [class*=" messageListItem_"]) > :is([class^="message_"], [class*=" message_"]) {
   margin-inline: 8px;
   border-radius: var(--lg-r-row);
-  corner-shape: squircle;
-  transition: background-color var(--lg-snap-t) var(--lg-snap);
+  transition: background-color 110ms ease-out;
 }
 
 :is([class^="messageContent_"], [class*=" messageContent_"]) {
@@ -1341,13 +1293,6 @@ form:is([class^="form_"], [class*=" form_"]) :is([class^="typing_"], [class*=" t
    10. Floating surfaces: menus, tooltips, popouts, sheets
    -------------------------------------------------------------------------- */
 
-@keyframes lg-materialize {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 4px, 0) scale(0.985);
-  }
-}
-
 [role="menu"] {
   padding: 5px;
   border: 0;
@@ -1356,13 +1301,11 @@ form:is([class^="form_"], [class*=" form_"]) :is([class^="typing_"], [class*=" t
   backdrop-filter: var(--lg-menu-filter);
   box-shadow: var(--lg-menu-shadow) !important;
   transform-origin: top left;
-  animation: lg-materialize var(--lg-sheet-t) var(--lg-sheet-ease);
 }
 
 [role="menu"] [role^="menuitem"] {
   min-height: 28px;
   border-radius: var(--lg-r-menu-row);
-  corner-shape: squircle;
   font-size: 0.8125rem;
 }
 
@@ -1447,12 +1390,6 @@ form:is([class^="form_"], [class*=" form_"]) :is([class^="typing_"], [class*=" t
 button[data-mana-component="button"],
 :is([class^="lookFilled_"], [class*=" lookFilled_"]) {
   border-radius: var(--lg-capsule);
-  transition: transform var(--lg-snap-t) var(--lg-snap), background-color var(--lg-snap-t) var(--lg-snap);
-}
-
-button[data-mana-component="button"]:active,
-:is([class^="lookFilled_"], [class*=" lookFilled_"]):active {
-  transform: scale(0.96);
 }
 
 /* macOS only shows the hand on links. */
@@ -1474,7 +1411,6 @@ button,
 
 [data-mana-component$="modal"] aside :is([class^="itemContainer_"], [class*=" itemContainer_"]):is([class^="active_"], [class*=" active_"]) {
   border-radius: var(--lg-r-row);
-  corner-shape: squircle;
   background: var(--lg-selected-bg) !important;
   box-shadow: var(--lg-selected-shadow);
 }
@@ -1614,19 +1550,15 @@ html.theme-light {
    03. Title Bar & Traffic Lights
    -------------------------------------------------------------------------- */
 :is([class^="winButton_"], [class*=" winButton_"]) {
-  transition: transform var(--lg-snap-t) var(--lg-snap), background-color var(--lg-snap-t) var(--lg-snap), filter var(--lg-snap-t) var(--lg-snap);
+  transition: transform var(--lg-snap-t) var(--lg-snap), background-color var(--lg-snap-t) var(--lg-snap);
 }
 :is([class^="winButtons_"], [class*=" winButtons_"]):hover :is([class^="winButton_"], [class*=" winButton_"]):hover {
   transform: scale(1.12);
-  filter: brightness(1.08);
 }
 
 :is([class^="backForwardButtons_"], [class*=" backForwardButtons_"]),
 [data-fullscreen] > :is([class^="bar_"], [class*=" bar_"]) > :is([class^="title_"], [class*=" title_"]) > * {
-  transition: transform var(--lg-snap-t) var(--lg-snap), filter var(--lg-snap-t) var(--lg-snap);
-}
-[data-fullscreen] > :is([class^="bar_"], [class*=" bar_"]) > :is([class^="title_"], [class*=" title_"]) > *:hover {
-  filter: brightness(1.06);
+  transition: transform var(--lg-snap-t) var(--lg-snap);
 }
 
 /* --------------------------------------------------------------------------
@@ -1681,18 +1613,8 @@ html.theme-light {
   box-shadow: 0 0 8px color-mix(in srgb, var(--lg-label) 45%, transparent);
   transition: height var(--lg-spring-t) var(--lg-spring), opacity var(--lg-snap-t) var(--lg-snap);
 }
-[data-list-id="guildsnav"] :is([class^="wrapper_"], [class*=" wrapper_"]) :is([class^="childWrapper_"], [class*=" childWrapper_"]),
-[data-list-id="guildsnav"] :is([class^="wrapper_"], [class*=" wrapper_"]) img {
-  transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1), filter 180ms ease;
-}
-[data-list-id="guildsnav"] :is([class^="wrapper_"], [class*=" wrapper_"]):hover :is([class^="childWrapper_"], [class*=" childWrapper_"]),
-[data-list-id="guildsnav"] :is([class^="wrapper_"], [class*=" wrapper_"]):hover img {
-  transform: translateY(-1.5px) scale(1.06);
-}
-[data-list-id="guildsnav"] :is([class^="wrapper_"], [class*=" wrapper_"]):active :is([class^="childWrapper_"], [class*=" childWrapper_"]),
-[data-list-id="guildsnav"] :is([class^="wrapper_"], [class*=" wrapper_"]):active img {
-  transform: scale(0.91);
-  transition-duration: 95ms;
+[data-list-id="guildsnav"] :is([class^="wrapper_"], [class*=" wrapper_"]) :is([class^="childWrapper_"], [class*=" childWrapper_"]) {
+  transition: background-color 140ms ease;
 }
 :is([class^="numberBadge_"], [class*=" numberBadge_"]) {
   animation: lg-badge-pop var(--lg-spring-t) var(--lg-spring);
@@ -1709,19 +1631,12 @@ html.theme-light {
 
 :is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="link_"], [class*=" link_"]) {
   border-radius: var(--lg-r-row) !important;
-  corner-shape: squircle;
-  transition: background-color var(--lg-snap-t) var(--lg-snap), transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow var(--lg-snap-t) var(--lg-snap);
-}
-:is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="link_"], [class*=" link_"]) svg {
-  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: background-color 120ms ease-out, transform 160ms var(--lg-curve-snappy);
 }
 :is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="link_"], [class*=" link_"]):hover {
   background: var(--lg-fill-3) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  transform: translateX(3px);
-}
-:is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="link_"], [class*=" link_"]):hover svg {
-  transform: scale(1.14) rotate(-4deg);
+  transform: translate3d(3px, 0, 0);
 }
 
 :is([class^="modeSelected_"], [class*=" modeSelected_"]) :is([class^="link_"], [class*=" link_"]) {
@@ -1745,12 +1660,11 @@ html.theme-light {
 }
 :is([class^="privateChannels_"], [class*=" privateChannels_"]) :is([class^="interactive_"], [class*=" interactive_"]) {
   border-radius: var(--lg-r-row) !important;
-  corner-shape: squircle;
-  transition: background-color var(--lg-snap-t) var(--lg-snap), transform var(--lg-snap-t) var(--lg-snap), box-shadow var(--lg-snap-t) var(--lg-snap);
+  transition: background-color 120ms ease-out, transform 160ms var(--lg-curve-snappy);
 }
 :is([class^="privateChannels_"], [class*=" privateChannels_"]) :is([class^="interactive_"], [class*=" interactive_"]):hover {
   background: var(--lg-fill-3) !important;
-  transform: translateX(3px);
+  transform: translate3d(3px, 0, 0);
 }
 :is([class^="privateChannels_"], [class*=" privateChannels_"]) :is([class^="interactive_"], [class*=" interactive_"]):is([class^="selected_"], [class*=" selected_"], [aria-current="page"]) {
   background: var(--lg-selected-bg) !important;
@@ -1763,8 +1677,7 @@ html.theme-light {
 /* Voice users, speaking pulse & user limit badge */
 :is([class^="voiceUser_"], [class*=" voiceUser_"]) {
   border-radius: var(--lg-r-row);
-  corner-shape: squircle;
-  transition: background-color var(--lg-snap-t) var(--lg-snap);
+  transition: background-color 120ms ease-out;
 }
 :is([class^="voiceUser_"], [class*=" voiceUser_"]):hover {
   background: var(--lg-fill-4);
@@ -1813,8 +1726,7 @@ html.theme-light {
 }
 [data-fullscreen] :is([class^="panels_"], [class*=" panels_"]) button {
   border-radius: 12px;
-  corner-shape: squircle;
-  transition: background-color var(--lg-snap-t) var(--lg-snap), transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: background-color 120ms ease-out, transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 [data-fullscreen] :is([class^="panels_"], [class*=" panels_"]) button:hover {
   background: var(--lg-fill-2) !important;
@@ -1833,7 +1745,7 @@ html.theme-light {
    -------------------------------------------------------------------------- */
 :is([class^="upperContainer_"], [class*=" upperContainer_"]) :is([class^="toolbar_"], [class*=" toolbar_"]) :is([class^="searchBar_"], [class*=" searchBar_"]) {
   border-radius: var(--lg-capsule) !important;
-  transition: width var(--lg-spring-t) var(--lg-spring), box-shadow var(--lg-snap-t) var(--lg-snap), background-color var(--lg-snap-t) var(--lg-snap);
+  transition: background-color 140ms ease;
 }
 :is([class^="upperContainer_"], [class*=" upperContainer_"]) :is([class^="toolbar_"], [class*=" toolbar_"]) :is([class^="searchBar_"], [class*=" searchBar_"]):focus-within {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--lg-tint) 55%, transparent);
@@ -1883,7 +1795,7 @@ html.theme-light {
   background: color-mix(in srgb, var(--lg-tint) 8%, transparent) !important;
   box-shadow: inset 2px 0 0 var(--lg-tint), inset 0 0 0 1px var(--lg-hairline);
 }
-:is([class^="messageListItem_"], [class*=" messageListItem_"]) :is([class^="cozy_"], [class*=" cozy_"]):has(:is([class^="spine_"], [class*=" spine_"])) {
+:is([class^="messageListItem_"], [class*=" messageListItem_"]) > :is([class^="cozy_"], [class*=" cozy_"]):has(:is([class^="spine_"], [class*=" spine_"])) {
   border-radius: var(--lg-r-row);
   border: 1px solid transparent;
   background: var(--lg-card-bg) padding-box, var(--lg-fresnel-edge) border-box;
@@ -1892,10 +1804,10 @@ html.theme-light {
 }
 
 :is([class^="message_"], [class*=" message_"]) :is([class^="avatar_"], [class*=" avatar_"]) {
-  transition: transform var(--lg-snap-t) var(--lg-snap);
+  transition: transform 140ms var(--lg-curve-snappy);
 }
 :is([class^="message_"], [class*=" message_"]) :is([class^="avatar_"], [class*=" avatar_"]):hover {
-  transform: scale(1.07);
+  transform: scale(1.06);
 }
 
 :is([class^="messageListItem_"], [class*=" messageListItem_"]) :is([class^="buttonsInner_"], [class*=" buttonsInner_"]) {
@@ -1908,10 +1820,10 @@ html.theme-light {
   padding: 2px 4px;
 }
 :is([class^="messageListItem_"], [class*=" messageListItem_"]) :is([class^="buttonsInner_"], [class*=" buttonsInner_"]) :is([class^="button_"], [class*=" button_"]) {
-  transition: transform var(--lg-snap-t) var(--lg-snap), background-color var(--lg-snap-t) var(--lg-snap);
+  transition: transform 140ms var(--lg-curve-snappy), background-color 110ms ease-out;
 }
 :is([class^="messageListItem_"], [class*=" messageListItem_"]) :is([class^="buttonsInner_"], [class*=" buttonsInner_"]) :is([class^="button_"], [class*=" button_"]):hover {
-  transform: scale(1.15) translateY(-1px);
+  transform: translate3d(0, -1px, 0) scale(1.12);
 }
 
 /* Glossy Inner Chat Cards: Embeds, Attachments, Forwarded Previews & Polls */
@@ -1920,17 +1832,16 @@ html.theme-light {
 :is([class^="wrapperAudio_"], [class*=" wrapperAudio_"]),
 :is([class^="forwardPreview_"], [class*=" forwardPreview_"]) {
   border-radius: 16px !important;
-  corner-shape: squircle;
   border: 1px solid transparent !important;
   background: var(--lg-card-bg) padding-box, var(--lg-fresnel-edge) border-box !important;
   box-shadow: var(--lg-card-shadow) !important;
-  transition: box-shadow var(--lg-snap-t) var(--lg-snap), transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: transform 180ms var(--lg-curve-snappy);
 }
 :is([class^="embedFull_"], [class*=" embedFull_"]):hover,
 :is([class^="attachment_"], [class*=" attachment_"]):hover,
 :is([class^="forwardPreview_"], [class*=" forwardPreview_"]):hover {
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.24), var(--lg-card-shadow) !important;
-  transform: translateY(-1px);
+  transform: translate3d(0, -1px, 0);
 }
 :is([class^="embedThumbnail_"], [class*=" embedThumbnail_"]),
 :is([class^="embedImage_"], [class*=" embedImage_"]) {
@@ -1974,7 +1885,6 @@ html.theme-light {
 :is([class^="gif_"], [class*=" gif_"]),
 :is([class^="stickerAsset_"], [class*=" stickerAsset_"]) {
   border-radius: 16px !important;
-  corner-shape: squircle;
   overflow: hidden;
   box-shadow: 0 0 0 1px var(--lg-hairline), 0 6px 20px rgba(0, 0, 0, 0.16);
 }
@@ -2015,18 +1925,20 @@ html.theme-light {
 
 /* Reactions, Mentions, Spoilers, Bot Tags & Date/Unread Dividers */
 :is([class^="reaction_"], [class*=" reaction_"]) {
+  contain: style;
   border-radius: var(--lg-capsule) !important;
   background: var(--lg-fill-3) !important;
   border: 1px solid var(--lg-hairline) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
-  transition: transform var(--lg-snap-t) var(--lg-snap), background-color var(--lg-snap-t) var(--lg-snap), border-color var(--lg-snap-t) var(--lg-snap);
+  transition: transform 160ms var(--lg-curve-snappy), background-color 120ms ease-out, border-color 120ms ease-out;
 }
 :is([class^="reaction_"], [class*=" reaction_"]):hover {
-  transform: translateY(-2px) scale(1.07);
+  transform: translate3d(0, -1px, 0) scale(1.06);
   background: var(--lg-fill-2) !important;
 }
 :is([class^="reaction_"], [class*=" reaction_"]):active {
   transform: scale(0.92);
+  transition-duration: 85ms;
 }
 :is([class^="reaction_"], [class*=" reaction_"]):is([class^="reactionMe_"], [class*=" reactionMe_"]) {
   background: color-mix(in srgb, var(--lg-brand) 24%, transparent) !important;
@@ -2039,7 +1951,7 @@ html.theme-light {
 :is([class^="roleMention_"], [class*=" roleMention_"]) {
   border-radius: 6px !important;
   padding-inline: 4px;
-  transition: background-color var(--lg-snap-t) var(--lg-snap), box-shadow var(--lg-snap-t) var(--lg-snap);
+  transition: background-color 120ms ease-out;
 }
 .mention:hover,
 :is([class^="roleMention_"], [class*=" roleMention_"]):hover {
@@ -2075,8 +1987,7 @@ html.theme-light {
 form.form :is([class^="channelTextArea_"], [class*=" channelTextArea_"]) {
   position: relative;
   border-radius: 24px !important;
-  corner-shape: squircle;
-  transition: box-shadow var(--lg-snap-t) var(--lg-spring-indicator, var(--lg-snap)), transform 180ms var(--lg-spring-indicator, ease);
+  transition: transform 180ms var(--lg-spring-indicator, ease);
 }
 form.form :is([class^="channelTextArea_"], [class*=" channelTextArea_"])::before {
   content: "";
@@ -2087,6 +1998,8 @@ form.form :is([class^="channelTextArea_"], [class*=" channelTextArea_"])::before
   pointer-events: none;
   z-index: 6;
   opacity: 0;
+  transform: translateZ(0);
+  will-change: opacity;
   background: radial-gradient(
     220px circle at var(--vw-px, 50%) var(--vw-py, 50%),
     rgba(255, 255, 255, 0.92) 0%,
@@ -2100,7 +2013,7 @@ form.form :is([class^="channelTextArea_"], [class*=" channelTextArea_"])::before
   -webkit-mask-composite: xor;
   mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   mask-composite: exclude;
-  transition: opacity 220ms ease;
+  transition: opacity 200ms ease;
 }
 form.form :is([class^="channelTextArea_"], [class*=" channelTextArea_"]):hover::before,
 form.form :is([class^="channelTextArea_"], [class*=" channelTextArea_"]):focus-within::before {
@@ -2130,11 +2043,11 @@ form.form :is([class^="typing_"], [class*=" typing_"]) {
 }
 form.form :is([class^="buttons_"], [class*=" buttons_"]) button,
 form.form :is([class^="attachButton_"], [class*=" attachButton_"]) {
-  transition: transform var(--lg-snap-t) var(--lg-snap), filter var(--lg-snap-t) var(--lg-snap);
+  transition: transform 180ms var(--lg-curve-snappy);
 }
 form.form :is([class^="buttons_"], [class*=" buttons_"]) button:hover,
 form.form :is([class^="attachButton_"], [class*=" attachButton_"]):hover {
-  transform: translateY(-1.5px) scale(1.1);
+  transform: translate3d(0, -1.5px, 0) scale(1.1);
 }
 form.form :is([class^="buttons_"], [class*=" buttons_"]) button:active,
 form.form :is([class^="attachButton_"], [class*=" attachButton_"]):active {
@@ -2149,19 +2062,17 @@ form.form :is([class^="attachButton_"], [class*=" attachButton_"]):active {
   color: var(--lg-label-3);
 }
 :is([class^="member_"], [class*=" member_"]) {
+  contain: style;
   border-radius: var(--lg-r-row);
-  corner-shape: squircle;
-  transition: background-color var(--lg-snap-t) var(--lg-snap), transform var(--lg-snap-t) var(--lg-snap), opacity var(--lg-snap-t) var(--lg-snap);
-}
-:is([class^="member_"], [class*=" member_"]) :is([class^="avatar_"], [class*=" avatar_"]) {
-  transition: transform var(--lg-snap-t) var(--lg-snap);
+  transition: background-color 120ms ease-out, transform 160ms var(--lg-curve-snappy), opacity 140ms ease;
 }
 :is([class^="member_"], [class*=" member_"]):hover {
   background: var(--lg-fill-3) !important;
-  transform: translateX(3px);
+  transform: translate3d(3px, 0, 0);
 }
-:is([class^="member_"], [class*=" member_"]):hover :is([class^="avatar_"], [class*=" avatar_"]) {
-  transform: scale(1.08);
+:is([class^="member_"], [class*=" member_"]):active {
+  transform: scale(0.978);
+  transition-duration: 85ms;
 }
 
 :is([class^="peopleListItem_"], [class*=" peopleListItem_"]) {
@@ -2169,22 +2080,22 @@ form.form :is([class^="attachButton_"], [class*=" attachButton_"]):active {
   margin-inline: 8px;
   padding-inline: 12px;
   border-top-color: transparent !important;
-  transition: background-color var(--lg-snap-t) var(--lg-snap), transform var(--lg-snap-t) var(--lg-snap);
+  transition: background-color 120ms ease-out, transform 160ms var(--lg-curve-snappy);
 }
 :is([class^="peopleListItem_"], [class*=" peopleListItem_"]):hover {
   background: var(--lg-fill-3) !important;
   box-shadow: inset 0 0 0 1px var(--lg-hairline), inset 0 1px 0 rgba(255, 255, 255, 0.16);
-  transform: translateX(2px);
+  transform: translate3d(2px, 0, 0);
 }
 :is([class^="nowPlayingColumn_"], [class*=" nowPlayingColumn_"]) :is([class^="itemCard_"], [class*=" itemCard_"]) {
   border-radius: var(--lg-r-card) !important;
   border: 1px solid transparent !important;
   background: var(--lg-card-bg) padding-box, var(--lg-fresnel-edge) border-box !important;
   box-shadow: var(--lg-card-shadow) !important;
-  transition: transform var(--lg-snap-t) var(--lg-snap), background-color var(--lg-snap-t) var(--lg-snap);
+  transition: transform 180ms var(--lg-curve-snappy);
 }
 :is([class^="nowPlayingColumn_"], [class*=" nowPlayingColumn_"]) :is([class^="itemCard_"], [class*=" itemCard_"]):hover {
-  transform: translateY(-2px);
+  transform: translate3d(0, -2px, 0);
 }
 
 /* --------------------------------------------------------------------------
@@ -2195,14 +2106,14 @@ form.form :is([class^="attachButton_"], [class*=" attachButton_"]):active {
   background: var(--lg-control-bg) !important;
   backdrop-filter: var(--lg-btn-filter) !important;
   box-shadow: var(--lg-control-shadow) !important;
-  transition:
-    transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
-    box-shadow var(--lg-snap-t) var(--lg-snap),
-    background-color var(--lg-snap-t) var(--lg-snap),
-    background-position var(--lg-spring-t) var(--lg-spring);
+  transition: transform 190ms cubic-bezier(0.22, 1.25, 0.36, 1), background-color 140ms ease;
+}
+:is([data-mana-component$="modal"], [role="dialog"], [class*="scroller_"], .vc-vw-panel, .vc-addon-card) :is([class^="lookFilled_"], [class*=" lookFilled_"], button[data-mana-component="button"]:not([class*="icon-only_"]):not([class*="input-accessory_"])) {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 :is([class^="lookFilled_"], [class*=" lookFilled_"], button[data-mana-component="button"]:not([class*="icon-only_"]):not([class*="input-accessory_"])):hover {
-  transform: translateY(-1px);
+  transform: translate3d(0, -1px, 0);
   box-shadow:
     inset -0.85px -0.85px 0 rgba(78, 226, 255, 0.28),
     inset 0.85px 0.85px 0 rgba(255, 92, 178, 0.24),
@@ -2210,8 +2121,8 @@ form.form :is([class^="attachButton_"], [class*=" attachButton_"]):active {
     0 6px 20px color-mix(in srgb, var(--lg-accent) 26%, transparent) !important;
 }
 :is([class^="lookFilled_"], [class*=" lookFilled_"], button[data-mana-component="button"]:not([class*="icon-only_"]):not([class*="input-accessory_"])):active {
-  transform: scale(0.958) translateY(0);
-  transition-duration: 95ms;
+  transform: scale(0.958);
+  transition-duration: 90ms;
   box-shadow:
     inset -1px -1px 0 rgba(78, 226, 255, 0.36),
     inset 1px 1px 0 rgba(255, 92, 178, 0.32),
@@ -2221,14 +2132,14 @@ form.form :is([class^="attachButton_"], [class*=" attachButton_"]):active {
 :is([class^="lookFilled_"], [class*=" lookFilled_"]):is([class^="colorBrand_"], [class*=" colorBrand_"]),
 button[data-mana-component="button"]:is([class^="primary_"], [class*=" primary_"]) {
   background: linear-gradient(145deg, color-mix(in srgb, var(--lg-brand) 88%, white 10%), color-mix(in srgb, var(--lg-brand) 72%, black 6%)) !important;
-  background-size: 180% 180% !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   color: var(--lg-on-accent) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.46), 0 4px 14px color-mix(in srgb, var(--lg-brand) 34%, transparent) !important;
 }
 :is([class^="lookFilled_"], [class*=" lookFilled_"]):is([class^="colorBrand_"], [class*=" colorBrand_"]):hover,
 button[data-mana-component="button"]:is([class^="primary_"], [class*=" primary_"]):hover {
-  background-position: 100% 0% !important;
-  transform: translateY(-1px);
+  transform: translate3d(0, -1px, 0);
   box-shadow:
     inset -0.85px -0.85px 0 rgba(78, 226, 255, 0.34),
     inset 0.85px 0.85px 0 rgba(255, 255, 255, 0.58),
@@ -2237,6 +2148,8 @@ button[data-mana-component="button"]:is([class^="primary_"], [class*=" primary_"
 :is([class^="lookFilled_"], [class*=" lookFilled_"]):is([class^="colorRed_"], [class*=" colorRed_"]),
 button[data-mana-component="button"]:is([class^="critical-primary_"], [class*=" critical-primary_"]) {
   background: linear-gradient(145deg, color-mix(in srgb, var(--lg-badge) 88%, white 8%), color-mix(in srgb, var(--lg-badge) 74%, black 6%)) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   color: #fff !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.40), 0 4px 14px color-mix(in srgb, var(--lg-badge) 32%, transparent) !important;
 }
@@ -2246,6 +2159,8 @@ button[data-mana-component="button"]:is([class^="critical-primary_"], [class*=" 
 }
 :is([class^="lookFilled_"], [class*=" lookFilled_"]):is([class^="colorGreen_"], [class*=" colorGreen_"]) {
   background: linear-gradient(145deg, color-mix(in srgb, var(--lg-green) 86%, white 6%), color-mix(in srgb, var(--lg-green) 70%, black 8%)) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.40), 0 4px 14px color-mix(in srgb, var(--lg-green) 30%, transparent) !important;
 }
 :is([class^="lookFilled_"], [class*=" lookFilled_"]):is([class^="colorGreen_"], [class*=" colorGreen_"]):hover {
@@ -2258,13 +2173,11 @@ button[data-mana-component="button"]:is([class^="critical-primary_"], [class*=" 
 /* Backdrop-safe menu/tooltip/modal entry: opacity-only on menu/tooltip, spring rise on sheets */
 [role="menu"] {
   border-radius: var(--lg-r-menu) !important;
-  corner-shape: squircle;
-  animation: lg-fade-in 150ms var(--lg-curve-snappy) !important;
+  animation: lg-fade-in 140ms var(--lg-curve-snappy) !important;
 }
 [role="menu"] [role^="menuitem"] {
   border-radius: var(--lg-r-menu-row) !important;
-  corner-shape: squircle;
-  transition: background-color var(--lg-t-fast) var(--lg-curve-slash), transform 190ms var(--lg-curve-snappy);
+  transition: background-color 110ms ease-out, transform 160ms var(--lg-curve-snappy);
 }
 [role="menu"] [role^="menuitem"]:is([class^="focused_"], [class*=" focused_"]),
 [role="menu"] [role^="menuitem"]:hover {
@@ -2276,14 +2189,12 @@ button[data-mana-component="button"]:is([class^="critical-primary_"], [class*=" 
 }
 [role="tooltip"] {
   border-radius: 12px !important;
-  corner-shape: squircle;
-  animation: lg-fade-in 140ms var(--lg-curve-snappy) !important;
+  animation: lg-fade-in 130ms var(--lg-curve-snappy) !important;
 }
 [data-mana-component$="modal"] {
   border-radius: var(--lg-r-sheet) !important;
-  corner-shape: squircle;
   overflow: hidden;
-  animation: lg-sheet-spring 260ms var(--lg-curve-snappy);
+  animation: lg-sheet-spring 240ms var(--lg-curve-snappy);
 }
 
 :is([class*="roles_"], [class*="rolesList_"], [class*="roleListContainer_"]) :is([class^="role_"], [class*=" role_"]),
@@ -2299,7 +2210,6 @@ button[data-mana-component="button"]:is([class^="critical-primary_"], [class*=" 
 }
 :is([class^="autocompleteRowVertical_"], [class*=" autocompleteRowVertical_"]) {
   border-radius: var(--lg-r-menu-row);
-  corner-shape: squircle;
   margin-inline: 6px;
 }
 
@@ -2343,8 +2253,7 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 }
 :is([class^="emojiItem_"], [class*=" emojiItem_"]) {
   border-radius: 12px;
-  corner-shape: squircle;
-  transition: background-color var(--lg-snap-t) var(--lg-snap), transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: background-color 110ms ease-out, transform 160ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 :is([class^="emojiItem_"], [class*=" emojiItem_"]):hover {
   background: var(--lg-fill-2);
@@ -2352,7 +2261,7 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 }
 :is([class^="navButton_"], [class*=" navButton_"]) {
   border-radius: var(--lg-capsule) !important;
-  transition: background-color var(--lg-snap-t) var(--lg-snap), color var(--lg-snap-t) var(--lg-snap);
+  transition: background-color 120ms ease-out, color 120ms ease-out;
 }
 :is([class^="navButtonActive_"], [class*=" navButtonActive_"]) {
   background: var(--lg-selected-bg) !important;
@@ -2362,13 +2271,12 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 
 :is([class^="soundButton_"], [class*=" soundButton_"]) {
   border-radius: var(--lg-r-row) !important;
-  corner-shape: squircle;
   border: 1px solid var(--lg-hairline) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), var(--lg-depth-low);
-  transition: transform var(--lg-snap-t) var(--lg-snap), background-color var(--lg-snap-t) var(--lg-snap);
+  transition: transform 160ms var(--lg-curve-snappy), background-color 120ms ease-out;
 }
 :is([class^="soundButton_"], [class*=" soundButton_"]):hover {
-  transform: translateY(-2px) scale(1.03);
+  transform: translate3d(0, -2px, 0) scale(1.03);
 }
 
 ::-webkit-scrollbar {
@@ -2397,23 +2305,27 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 :is([class^="centerButton_"], [class*=" centerButton_"]):is([class^="colorable_"], [class*=" colorable_"]) {
   backdrop-filter: var(--lg-btn-filter) !important;
   box-shadow: var(--lg-control-shadow) !important;
-  transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow var(--lg-snap-t) var(--lg-snap), background-color var(--lg-snap-t) var(--lg-snap);
+  transition: transform 200ms cubic-bezier(0.22, 1.25, 0.36, 1), background-color 140ms ease;
 }
 :is([class^="centerButton_"], [class*=" centerButton_"]):is([class^="primaryDark_"], [class*=" primaryDark_"]) {
   background: var(--lg-control-bg) !important;
 }
 :is([class^="centerButton_"], [class*=" centerButton_"]):is([class^="red_"], [class*=" red_"]) {
   background: linear-gradient(145deg, color-mix(in srgb, var(--lg-badge) 90%, white 8%), color-mix(in srgb, var(--lg-badge) 76%, black 6%)) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 :is([class^="centerButton_"], [class*=" centerButton_"]):is([class^="green_"], [class*=" green_"]) {
   background: linear-gradient(145deg, color-mix(in srgb, var(--lg-green) 88%, white 8%), color-mix(in srgb, var(--lg-green) 72%, black 6%)) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 :is([class^="centerButton_"], [class*=" centerButton_"]):hover {
-  transform: scale(1.07);
-  filter: brightness(1.1);
+  transform: translate3d(0, -1px, 0) scale(1.07);
 }
 :is([class^="centerButton_"], [class*=" centerButton_"]):active {
   transform: scale(0.94);
+  transition-duration: 90ms;
 }
 :is([class^="callContainer_"], [class*=" callContainer_"]) :is([class^="tile_"], [class*=" tile_"]) {
   border-radius: 18px !important;
@@ -2451,11 +2363,11 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 :is([class^="mainCard_"], [class*=" mainCard_"]),
 .vc-addon-card {
   contain: layout style;
-  transition: transform var(--lg-snap-t) var(--lg-snap), box-shadow var(--lg-snap-t) var(--lg-snap);
+  transition: transform 180ms var(--lg-curve-snappy);
 }
 :is([class^="mainCard_"], [class*=" mainCard_"]):hover,
 .vc-addon-card:hover {
-  transform: translateY(-2px);
+  transform: translate3d(0, -2px, 0);
 }
 :is([class^="searchResultsWrap_"], [class*=" searchResultsWrap_"]) {
   border-radius: var(--lg-r-panel);
@@ -2476,7 +2388,6 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 .vc-notification-root,
 :is([class^="toast_"], [class*=" toast_"]) {
   border-radius: var(--lg-r-card) !important;
-  corner-shape: squircle;
   background: var(--lg-menu-bg) !important;
   backdrop-filter: var(--lg-menu-filter) !important;
   box-shadow: var(--lg-menu-shadow) !important;
@@ -2487,7 +2398,6 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 /* Spotlight Quick Switcher (Ctrl + K) */
 :is([class^="quickswitcher_"], [class*=" quickswitcher_"]) {
   border-radius: var(--lg-r-sheet) !important;
-  corner-shape: squircle;
   background: var(--lg-sheet-bg) !important;
   backdrop-filter: var(--lg-sheet-filter) !important;
   box-shadow: var(--lg-sheet-shadow) !important;
@@ -2495,21 +2405,20 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 }
 :is([class^="quickswitcher_"], [class*=" quickswitcher_"]) :is([class^="input_"], [class*=" input_"]) {
   border-radius: 16px !important;
-  corner-shape: squircle;
   background: var(--lg-fill-3) !important;
   border: 1px solid var(--lg-hairline) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
-  transition: box-shadow var(--lg-snap-t) var(--lg-snap), background-color var(--lg-snap-t) var(--lg-snap);
+  transition: background-color 140ms ease;
 }
 :is([class^="quickswitcher_"], [class*=" quickswitcher_"]) :is([class^="input_"], [class*=" input_"]):focus {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 0 0 2px color-mix(in srgb, var(--lg-tint) 50%, transparent) !important;
 }
 :is([class^="result_"], [class*=" result_"]) {
   border-radius: 13px !important;
-  transition: background-color var(--lg-snap-t) var(--lg-snap), transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: background-color 120ms ease-out, transform 160ms var(--lg-curve-snappy);
 }
 :is([class^="result_"], [class*=" result_"]):hover {
-  transform: translateX(2px);
+  transform: translate3d(2px, 0, 0);
 }
 :is([class^="result_"], [class*=" result_"])[aria-selected="true"] {
   background: var(--lg-selected-bg) !important;
@@ -2541,11 +2450,10 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 [data-mana-component$="modal"] :is([class^="input_"], [class*=" input_"]):not([type="checkbox"]):not([type="radio"]),
 [data-mana-component$="modal"] :is([class^="select_"], [class*=" select_"]) {
   border-radius: 14px !important;
-  corner-shape: squircle;
   border: 1px solid var(--lg-hairline) !important;
   background: var(--lg-fill-4) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  transition: border-color var(--lg-snap-t) var(--lg-snap), box-shadow var(--lg-snap-t) var(--lg-snap);
+  transition: border-color 140ms ease;
 }
 [data-mana-component$="modal"] :is([class^="input_"], [class*=" input_"]):focus-within,
 [data-mana-component$="modal"] :is([class^="input_"], [class*=" input_"]):focus {
@@ -2554,7 +2462,7 @@ html :is([class^="contentWrapper_"], [class*=" contentWrapper_"]) :is([class^="e
 }
 :is([class^="checkbox_"], [class*=" checkbox_"]) {
   border-radius: 7px !important;
-  transition: background-color var(--lg-snap-t) var(--lg-snap), transform var(--lg-snap-t) var(--lg-snap);
+  transition: background-color 140ms ease, transform 140ms var(--lg-curve-snappy);
 }
 
 /* --------------------------------------------------------------------------
@@ -2693,16 +2601,14 @@ html.theme-light button[data-mana-component="button"]:is([class^="primary_"], [c
   animation: lg-badge-pop 240ms var(--lg-spring-indicator);
 }
 
-:is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="link_"], [class*=" link_"]),
-:is([class^="member_"], [class*=" member_"]),
 :is([class*="channel_"][class*="container_"]),
-:is([class*="reaction_"], [class*="reactionInner_"]) {
-  transition: transform 180ms var(--lg-curve-snappy), background-color var(--lg-t-fast) var(--lg-curve-slash), border-color var(--lg-t-fast) ease;
+:is([class*="reactionInner_"]) {
+  transition: transform 160ms var(--lg-curve-snappy), background-color 120ms ease-out, border-color 120ms ease-out;
 }
-:is([class*="reaction_"], [class*="reactionInner_"]):hover {
-  transform: translateY(-1px) scale(1.04);
+:is([class*="reactionInner_"]):hover {
+  transform: translate3d(0, -1px, 0) scale(1.04);
 }
-:is([class*="reaction_"], [class*="reactionInner_"]):active {
+:is([class*="reactionInner_"]):active {
   transform: scale(0.94);
   transition-duration: 85ms;
 }
@@ -2790,17 +2696,11 @@ html.theme-light[data-vw-active="true"] body {
 }
 
 /* Chromatic dispersion rims + tactile spring feedback for Dock, Call Dock & Channels */
-:is([class^="centerButton_"], [class*=" centerButton_"]),
-:is([class^="modeSelected_"], [class*=" modeSelected_"]) :is([class^="link_"], [class*=" link_"]),
-:is([class^="wrapper_"], [class*=" wrapper_"]) :is([class^="childWrapper_"], [class*=" childWrapper_"]) {
-  transition:
-    transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
-    box-shadow 200ms ease,
-    background-color 200ms ease;
+:is([class^="modeSelected_"], [class*=" modeSelected_"]) :is([class^="link_"], [class*=" link_"]) {
+  transition: transform 180ms var(--lg-curve-snappy), background-color 140ms ease;
 }
 
 :is([class^="centerButton_"], [class*=" centerButton_"]):hover {
-  transform: scale(1.07) translateY(-1px);
   box-shadow:
     inset -0.85px -0.85px 0 rgba(78, 226, 255, 0.28),
     inset 0.85px 0.85px 0 rgba(255, 92, 178, 0.24),
@@ -2809,8 +2709,6 @@ html.theme-light[data-vw-active="true"] body {
 }
 
 :is([class^="centerButton_"], [class*=" centerButton_"]):active {
-  transform: scale(0.94);
-  transition-duration: 95ms;
   box-shadow:
     inset -1px -1px 0 rgba(78, 226, 255, 0.36),
     inset 1px 1px 0 rgba(255, 92, 178, 0.32),
@@ -2818,10 +2716,9 @@ html.theme-light[data-vw-active="true"] body {
     0 0 0 3px color-mix(in srgb, var(--lg-accent) 22%, transparent) !important;
 }
 
-:is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="link_"], [class*=" link_"]):active,
-:is([class^="member_"], [class*=" member_"]):active {
+:is([class^="containerDefault_"], [class*=" containerDefault_"]) :is([class^="link_"], [class*=" link_"]):active {
   transform: scale(0.978);
-  transition-duration: 90ms;
+  transition-duration: 85ms;
 }
 
 :is([class^="outer_"], [class*=" outer_"]):has(> :is([class^="inner_"], [class*=" inner_"])):hover,
@@ -2833,12 +2730,6 @@ form.form :is([class^="channelTextArea_"], [class*=" channelTextArea_"]):focus-w
     var(--lg-content-shadow),
     0 0 0 1.5px color-mix(in srgb, var(--lg-tint) 52%, transparent),
     0 10px 32px color-mix(in srgb, var(--lg-accent) 22%, transparent) !important;
-}
-
-/* Prismatic chromatic edge dispersion on hovered pill badges & dock buttons */
-:is([class^="numberBadge_"], [class*=" numberBadge_"]):hover,
-:is([class^="centerButton_"], [class*=" centerButton_"]):hover svg {
-  filter: drop-shadow(-0.8px 0 rgba(75, 225, 255, 0.45)) drop-shadow(0.8px 0 rgba(255, 90, 175, 0.45));
 }
 
 /* Optical tactile click shockwave ripple spawned by VideoWallpaper */
@@ -2895,4 +2786,18 @@ html.reduce-motion *::after {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* Liquid Glass+ In-App Startup / Reconnecting Curtain (Cross-Client & Web) */
+[class*="app_"] > [class*="container_"][class*="fixClipping_"] {
+  background: radial-gradient(120% 110% at 20% 10%, rgba(28, 34, 56, 0.86) 0%, rgba(10, 12, 18, 0.90) 60%, rgba(7, 8, 12, 0.94) 100%) !important;
+  backdrop-filter: blur(var(--lg-blur)) saturate(145%) !important;
+}
+
+[class*="app_"] > [class*="container_"][class*="fixClipping_"] [class*="content_"] {
+  padding: 20px 26px;
+  border-radius: var(--lg-r-card);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: var(--lg-panel-shadow);
 }

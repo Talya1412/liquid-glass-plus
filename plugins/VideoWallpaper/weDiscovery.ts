@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import { getConfigBaseDir, getPluginDataDir } from "./clientPaths";
 import {
     adoptWeAssetsFromInstallDirAsync,
     buildPkgAudioStreamUrl,
@@ -162,11 +163,39 @@ async function querySteamPathFromRegistry(): Promise<{ steamRoots: string[]; dir
 }
 
 async function discoverLogicalDriveSteamFallbacks(): Promise<string[]> {
-    if (process.platform !== "win32") {
+    const home = os.homedir();
+    if (process.platform === "darwin") {
         return [
-            path.join(process.env.HOME || "", ".local/share/Steam"),
-            path.join(process.env.HOME || "", ".steam/steam")
+            path.join(home, "Library", "Application Support", "Steam"),
+            path.join(home, "Movies", "WallpaperEngine")
         ];
+    }
+    if (process.platform !== "win32") {
+        const linuxCandidates = [
+            path.join(home, ".local", "share", "Steam"),
+            path.join(home, ".steam", "steam"),
+            path.join(home, ".steam", "root"),
+            path.join(home, ".steam", "debian-installation"),
+            path.join(home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam"),
+            path.join(home, ".var", "app", "com.valvesoftware.Steam", ".steam", "steam"),
+            path.join(home, "snap", "steam", "common", ".local", "share", "Steam")
+        ];
+        // Also support mounted external drives or WSL /mnt/<letter> libraries cleanly.
+        try {
+            if (await statMaybe("/mnt")) {
+                for (const ent of await fs.promises.readdir("/mnt", { withFileTypes: true })) {
+                    if (!ent.isDirectory()) continue;
+                    linuxCandidates.push(
+                        path.join("/mnt", ent.name, "Steam"),
+                        path.join("/mnt", ent.name, "SteamLibrary"),
+                        path.join("/mnt", ent.name, "Program Files (x86)", "Steam")
+                    );
+                }
+            }
+        } catch {
+            // ignore /mnt read errors
+        }
+        return linuxCandidates;
     }
     const candidates: string[] = [];
     const suffixes = [
@@ -292,8 +321,9 @@ export async function discoverPaths(customPath?: string, extraPaths?: string[]):
             }
         }
 
-        const managedWsDir = path.join(process.env.APPDATA || process.env.HOME || "", "Equicord", "VideoWallpaper", "workshop");
-        const managedLocalDir = path.join(process.env.APPDATA || process.env.HOME || "", "Equicord", "VideoWallpaper", "local");
+        const managedWsDir = getPluginDataDir("workshop");
+        const managedLocalDir = getPluginDataDir("local");
+        const legacyEquicordDir = path.join(getConfigBaseDir(), "Equicord", "VideoWallpaper");
 
         const projectDirs: string[] = [];
         const addProjectDir = async (dirPath: string) => {
@@ -306,6 +336,10 @@ export async function discoverPaths(customPath?: string, extraPaths?: string[]):
         if (workshopDir) await addProjectDir(workshopDir);
         await addProjectDir(managedWsDir);
         await addProjectDir(managedLocalDir);
+        if (path.resolve(legacyEquicordDir, "workshop").toLowerCase() !== path.resolve(managedWsDir).toLowerCase()) {
+            await addProjectDir(path.join(legacyEquicordDir, "workshop"));
+            await addProjectDir(path.join(legacyEquicordDir, "local"));
+        }
         if (installDir) {
             for (const sub of ["projects/myprojects", "projects/defaultprojects"]) {
                 await addProjectDir(path.join(installDir, sub));
@@ -1385,7 +1419,12 @@ export async function applyToDesktopWallpaperEngine(folderPath: string, customPa
         if (!check.ok) return { ok: false, error: check.error };
         const { resolved, discovered } = check;
         if (!discovered?.installDir) {
-            return { ok: false, error: "Wallpaper Engine install folder not found." };
+            return {
+                ok: false,
+                error: process.platform === "win32"
+                    ? "Wallpaper Engine install folder not found."
+                    : "Launching native Wallpaper Engine desktop app is Windows-only; apply directly inside Liquid Glass+."
+            };
         }
 
         const exe64 = path.join(discovered.installDir, "wallpaper64.exe");

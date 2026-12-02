@@ -5,7 +5,16 @@
 
 import { Button } from "@components/Button";
 import { React } from "@webpack/common";
-import type { SteamCmdStatusResult, SteamWorkshopItem, SteamWorkshopSort, UpdateReleaseEntry } from "./native";
+import type {
+    ClientRuntimeInfo,
+    DepotQrState,
+    SplashStatusResult,
+    SplashThemeId,
+    SteamCmdStatusResult,
+    SteamWorkshopItem,
+    SteamWorkshopSort,
+    UpdateReleaseEntry
+} from "./native";
 import { getUiLang, showToast } from "./vwI18n";
 import {
     getStandaloneShellInfo,
@@ -16,7 +25,14 @@ import {
     syncStandaloneShellState
 } from "./vwGlass";
 import { pushCurrentMediaSnapshot, syncAudioSidecarState } from "./vwMediaBridge";
-import { applyWebGlProfile, settings, type VwSettingsSnapshot, type WebGlProfile } from "./vwSettings";
+import {
+    applyMotionPreset,
+    applyWebGlProfile,
+    settings,
+    type MotionPreset,
+    type VwSettingsSnapshot,
+    type WebGlProfile
+} from "./vwSettings";
 import { clearFxVisuals } from "./vwInteraction";
 import { updatePlaybackState } from "./vwStage";
 import { formatBytes, getSnapshot, statusListeners, vwState } from "./vwState";
@@ -300,14 +316,227 @@ function GlassSection({ t }: { t: TranslateFn; }) {
     );
 }
 
+const SPLASH_THEME_PREVIEW: Record<SplashThemeId, { label: string; bg: string; accent: string; orb: string; }> = {
+    "obsidian-prism": { label: "Obsidian Prism", bg: "linear-gradient(145deg, #1b2238, #07080d)", accent: "#6cb8ff", orb: "rgba(108,184,255,0.42)" },
+    "liquid-aurora": { label: "Liquid Aurora", bg: "linear-gradient(145deg, #123640, #060a10)", accent: "#4be6c8", orb: "rgba(75,230,200,0.40)" },
+    "crimson-prism": { label: "Crimson Prism", bg: "linear-gradient(145deg, #341326, #08060a)", accent: "#ff7297", orb: "rgba(255,114,151,0.42)" },
+    "minimal-glass": { label: "Minimal Glass", bg: "linear-gradient(145deg, #1d2026, #090a0d)", accent: "#e2e8f4", orb: "rgba(226,232,244,0.28)" }
+};
+
+function ClientRuntimeStrip({ t, clientInfo, snap }: {
+    t: TranslateFn;
+    clientInfo: ClientRuntimeInfo | null;
+    snap: StatusSnapshot;
+}) {
+    const osLabel = clientInfo?.platform === "win32"
+        ? "Windows"
+        : clientInfo?.platform === "darwin"
+            ? "macOS"
+            : clientInfo?.platform === "linux"
+                ? "Linux"
+                : String(clientInfo?.platform || "Desktop");
+    const clientLabel = clientInfo?.clientFlavor
+        ? clientInfo.clientFlavor.charAt(0).toUpperCase() + clientInfo.clientFlavor.slice(1)
+        : "Equicord";
+    const audioBadge = snap.audioSyncRunning
+        ? t("Audio Reactive Live", "Nh\u1EA1y nh\u1EA1c Live")
+        : snap.audioSyncAvailable
+            ? t("Audio Sidecar Ready", "Audio Sidecar S\u1EB5n s\u00E0ng")
+            : t("Audio Sidecar Off", "Audio Sidecar T\u1EAFt");
+
+    return (
+        <div className="vc-vw-runtime-strip">
+            <span className="vc-vw-chip" data-accent="true">{osLabel} ({clientInfo?.arch || "x64"})</span>
+            <span className="vc-vw-chip">{clientLabel}</span>
+            {clientInfo?.sourceFlavor && (
+                <span className="vc-vw-chip">{clientInfo.sourceFlavor.toUpperCase()} Src</span>
+            )}
+            <span className="vc-vw-chip">{audioBadge}</span>
+            <span className="vc-vw-chip">v{VW_PLUGIN_VERSION}</span>
+        </div>
+    );
+}
+
+function DiscordSplashStudioCard({ t }: { t: TranslateFn; }) {
+    const [splashInfo, setSplashInfo] = React.useState<SplashStatusResult | null>(null);
+    const [themeId, setThemeId] = React.useState<SplashThemeId>("obsidian-prism");
+    const [brandTitle, setBrandTitle] = React.useState("Discord");
+    const [brandSub, setBrandSub] = React.useState("Liquid Glass+ Edition");
+    const [busy, setBusy] = React.useState(false);
+
+    const refreshSplash = React.useCallback(async () => {
+        if (!Native?.getCustomDiscordSplashStatus) return;
+        try {
+            const res = await Native.getCustomDiscordSplashStatus();
+            if (res?.ok) {
+                setSplashInfo(res);
+                setThemeId(res.activeTheme || "obsidian-prism");
+                setBrandTitle(res.customTitle || "Discord");
+                setBrandSub(res.customSubtitle || "Liquid Glass+ Edition");
+            }
+        } catch {
+            // ignore
+        }
+    }, []);
+
+    React.useEffect(() => {
+        void refreshSplash();
+    }, [refreshSplash]);
+
+    const preview = SPLASH_THEME_PREVIEW[themeId] || SPLASH_THEME_PREVIEW["obsidian-prism"];
+
+    return (
+        <div className="vc-vw-studio-section">
+            <div className="vc-vw-section-header">
+                <span className="vc-vw-section-label">
+                    {t("Custom Discord Boot Splash", "T\u00F9y Bi\u1EBFn M\u00E0n H\u00ECnh Kh\u1EDFi \u0110\u1ED9ng Discord")}
+                </span>
+                <span className="vc-vw-chip">
+                    {splashInfo?.patchedCount
+                        ? `${t("Custom Active", "\u0110ang B\u1EADt Custom")} (${splashInfo.patchedCount}/${splashInfo.targetCount})`
+                        : t("Stock Discord Splash", "M\u00E0n kh\u1EDFi \u0111\u1ED9ng g\u1ED1c")}
+                </span>
+            </div>
+
+            <div className="vc-vw-splash-studio">
+                <div className="vc-vw-splash-preview" style={{ background: preview.bg }}>
+                    <div className="vc-vw-splash-orb" style={{ background: preview.orb }} />
+                    <div className="vc-vw-splash-pill">
+                        <span className="vc-vw-splash-gem" style={{ background: preview.accent }} />
+                        <span className="vc-vw-splash-title">{brandTitle || "Discord"}</span>
+                    </div>
+                    <span className="vc-vw-splash-sub">{brandSub || "Liquid Glass+ Edition"}</span>
+                    <div className="vc-vw-splash-dock">
+                        <span className="vc-vw-splash-status">{t("Starting...", "\u0110ang kh\u1EDFi \u0111\u1ED9ng...")}</span>
+                        <div className="vc-vw-splash-bar">
+                            <div className="vc-vw-splash-fill" style={{ background: preview.accent }} />
+                        </div>
+                    </div>
+                </div>
+
+                <div className="vc-vw-splash-controls">
+                    <div className="vc-vw-tag-row">
+                        {(Object.keys(SPLASH_THEME_PREVIEW) as SplashThemeId[]).map(id => (
+                            <button
+                                key={id}
+                                type="button"
+                                className="vc-vw-tag-chip"
+                                data-active={themeId === id}
+                                onClick={() => setThemeId(id)}
+                            >
+                                {SPLASH_THEME_PREVIEW[id].label}
+                            </button>
+                        ))}
+                    </div>
+                    <div className="vc-vw-actions">
+                        <input
+                            className="vc-vw-prop-input"
+                            type="text"
+                            maxLength={28}
+                            value={brandTitle}
+                            placeholder="Discord"
+                            aria-label={t("Splash Brand Title", "Ti\u00EAu \u0111\u1EC1 Splash")}
+                            onChange={e => setBrandTitle(e.target.value)}
+                        />
+                        <input
+                            className="vc-vw-prop-input"
+                            type="text"
+                            maxLength={44}
+                            value={brandSub}
+                            placeholder="Liquid Glass+ Edition"
+                            aria-label={t("Splash Subtitle", "Ph\u1EE5 \u0111\u1EC1 Splash")}
+                            onChange={e => setBrandSub(e.target.value)}
+                        />
+                    </div>
+                    <div className="vc-vw-actions">
+                        <Button
+                            variant="primary"
+                            size="xs"
+                            disabled={busy || !Native?.applyCustomDiscordSplash}
+                            onClick={() => {
+                                if (!Native?.applyCustomDiscordSplash) return;
+                                setBusy(true);
+                                void Native.applyCustomDiscordSplash(themeId, brandTitle, brandSub).then(res => {
+                                    if (res?.ok) {
+                                        showToast({ text: res.message || t("Custom splash applied!", "\u0110\u00E3 \u00E1p d\u1EE5ng splash m\u1EDBi!"), variant: "success" });
+                                        void refreshSplash();
+                                    } else {
+                                        showToast({ text: res?.error || t("Splash patch failed", "Kh\u00F4ng th\u1EC3 patch splash"), variant: "critical" });
+                                    }
+                                }).finally(() => setBusy(false));
+                            }}
+                        >
+                            {busy ? t("Patching...", "\u0110ang \u00E1p d\u1EE5ng...") : t("Apply Custom Splash", "\u00C1p D\u1EE5ng Splash M\u1EDBi")}
+                        </Button>
+                        <Button
+                            variant="secondary"
+                            size="xs"
+                            disabled={busy || !splashInfo?.hasBackup && !splashInfo?.patchedCount}
+                            onClick={() => {
+                                if (!Native?.restoreCustomDiscordSplash) return;
+                                setBusy(true);
+                                void Native.restoreCustomDiscordSplash().then(res => {
+                                    if (res?.ok) {
+                                        showToast({ text: res.message || t("Restored stock splash", "\u0110\u00E3 kh\u00F4i ph\u1EE5c splash g\u1ED1c"), variant: "default" });
+                                        void refreshSplash();
+                                    } else {
+                                        showToast({ text: res?.error || t("Restore failed", "Kh\u00F4i ph\u1EE5c th\u1EA5t b\u1EA1i"), variant: "critical" });
+                                    }
+                                }).finally(() => setBusy(false));
+                            }}
+                        >
+                            {t("Restore Original", "Kh\u00F4i Ph\u1EE5c G\u1ED1c")}
+                        </Button>
+                    </div>
+                    <span className="vc-vw-setting-desc">
+                        {t(
+                            "Patches Discord desktop updater splash with SHA-256 integrity & keeps automatic .lg-backup restore. Also themes Vesktop/Equibop.",
+                            "T\u00F9y ch\u1EC9nh splash kh\u1EDFi \u0111\u1ED9ng Discord k\u00E8m checksum SHA-256 an to\u00E0n v\u00E0 b\u1EA3n sao l\u01B0u .lg-backup (h\u1ED7 tr\u1EE3 c\u1EA3 Vesktop/Equibop)."
+                        )}
+                    </span>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+function MotionPresetBar({ t }: { t: TranslateFn; }) {
+    const s = settings.use(["motionPreset", "parallaxDepth", "cursorFx", "enableSdfRefraction", "enableClickRipple"]);
+    const active = (s.motionPreset || "prism") as MotionPreset;
+    const items: Array<{ id: MotionPreset; label: string; }> = [
+        { id: "off", label: t("Static", "T\u0129nh") },
+        { id: "minimal", label: t("Minimal", "T\u1ED1i gi\u1EA3n") },
+        { id: "prism", label: "Prism" },
+        { id: "vivid", label: t("Vivid", "R\u1EF1c r\u1EE1") }
+    ];
+    return (
+        <div className="vc-vw-perf-bar">
+            <span className="vc-vw-setting-title">{t("Motion & Optical FX Preset", "C\u1EA5u H\u00ECnh Chuy\u1EC3n \u0110\u1ED9ng & Quang H\u1ECDc")}</span>
+            <div className="vc-vw-segmented">
+                {items.map(item => (
+                    <button
+                        key={item.id}
+                        type="button"
+                        className="vc-vw-seg-btn"
+                        data-active={active === item.id}
+                        onClick={() => applyMotionPreset(item.id)}
+                    >
+                        {item.label}
+                    </button>
+                ))}
+            </div>
+        </div>
+    );
+}
+
 function WebGlProfileBar({ t }: { t: TranslateFn; }) {
     const s = settings.use([
         "webglFps", "webglRenderScale", "webglVideoTexScale", "webglParticles",
         "webglPostProcessing", "webglAntiAliasing"
     ]);
     const profiles: Array<{ id: WebGlProfile; label: string; values: readonly [number, number, number, string, string, string]; }> = [
-        { id: "performance", label: t("Performance", "Hi\u1EC7u n\u0103ng"), values: [15, 0.75, 0.5, "low", "off", "off"] },
-        { id: "balanced", label: t("Balanced", "C\u00E2n b\u1EB1ng"), values: [30, 0.75, 0.75, "medium", "medium", "fxaa"] },
+        { id: "performance", label: t("Eco (15 FPS)", "Ti\u1EBFt ki\u1EC7m"), values: [15, 0.75, 0.5, "low", "off", "off"] },
+        { id: "balanced", label: t("Balanced (30 FPS)", "C\u00E2n b\u1EB1ng"), values: [30, 0.75, 0.75, "medium", "medium", "fxaa"] },
         { id: "ultra", label: t("Ultra", "C\u1EF1c n\u00E9t"), values: [60, 1.5, 1, "high", "high", "msaa2"] }
     ];
     const activeProfile = profiles.find(profile =>
@@ -467,6 +696,7 @@ export function EngineSettingsTab(props: { t: TranslateFn; s: VwSettingsSnapshot
         { label: t("Auto (Primary Monitor)", "T\u1EF1 \u0111\u1ED9ng (M\u00E0n ch\u00EDnh)"), value: "auto" },
         ...monitors.map(m => ({ label: m, value: m }))
     ];
+    const [clientInfo, setClientInfo] = React.useState<ClientRuntimeInfo | null>(null);
     const [cacheInfo, setCacheInfo] = React.useState<{
         snapshotCount: number;
         snapshotBytes: number;
@@ -486,11 +716,19 @@ export function EngineSettingsTab(props: { t: TranslateFn; s: VwSettingsSnapshot
 
     React.useEffect(() => {
         void refreshCacheInfo();
+        if (Native?.getVideoWallpaperClientInfo) {
+            void Native.getVideoWallpaperClientInfo(settings.store.equicordDir).then(info => {
+                if (info) setClientInfo(info);
+            }).catch(() => {});
+        }
     }, [refreshCacheInfo]);
 
     return (
         <div className="vc-vw-surface">
+            <ClientRuntimeStrip t={t} clientInfo={clientInfo} snap={snap} />
+            <DiscordSplashStudioCard t={t} />
             <GlassSection t={t} />
+            <MotionPresetBar t={t} />
             <div className="vc-vw-section-header">
                 <span className="vc-vw-section-label">
                     {t("Liquid Glass+ Material & Obsidian-Prism Optics", "V\u1EADt li\u1EC7u Liquid Glass+ & Quang h\u1ECDc Prism")}
@@ -593,11 +831,11 @@ export function EngineSettingsTab(props: { t: TranslateFn; s: VwSettingsSnapshot
             </div>
 
             <PlaybackSection>
-            <div className="vc-vw-section-header">
-                <span className="vc-vw-section-label">
-                    {t("Backdrop Optics, Framing & Audio", "B\u1ED9 l\u1ECDc n\u1EC1n, Khung h\u00ECnh & \u00C2m thanh")}
-                </span>
-            </div>
+            <details className="vc-vw-accordion">
+                <summary className="vc-vw-accordion-sum">
+                    <span>{t("Fine-Tune Backdrop Optics, Framing & Audio", "Tinh ch\u1EC9nh s\u00E2u B\u1ED9 l\u1ECDc n\u1EC1n, Khung h\u00ECnh & \u00C2m thanh")}</span>
+                    <span className="vc-vw-subcopy">{t("Click to expand sliders", "B\u1EA5m \u0111\u1EC3 m\u1EDF r\u1ED9ng thanh tr\u01B0\u1EE3t")}</span>
+                </summary>
 
             <div className="vc-vw-settings-grid">
                 <RangeCard settingKey="brightness" label={t("Brightness", "\u0110\u1ED9 s\u00E1ng")} desc={t("Lower keeps text crisp over glass.", "Gi\u1EA3m \u0111\u1EC3 ch\u1EEF chat n\u1ED5i b\u1EADt h\u01A1n.")} value={Number(s.brightness)} min={0.2} max={1.3} step={0.05} onChange={v => { settings.store.brightness = v;  }} />
@@ -638,6 +876,7 @@ export function EngineSettingsTab(props: { t: TranslateFn; s: VwSettingsSnapshot
                 />
             </div>
 
+            </details>
             </PlaybackSection>
 
             <WebGlSection>
@@ -648,6 +887,12 @@ export function EngineSettingsTab(props: { t: TranslateFn; s: VwSettingsSnapshot
             </div>
 
             <WebGlProfileBar t={t} />
+
+            <details className="vc-vw-accordion">
+                <summary className="vc-vw-accordion-sum">
+                    <span>{t("Fine-Tune WebGL Quality, Rotation & Auto-Pause", "Tinh ch\u1EC9nh s\u00E2u WebGL, Xoay v\u00F2ng & T\u1EF1 t\u1EA1m d\u1EEBng")}</span>
+                    <span className="vc-vw-subcopy">{t("Managed automatically by Balanced/Eco/Ultra profiles", "T\u1EF1 \u0111\u1ED9ng ch\u1EC9nh theo c\u1EA5u h\u00ECnh \u0111\u1ED3 h\u1ECDa")}</span>
+                </summary>
 
             <div className="vc-vw-settings-grid">
                 <SelectCard settingKey="weMonitor"
@@ -776,6 +1021,7 @@ export function EngineSettingsTab(props: { t: TranslateFn; s: VwSettingsSnapshot
                     onChange={v => { settings.store.uiLanguage = v; }}
                 />
             </div>
+            </details>
 
             </WebGlSection>
 
@@ -1153,6 +1399,7 @@ export function SteamWorkshopTab({
     const [steamUser, setSteamUser] = React.useState("");
     const [steamPass, setSteamPass] = React.useState("");
     const [steamGuard, setSteamGuard] = React.useState("");
+    const [qrState, setQrState] = React.useState<DepotQrState | null>(null);
     const loadedOnceRef = React.useRef(false);
     const searchReqSeq = React.useRef(0);
 
@@ -1170,6 +1417,23 @@ export function SteamWorkshopTab({
     React.useEffect(() => {
         void refreshSteamCmdInfo();
     }, []);
+
+    React.useEffect(() => {
+        if (!qrState || (qrState.status !== "starting" && qrState.status !== "qr_ready")) return;
+        const timer = window.setInterval(() => {
+            if (!Native?.getSteamWorkshopQrLoginStatus) return;
+            void Native.getSteamWorkshopQrLoginStatus().then(next => {
+                if (!next) return;
+                setQrState(next);
+                if (next.status === "authenticated") {
+                    setShowSteamCmdAuth(false);
+                    void refreshSteamCmdInfo();
+                    showToast({ text: next.message || t("Steam QR signed in!", "\u0110\u0103ng nh\u1EADp QR Steam th\u00E0nh c\u00F4ng!"), variant: "success" });
+                }
+            }).catch(() => {});
+        }, 1200);
+        return () => window.clearInterval(timer);
+    }, [qrState?.status, refreshSteamCmdInfo, t]);
 
     const runSearch = React.useCallback(async (targetPage = page, targetSort = sort, targetTag = wsTag, targetQuery = query) => {
         const requestId = ++searchReqSeq.current;
@@ -1331,8 +1595,8 @@ export function SteamWorkshopTab({
                     </span>
                     <span className="vc-vw-we-sub">
                         {t(
-                            "Direct CDN items download inside Discord. For SteamPipe items without opening Steam, enable Headless SteamCMD below.",
-                            "Item CDN t\u1EA3i th\u1EB3ng trong Discord. \u0110\u1EC3 t\u1EA3i item SteamPipe m\u00E0 kh\u00F4ng c\u1EA7n m\u1EDF app Steam, h\u00E3y d\u00F9ng Headless SteamCMD b\u00EAn d\u01B0\u1EDBi."
+                            "Direct CDN items download instantly. For SteamPipe items without Steam open (Win/macOS/Linux), enable DepotDownloader + QR login below.",
+                            "Item CDN t\u1EA3i tr\u1EF1c ti\u1EBFp. V\u1EDBi item SteamPipe kh\u00F4ng c\u1EA7n m\u1EDF app Steam (Win/macOS/Linux), h\u00E3y b\u1EADt DepotDownloader & Qu\u00E9t m\u00E3 QR b\u00EAn d\u01B0\u1EDBi."
                         )}
                     </span>
                 </div>
@@ -1349,24 +1613,24 @@ export function SteamWorkshopTab({
                                     setSteamCmdInfo(res);
                                     if (res?.ok && res.installed) {
                                         setShowSteamCmdAuth(true);
-                                        showToast({ text: t("Headless SteamCMD ready!", "Headless SteamCMD \u0111\u00E3 s\u1EB5n s\u00E0ng!"), variant: "success" });
+                                        showToast({ text: t("DepotDownloader ready!", "DepotDownloader \u0111\u00E3 s\u1EB5n s\u00E0ng!"), variant: "success" });
                                     } else {
                                         showToast({ text: res?.error || t("Setup failed", "C\u00E0i \u0111\u1EB7t th\u1EA5t b\u1EA1i"), variant: "critical" });
                                     }
                                 }).finally(() => setSteamCmdBusy(false));
                             }}
                         >
-                            {steamCmdBusy ? t("Installing SteamCMD...", "\u0110ang t\u1EA3i SteamCMD...") : t("Setup No-Steam Engine", "C\u00E0i T\u1EA3i Ng\u1EA7m (No-Steam)")}
+                            {steamCmdBusy ? t("Downloading Engine...", "\u0110ang t\u1EA3i DepotDownloader...") : t("Setup Cross-OS Downloader", "C\u00E0i B\u1ED9 T\u1EA3i Workshop")}
                         </Button>
                     ) : (
                         <>
                             <span className="vc-vw-chip">
                                 {steamCmdInfo.hasCachedLogin
-                                    ? `${t("Headless SteamCMD", "SteamCMD Ng\u1EA7m")}: ${steamCmdInfo.cachedUser}`
-                                    : t("SteamCMD: Ready (Click Sign In for App 431960)", "SteamCMD: S\u1EB5n s\u00E0ng (C\u1EA7n \u0111\u0103ng nh\u1EADp 1 l\u1EA7n)")}
+                                    ? `${steamCmdInfo.backend === "steamcmd" ? "SteamCMD" : "DepotDownloader"}: ${steamCmdInfo.cachedUser}`
+                                    : t("Engine Ready (Sign In / QR 1x)", "S\u1EB5n s\u00E0ng (Qu\u00E9t QR / \u0110\u0103ng nh\u1EADp 1 l\u1EA7n)")}
                             </span>
                             <Button variant="secondary" size="xs" onClick={() => setShowSteamCmdAuth(v => !v)}>
-                                {steamCmdInfo.hasCachedLogin ? t("Account", "T\u00E0i kho\u1EA3n") : t("Sign In (1x)", "\u0110\u0103ng Nh\u1EADp (1 l\u1EA7n)")}
+                                {steamCmdInfo.hasCachedLogin ? t("Account", "T\u00E0i kho\u1EA3n") : t("Sign In / QR", "\u0110\u0103ng Nh\u1EADp / QR")}
                             </Button>
                         </>
                     )}
@@ -1377,26 +1641,60 @@ export function SteamWorkshopTab({
                 <div className="vc-vw-setting-card">
                     <div className="vc-vw-setting-head">
                         <span className="vc-vw-setting-title">
-                            {t("Headless SteamCMD Session (No Steam Window Needed)", "Phi\u00EAn SteamCMD Ch\u1EA1y \u1EA8n (Kh\u00F4ng C\u1EA7n M\u1EDF Steam)")}
+                            {t("Steam Workshop Session (QR or Account)", "Phi\u00EAn \u0110\u0103ng Nh\u1EADp Workshop (Qu\u00E9t QR ho\u1EB7c T\u00E0i Kho\u1EA3n)")}
                         </span>
-                        {steamCmdInfo?.hasCachedLogin && (
-                            <Button
-                                variant="dangerSecondary"
-                                size="xs"
-                                disabled={steamCmdBusy}
-                                onClick={() => {
-                                    if (!Native?.logoutSteamCmd) return;
-                                    setSteamCmdBusy(true);
-                                    void Native.logoutSteamCmd().then(res => {
-                                        setSteamCmdInfo(res);
-                                        showToast({ text: t("Cleared cached SteamCMD session", "\u0110\u00E3 x\u00F3a phi\u00EAn SteamCMD"), variant: "default" });
-                                    }).finally(() => setSteamCmdBusy(false));
-                                }}
-                            >
-                                {t("Sign Out", "\u0110\u0103ng Xu\u1EA5t")}
-                            </Button>
-                        )}
+                        <div className="vc-vw-actions">
+                            {Native?.startSteamWorkshopQrLogin && (
+                                <Button
+                                    variant="secondary"
+                                    size="xs"
+                                    disabled={steamCmdBusy}
+                                    onClick={() => {
+                                        if (qrState?.status === "qr_ready" || qrState?.status === "starting") {
+                                            void Native?.cancelSteamWorkshopQrLogin?.().then(setQrState);
+                                        } else {
+                                            void Native?.startSteamWorkshopQrLogin?.().then(setQrState);
+                                        }
+                                    }}
+                                >
+                                    {qrState?.status === "qr_ready" || qrState?.status === "starting"
+                                        ? t("Cancel QR", "H\u1EE7y QR")
+                                        : t("Sign In via Steam QR", "Qu\u00E9t M\u00E3 QR Steam")}
+                                </Button>
+                            )}
+                            {steamCmdInfo?.hasCachedLogin && (
+                                <Button
+                                    variant="dangerSecondary"
+                                    size="xs"
+                                    disabled={steamCmdBusy}
+                                    onClick={() => {
+                                        if (!Native?.logoutSteamCmd) return;
+                                        setSteamCmdBusy(true);
+                                        void Native.logoutSteamCmd().then(res => {
+                                            setSteamCmdInfo(res);
+                                            showToast({ text: t("Cleared cached Steam session", "\u0110\u00E3 x\u00F3a phi\u00EAn \u0111\u0103ng nh\u1EADp Steam"), variant: "default" });
+                                        }).finally(() => setSteamCmdBusy(false));
+                                    }}
+                                >
+                                    {t("Sign Out", "\u0110\u0103ng Xu\u1EA5t")}
+                                </Button>
+                            )}
+                        </div>
                     </div>
+                    {qrState && (qrState.status === "starting" || qrState.status === "qr_ready" || qrState.status === "error") && (
+                        <div className="vc-vw-qr-wrap">
+                            {qrState.qrLines.length > 0 ? (
+                                <pre className="vc-vw-qr-box">{qrState.qrLines.join("\n")}</pre>
+                            ) : (
+                                <span className="vc-vw-setting-desc">{qrState.error || qrState.message}</span>
+                            )}
+                            <span className="vc-vw-setting-desc">
+                                {qrState.status === "qr_ready"
+                                    ? t("Open Steam Mobile App -> Guard -> Scan QR Code above.", "M\u1EDF app Steam tr\u00EAn \u0111i\u1EC7n tho\u1EA1i -> Guard -> Qu\u00E9t m\u00E3 QR \u1EDF tr\u00EAn.")
+                                    : (qrState.error || qrState.message)}
+                            </span>
+                        </div>
+                    )}
                     <span className="vc-vw-setting-desc">
                         {t(
                             "Password is never stored by Discord; Valve steamcmd.exe saves an encrypted token once in config.vdf so future downloads run silently without opening Steam.",

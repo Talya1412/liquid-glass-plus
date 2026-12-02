@@ -198,6 +198,7 @@ export const settings = definePluginSettings({
     },
     lightVideoUrl: {
         type: OptionType.STRING,
+        hidden: true,
         description: "Optional separate video URL when Discord is in Light theme (leave empty to reuse main video)",
         default: "",
         onChange: () => {
@@ -206,8 +207,44 @@ export const settings = definePluginSettings({
             hooks.apply();
         }
     },
+    performanceProfile: {
+        type: OptionType.SELECT,
+        description: "Unified GPU / Graphics preset (auto-tunes WebGL FPS, resolution scale, particles & shaders)",
+        options: [
+            { label: "Eco (15 FPS - Lowest GPU/Battery)", value: "performance" },
+            { label: "Balanced (30 FPS - Smooth & Cool, Recommended)", value: "balanced", default: true },
+            { label: "Ultra (60 FPS - Full Resolution & Effects)", value: "ultra" },
+            { label: "Custom (Keep Advanced Sliders)", value: "custom" }
+        ],
+        onChange: () => {
+            const p = settings.store.performanceProfile;
+            if (p === "performance" || p === "balanced" || p === "ultra") {
+                applyWebGlProfile(p);
+                scheduleSceneFrameSync();
+                hooks.syncGlassMaterialVars();
+                hooks.notifyUi();
+            }
+        }
+    },
+    motionPreset: {
+        type: OptionType.SELECT,
+        description: "Unified Motion & Glass Optical FX preset (parallax, cursor ripples, trails & edge refraction)",
+        options: [
+            { label: "Off (Static Crisp Glass)", value: "off" },
+            { label: "Minimal (Click Ripples Only)", value: "minimal" },
+            { label: "Prism (Subtle Parallax + Optical Ripples, Recommended)", value: "prism", default: true },
+            { label: "Vivid (Full Parallax + Comet Trail + WASM SDF Lens)", value: "vivid" }
+        ],
+        onChange: () => {
+            const m = settings.store.motionPreset;
+            if (m === "off" || m === "minimal" || m === "prism" || m === "vivid") {
+                applyMotionPreset(m);
+            }
+        }
+    },
     brightness: {
         type: OptionType.SLIDER,
+        hidden: true,
         description: "Video brightness (lower values improve text legibility over glass)",
         markers: [0.25, 0.4, 0.55, 0.7, 0.85, 1.0, 1.15],
         default: 0.7,
@@ -216,6 +253,7 @@ export const settings = definePluginSettings({
     },
     contrast: {
         type: OptionType.SLIDER,
+        hidden: true,
         description: "Video contrast",
         markers: [0.75, 0.9, 1.0, 1.1, 1.25, 1.4],
         default: 1.0,
@@ -224,6 +262,7 @@ export const settings = definePluginSettings({
     },
     saturate: {
         type: OptionType.SLIDER,
+        hidden: true,
         description: "Video color saturation (0 = monochrome, 1.05 = natural vivid)",
         markers: [0, 0.5, 0.85, 1.05, 1.3, 1.6],
         default: 1.05,
@@ -232,6 +271,7 @@ export const settings = definePluginSettings({
     },
     hueRotate: {
         type: OptionType.SLIDER,
+        hidden: true,
         description: "Hue shift (0 to 360 deg) to harmonize with your accent color",
         markers: [0, 60, 120, 180, 240, 300, 360],
         default: 0,
@@ -240,6 +280,7 @@ export const settings = definePluginSettings({
     },
     blur: {
         type: OptionType.SLIDER,
+        hidden: true,
         description: "Pre-blur on the video (px) for a softer ambient backdrop",
         markers: [0, 2, 4, 8, 12, 16, 20],
         default: 0,
@@ -248,6 +289,7 @@ export const settings = definePluginSettings({
     },
     videoOpacity: {
         type: OptionType.SLIDER,
+        hidden: true,
         description: "Video layer opacity (lower values blend the static wallpaper underneath)",
         markers: [0.2, 0.4, 0.6, 0.8, 1.0],
         default: 1.0,
@@ -256,6 +298,7 @@ export const settings = definePluginSettings({
     },
     tintOpacity: {
         type: OptionType.SLIDER,
+        hidden: true,
         description: "Adaptive dark/light scrim over the video for extra readability",
         markers: [0, 0.1, 0.2, 0.35, 0.5, 0.6],
         default: 0,
@@ -264,6 +307,7 @@ export const settings = definePluginSettings({
     },
     vignette: {
         type: OptionType.SLIDER,
+        hidden: true,
         description: "Subtle radial vignette around screen edges so sidebars and dock pop",
         markers: [0, 0.12, 0.24, 0.36, 0.5, 0.65],
         default: 0.18,
@@ -272,6 +316,7 @@ export const settings = definePluginSettings({
     },
     playbackRate: {
         type: OptionType.SLIDER,
+        hidden: true,
         description: "Playback speed (0.5x to 0.8x creates a calm ambient slow-motion loop)",
         markers: [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0],
         default: 1.0,
@@ -280,6 +325,7 @@ export const settings = definePluginSettings({
     },
     wallpaperVolume: {
         type: OptionType.SLIDER,
+        hidden: true,
         description: "Background wallpaper audio volume (0 = muted default)",
         markers: [0, 0.15, 0.35, 0.6, 1.0],
         default: 0,
@@ -288,6 +334,7 @@ export const settings = definePluginSettings({
     },
     scale: {
         type: OptionType.SLIDER,
+        hidden: true,
         description: "Zoom / overscan crop (useful for hiding black bars or corner watermarks)",
         markers: [1.0, 1.05, 1.1, 1.15, 1.25],
         default: 1.0,
@@ -296,12 +343,14 @@ export const settings = definePluginSettings({
     },
     mirror: {
         type: OptionType.BOOLEAN,
+        hidden: true,
         description: "Mirror video horizontally (useful to position focal subjects away from sidebars)",
         default: false,
         onChange: scheduleApply
     },
     fitMode: {
         type: OptionType.SELECT,
+        hidden: true,
         description: "How the video fills the Discord window",
         options: [
             { label: "Cover - Full Screen (Recommended)", value: "cover", default: true },
@@ -312,6 +361,7 @@ export const settings = definePluginSettings({
     },
     objectPosition: {
         type: OptionType.SELECT,
+        hidden: true,
         description: "Focal alignment when cropping with Cover fit mode",
         options: [
             { label: "Center", value: "center", default: true },
@@ -324,36 +374,42 @@ export const settings = definePluginSettings({
     },
     fadeTransition: {
         type: OptionType.BOOLEAN,
+        hidden: true,
         description: "Smoothly fade in the video over the static wallpaper once buffered",
         default: true,
         onChange: () => hooks.apply()
     },
     pauseWhenUnfocused: {
         type: OptionType.BOOLEAN,
+        hidden: true,
         description: "Automatically pause video playback when Discord is unfocused or minimized",
         default: true,
         onChange: () => hooks.updatePlaybackState()
     },
     pauseDuringFullscreen: {
         type: OptionType.BOOLEAN,
+        hidden: true,
         description: "Automatically pause background video when watching a fullscreen stream or video",
         default: true,
         onChange: () => hooks.updatePlaybackState()
     },
     pauseDuringStreamerMode: {
         type: OptionType.BOOLEAN,
+        hidden: true,
         description: "Automatically pause background wallpaper when Discord Streamer Mode is active",
         default: false,
         onChange: () => hooks.updatePlaybackState()
     },
     respectReducedMotion: {
         type: OptionType.BOOLEAN,
+        hidden: true,
         description: "Pause video playback when Discord or OS Reduce Motion is enabled",
         default: true,
         onChange: () => hooks.updatePlaybackState()
     },
     paused: {
         type: OptionType.BOOLEAN,
+        hidden: true,
         description: "Manually pause the video wallpaper",
         default: false,
         onChange: () => hooks.updatePlaybackState()
@@ -371,6 +427,7 @@ export const settings = definePluginSettings({
     },
     weAllowScenePreview: {
         type: OptionType.BOOLEAN,
+        hidden: true,
         description: "Allow syncing Scene / Web Wallpaper Engine wallpapers (real-time WebGL engine or preview fallback)",
         default: true,
         onChange: () => {
@@ -379,6 +436,7 @@ export const settings = definePluginSettings({
     },
     weSceneMode: {
         type: OptionType.SELECT,
+        hidden: true,
         description: "How Shader / Interactive Scene wallpapers are rendered inside Discord",
         options: [
             { label: "Live WebGL - Interactive Shaders & Motion (Recommended)", value: "webgl", default: true },
@@ -392,21 +450,23 @@ export const settings = definePluginSettings({
     },
     webglFps: {
         type: OptionType.SELECT,
+        hidden: true,
         description: "Frame rate limit for Live WebGL & Web wallpapers (lower FPS reduces GPU load)",
         options: [
-            { label: "60 FPS (Smooth)", value: 60, default: true },
-            { label: "30 FPS (Balanced GPU)", value: 30 },
+            { label: "60 FPS (Smooth)", value: 60 },
+            { label: "30 FPS (Balanced GPU)", value: 30, default: true },
             { label: "15 FPS (Power Saver)", value: 15 }
         ],
         onChange: scheduleSceneFrameSync
     },
     webglRenderScale: {
         type: OptionType.SELECT,
+        hidden: true,
         description: "Internal rendering scale (DPR) for Live WebGL Scene wallpapers",
         options: [
-            { label: "Auto (Display DPR)", value: 0, default: true },
+            { label: "Auto (Display DPR)", value: 0 },
             { label: "1.0x (Standard HD)", value: 1 },
-            { label: "0.75x (Eco Performance)", value: 0.75 },
+            { label: "0.75x (Eco Performance)", value: 0.75, default: true },
             { label: "1.5x (Sharp HiDPI)", value: 1.5 },
             { label: "2.0x (Ultra Crisp)", value: 2 }
         ],
@@ -414,21 +474,23 @@ export const settings = definePluginSettings({
     },
     webglVideoTexScale: {
         type: OptionType.SELECT,
+        hidden: true,
         description: "Resolution scale for embedded video textures inside WebGL Scene wallpapers",
         options: [
-            { label: "Auto (Adaptive)", value: 0, default: true },
+            { label: "Auto (Adaptive)", value: 0 },
             { label: "1.0x (Original Quality)", value: 1 },
-            { label: "0.75x (Balanced VRAM)", value: 0.75 },
+            { label: "0.75x (Balanced VRAM)", value: 0.75, default: true },
             { label: "0.5x (Half Resolution Eco)", value: 0.5 }
         ],
         onChange: scheduleSceneFrameSync
     },
     webglParticles: {
         type: OptionType.SELECT,
+        hidden: true,
         description: "Particle density for Live WebGL Scene wallpapers (snow, embers, bokeh)",
         options: [
-            { label: "High (Original)", value: "high", default: true },
-            { label: "Medium", value: "medium" },
+            { label: "High (Original)", value: "high" },
+            { label: "Medium", value: "medium", default: true },
             { label: "Low", value: "low" },
             { label: "Off", value: "off" }
         ],
@@ -436,10 +498,11 @@ export const settings = definePluginSettings({
     },
     webglPostProcessing: {
         type: OptionType.SELECT,
+        hidden: true,
         description: "Bloom & post-processing shader quality for Live WebGL Scene wallpapers",
         options: [
-            { label: "High (Full Effects)", value: "high", default: true },
-            { label: "Medium", value: "medium" },
+            { label: "High (Full Effects)", value: "high" },
+            { label: "Medium", value: "medium", default: true },
             { label: "Low", value: "low" },
             { label: "Off (Fastest)", value: "off" }
         ],
@@ -447,6 +510,7 @@ export const settings = definePluginSettings({
     },
     webglAntiAliasing: {
         type: OptionType.SELECT,
+        hidden: true,
         description: "Anti-aliasing mode for Live WebGL Scene wallpapers",
         options: [
             { label: "Off (Fastest)", value: "off", default: true },
@@ -457,6 +521,7 @@ export const settings = definePluginSettings({
     },
     weSyncAccentColor: {
         type: OptionType.BOOLEAN,
+        hidden: true,
         description: "Sync Liquid Glass+ accent color (--lg-accent) from each wallpaper's WE schemecolor",
         default: true,
         onChange: () => hooks.syncDynamicAccent()
@@ -489,16 +554,19 @@ export const settings = definePluginSettings({
     },
     weRotationShuffle: {
         type: OptionType.BOOLEAN,
+        hidden: true,
         description: "Pick random non-repeating wallpapers when auto-rotating",
         default: true
     },
     weRotationFavoritesOnly: {
         type: OptionType.BOOLEAN,
+        hidden: true,
         description: "Rotate only across starred Wallpaper Engine favorites (when available)",
         default: false
     },
     parallaxDepth: {
         type: OptionType.SLIDER,
+        hidden: true,
         description: "Subtle 3D mouse-driven depth parallax for background wallpapers (0 = off, best GPU performance)",
         markers: [0, 0.5, 1.0, 1.5, 2.5, 3.5],
         default: 0,
@@ -510,6 +578,7 @@ export const settings = definePluginSettings({
     },
     cursorFx: {
         type: OptionType.SELECT,
+        hidden: true,
         description: "Optical cursor feedback overlay over Discord",
         options: [
             { label: "Optical Click Ripple", value: "ripple", default: true },
@@ -524,11 +593,13 @@ export const settings = definePluginSettings({
     },
     liveUiGuard: {
         type: OptionType.BOOLEAN,
+        hidden: true,
         description: "Auto-throttle WebGL scene FPS briefly during Discord main-thread stalls or fast scrolling",
         default: true
     },
     dominantAccentFallback: {
         type: OptionType.BOOLEAN,
+        hidden: true,
         description: "Extract vibrant Liquid Glass accent color via Rust WASM from wallpaper frames when WE schemecolor is missing",
         default: true,
         onChange: () => hooks.syncDynamicAccent()
@@ -554,12 +625,14 @@ export const settings = definePluginSettings({
     },
     customGlassAccent: {
         type: OptionType.STRING,
+        hidden: true,
         description: "Custom Liquid Glass+ accent color in #RRGGBB format",
         default: "#0071e3",
         onChange: () => hooks.syncDynamicAccent()
     },
     glassPanelGap: {
         type: OptionType.SLIDER,
+        hidden: true,
         description: "Liquid Glass+ spacing between floating panels in pixels",
         markers: [0, 4, 6, 9, 12, 16],
         default: 9,
@@ -568,6 +641,7 @@ export const settings = definePluginSettings({
     },
     glassPanelCorners: {
         type: OptionType.SLIDER,
+        hidden: true,
         description: "Liquid Glass+ corner radius for floating panels in pixels",
         markers: [8, 12, 16, 20, 22, 26, 30],
         default: 22,
@@ -576,6 +650,7 @@ export const settings = definePluginSettings({
     },
     enableSdfRefraction: {
         type: OptionType.BOOLEAN,
+        hidden: true,
         description: "Enable Rust WASM SVG edge-refraction lenses on glass pills and menus (disabling greatly improves GPU performance)",
         default: false,
         onChange: () => {
@@ -588,11 +663,13 @@ export const settings = definePluginSettings({
     },
     enableClickRipple: {
         type: OptionType.BOOLEAN,
+        hidden: true,
         description: "Show a tactile chromatic shockwave ripple on Discord UI & Control Deck clicks",
         default: true
     },
     weMonitor: {
         type: OptionType.STRING,
+        hidden: true,
         description: "Target Wallpaper Engine monitor ID (leave as 'auto' or set e.g. Monitor0, Monitor1)",
         default: "auto"
     },
@@ -603,11 +680,13 @@ export const settings = definePluginSettings({
     },
     extraScanPaths: {
         type: OptionType.STRING,
+        hidden: true,
         description: "Optional extra folders or media files to scan (separated by ';' or newline)",
         default: ""
     },
     crawlAllUserPaths: {
         type: OptionType.BOOLEAN,
+        hidden: true,
         description: "Crawl all standard user folders (Videos, Pictures, Downloads, Desktop, OneDrive, Lively/Sucrose) for loose videos & images",
         default: false
     },
@@ -641,31 +720,77 @@ export const settings = definePluginSettings({
     },
     autoInstallUpdates: {
         type: OptionType.BOOLEAN,
+        hidden: true,
         description: "Automatically download, rebuild Equicord, and restart Discord when a new update is found",
         default: false
     },
     equicordDir: {
         type: OptionType.STRING,
-        description: "Optional path to local Equicord repository folder for 1-click self-update rebuilds (auto-detected if blank)",
+        description: "Optional path to local Equicord/Vencord repository folder for 1-click self-update rebuilds (auto-detected if blank)",
         default: ""
     }
 });
 
 export type WebGlProfile = "performance" | "balanced" | "ultra";
+export type MotionPreset = "off" | "minimal" | "prism" | "vivid";
 
 export function applyWebGlProfile(profile: WebGlProfile) {
     const values = {
-        performance: { fps: 15, renderScale: 0.75, videoTexScale: 0.5, particles: "low", postProcessing: "off", antiAliasing: "off" },
-        balanced: { fps: 30, renderScale: 0.75, videoTexScale: 0.75, particles: "medium", postProcessing: "medium", antiAliasing: "fxaa" },
-        ultra: { fps: 60, renderScale: 1.5, videoTexScale: 1, particles: "high", postProcessing: "high", antiAliasing: "msaa2" }
+        performance: { fps: 15, renderScale: 0.75, videoTexScale: 0.5, particles: "low", postProcessing: "off", antiAliasing: "off", sdf: false },
+        balanced: { fps: 30, renderScale: 0.75, videoTexScale: 0.75, particles: "medium", postProcessing: "medium", antiAliasing: "fxaa", sdf: false },
+        ultra: { fps: 60, renderScale: 1.5, videoTexScale: 1, particles: "high", postProcessing: "high", antiAliasing: "msaa2", sdf: true }
     } as const;
     const value = values[profile];
+    settings.store.performanceProfile = profile;
     settings.store.webglFps = value.fps;
     settings.store.webglRenderScale = value.renderScale;
     settings.store.webglVideoTexScale = value.videoTexScale;
     settings.store.webglParticles = value.particles;
     settings.store.webglPostProcessing = value.postProcessing;
     settings.store.webglAntiAliasing = value.antiAliasing;
+    settings.store.enableSdfRefraction = value.sdf;
+    if (value.sdf) void hooks.ensureSdfSvgLenses();
+    else hooks.removeSdfSvgLenses();
+}
+
+export function applyMotionPreset(preset: MotionPreset) {
+    settings.store.motionPreset = preset;
+    if (preset === "off") {
+        settings.store.parallaxDepth = 0;
+        settings.store.cursorFx = "off";
+        settings.store.enableClickRipple = false;
+        settings.store.enableSdfRefraction = false;
+        settings.store.fadeTransition = false;
+        hooks.resetParallax();
+        hooks.clearFxTrail();
+        hooks.removeSdfSvgLenses();
+    } else if (preset === "minimal") {
+        settings.store.parallaxDepth = 0;
+        settings.store.cursorFx = "ripple";
+        settings.store.enableClickRipple = true;
+        settings.store.enableSdfRefraction = false;
+        settings.store.fadeTransition = true;
+        hooks.resetParallax();
+        hooks.clearFxTrail();
+        hooks.removeSdfSvgLenses();
+    } else if (preset === "prism") {
+        settings.store.parallaxDepth = 0.8;
+        settings.store.cursorFx = "ripple";
+        settings.store.enableClickRipple = true;
+        settings.store.enableSdfRefraction = false;
+        settings.store.fadeTransition = true;
+        hooks.clearFxTrail();
+        hooks.removeSdfSvgLenses();
+    } else {
+        settings.store.parallaxDepth = 1.6;
+        settings.store.cursorFx = "both";
+        settings.store.enableClickRipple = true;
+        settings.store.enableSdfRefraction = true;
+        settings.store.fadeTransition = true;
+        void hooks.ensureSdfSvgLenses();
+    }
+    scheduleApply();
+    hooks.notifyUi();
 }
 
 setUiLangResolver(() => settings.store.uiLanguage || "auto");

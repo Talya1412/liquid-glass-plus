@@ -22,7 +22,7 @@ jobs:
               pathlib.Path("plugins/VideoWallpaper"),
               pathlib.Path("scripts"),
           ]
-          exts = {".ts", ".tsx", ".js", ".rs", ".ps1", ".css", ".html", ".toml"}
+          exts = {".ts", ".tsx", ".js", ".rs", ".ps1", ".sh", ".css", ".html", ".toml"}
           bad = []
           for r in roots:
               for p in r.rglob("*"):
@@ -37,18 +37,29 @@ jobs:
           print("All checked plugin/script files are clean ASCII.")
           PY
 
-      - name: Check Theme CSS Brace Balance
+      - name: Check Shell Installer Syntax
+        shell: bash
+        run: bash -n scripts/install.sh
+
+      - name: Check Theme CSS Brace Balance & Sync
         shell: bash
         run: |
           python3 - <<'PY'
           import pathlib, sys
-          for p in sorted(pathlib.Path("themes").glob("*.css")):
+          themes = sorted(pathlib.Path("themes").glob("*.css"))
+          contents = {}
+          for p in themes:
               text = p.read_text(encoding="utf-8")
+              contents[p.name] = text
               opens = text.count("{")
               closes = text.count("}")
               print(f"{p}: {{={opens} }}={closes}")
               if opens != closes or opens == 0:
                   sys.exit(1)
+          if contents.get("LiquidGlass-Plus.theme.css") != contents.get("QuickCSS-Snippet.css"):
+              print("Theme sync mismatch between LiquidGlass-Plus.theme.css and QuickCSS-Snippet.css")
+              sys.exit(1)
+          print("Theme brace balance & QuickCSS sync verified.")
           PY
 
       - name: Install Rust Toolchain & wasm32 Target
@@ -59,6 +70,10 @@ jobs:
       - name: Check Rust WASM Texture Decoder Crate
         working-directory: plugins/VideoWallpaper/rust-wasm
         run: cargo check --target wasm32-unknown-unknown --release
+
+      - name: Check Rust Linux Audio Sidecar Crate
+        working-directory: plugins/VideoWallpaper/rust-audio
+        run: cargo check --release
 
       - name: Check Rust Windows Audio Sidecar Crate (x86_64-pc-windows-gnu)
         working-directory: plugins/VideoWallpaper/rust-audio

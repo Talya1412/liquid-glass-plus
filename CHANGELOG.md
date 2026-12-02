@@ -1,5 +1,22 @@
 # Changelog
 
+## v3.2.0 — Cross-OS & Cross-Client Engine, Custom Discord Splash Studio, DepotDownloader + QR Auth, Obsidian-Prism UI Redesign & Rust Core Upgrades
+- **Reliable Cross-Client Version Switcher (`updaterBridge.ts`, `clientPaths.ts`, `zipExtract.ts`)**:
+  - Replaced Windows PowerShell `Expand-Archive` with a zero-dependency cross-platform ZIP extractor (`zipExtract.ts`, `zlib.inflateRawSync` with central-directory & zip-slip safety), added clean plugin source swap + backup rollback (`rollbackPluginDir`) eliminating stale files when downgrading or upgrading across `v2.x`–`v3.x`, and verified synchronous `pnpm build` before relaunching Discord.
+  - Added auto-detection across **Equicord**, **Vencord**, **Vesktop**, **Equibop**, and **Legcord** on Windows, macOS, and Linux.
+- **Custom Discord Boot Splash Studio (`splashBridge.ts`, `vwStudioControls.tsx`, `themes/LiquidGlass-Plus.theme.css`)**:
+  - Added **Discord Splash Screen Customizer** with live preview, editable title/subtitle, 4 curated Obsidian-Prism/Liquid Glass+ splash themes (`Obsidian Prism`, `Liquid Aurora`, `Crimson Prism`, `Minimal Glass`), pure-Node ASAR repacker recomputing SHA-256 block integrity with automatic `.lg-backup` 1-click restore, Vesktop/Equibop splash config theming, and an in-app glass connecting curtain.
+- **Cross-Platform Workshop DepotDownloader + Steam QR Login (`depotDownloader.ts`, `workshopBridge.ts`, `weDiscovery.ts`)**:
+  - Adapted [`dsh-wallpaper-engine`](https://github.com/elysia395/dsh-wallpaper-engine) DepotDownloader 3.4.0 integration with pinned SHA-256 verification across Windows (`x64`/`arm64`), macOS (`x64`/`arm64`), and Linux (`x64`/`arm64`/`arm`), live **Steam Mobile QR Code** sign-in in UI, multi-tag filtering, and Linux (Native/Flatpak/Snap) + macOS Steam/media discovery.
+- **Obsidian-Prism Studio UI Redesign & Consolidated Presets (`vwSettings.ts`, `vwControlDeck.tsx`, `vwStudioControls.tsx`, `styles.css`)**:
+  - Consolidated 40+ fine-grained plugin settings behind unified **Performance (`Eco | Balanced | Ultra`)** and **Motion & Optical FX (`Static | Minimal | Prism | Vivid`)** presets + collapsible `<details>` studio accordions, OS/Client runtime badge strip, and native OS zero-copy local file picker (`pickLocalWallpaperFile`).
+  - Added synchronous `localStorage` cold-boot accent/theme prime (`primeColdBootSurface`) and `requestIdleCallback` startup staging for instant initial paint.
+- **Rust WASM & Cross-OS Audio Sidecar Upgrades (`rust-wasm/src/lib.rs`, `rust-audio/src/`)**:
+  - Enabled WASM `simd128` via `.cargo/config.toml`, added native Wasm `f32x4_sqrt` + flat-core interior fast-out in `wasm_generate_sdf_lens_rgba` (skipping inner pixels with zero displacement), and added `wasm_wcag_contrast_milli`.
+  - Refactored `rust-audio` into shared `DspPipeline` + Windows `WASAPI`, Linux **PipeWire/PulseAudio (`parec` / `pw-record` + `playerctl` MPRIS2)**, and macOS **`osascript`** backends with bounded HTTP worker concurrency.
+- **Cross-Platform Installers & Updated CI (`scripts/install.sh`, `scripts/install-plugin.ps1`, `.github/workflows/ci.yml`)**:
+  - Added `scripts/install.sh` for macOS & Linux, updated `install-plugin.ps1` for multi-client sync, and expanded CI to verify Linux + Windows Rust audio builds, shell syntax, and CSS theme sync.
+
 ## v3.1.0 — Smoothness Recovery, Freeze-Frame Unfocus Pause, Version Switcher, Headless SteamCMD & Smart Multi-Path Media Crawler
 - **Fix Unfocus Wallpaper Disappearing (`sceneRunner.js`, `vwStage.ts`, `vwMediaBridge.ts`)**:
   - When Windows/Discord loses focus (`pauseWhenUnfocused`), `sceneRunner.js` now captures a synchronous 2D freeze-frame `<canvas>` overlay right before calling `scene.pause()`, keeping the paused wallpaper crisp and **100% visible** on screen at `0%` WebGL GPU usage instead of letting Chromium clear the unpreserved WebGL swapchain to blank/transparent. Cold-boot paused scenes render an initial frame before freezing cleanly.

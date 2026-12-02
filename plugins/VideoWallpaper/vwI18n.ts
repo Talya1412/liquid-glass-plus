@@ -39,6 +39,18 @@ function getViSettings(): ViSettingDefs {
     return viSettingsCache || (viSettingsCache = {
     videoUrl: { d: "Link video l\u1EB7p (mp4/webm/ogg) d\u00F9ng cho ch\u1EBF \u0111\u1ED9 T\u1ED1i v\u00E0 l\u00E0m d\u1EF1 ph\u00F2ng" },
     lightVideoUrl: { d: "Link video ri\u00EAng khi Discord \u1EDF giao di\u1EC7n S\u00E1ng (\u0111\u1EC3 tr\u1ED1ng s\u1EBD d\u00F9ng chung video ch\u00EDnh)" },
+    performanceProfile: { d: "C\u1EA5u h\u00ECnh \u0111\u1ED3 h\u1ECDa / GPU h\u1EE3p nh\u1EA5t (t\u1EF1 \u0111\u1ED3ng ch\u1EC9nh FPS, \u0111\u1ED9 ph\u00E2n gi\u1EA3i WebGL, h\u1EA1t & shader)", o: {
+        "performance": "Ti\u1EBFt ki\u1EC7m (15 FPS - Nh\u1EB9 GPU/Pin nh\u1EA5t)",
+        "balanced": "C\u00E2n b\u1EB1ng (30 FPS - M\u01B0\u1EE3t v\u00E0 M\u00E1t, Khuy\u00EAn d\u00F9ng)",
+        "ultra": "Si\u00EAu n\u00E9t (60 FPS - \u0110\u1ED9 ph\u00E2n gi\u1EA3i & hi\u1EC7u \u1EE9ng t\u1ED1i \u0111a)",
+        "custom": "T\u00F9y ch\u1EC9nh (Gi\u1EEF c\u00E1c thanh tr\u01B0\u1EE3t n\u00E2ng cao)"
+    } },
+    motionPreset: { d: "Ch\u1EBF \u0111\u1ED9 Chuy\u1EC3n \u0111\u1ED9ng & Quang h\u1ECDc K\u00EDnh h\u1EE3p nh\u1EA5t (parallax, g\u1EE3n s\u00F3ng click, v\u1EC7t s\u00E1ng & kh\u00FAc x\u1EA1 SDF)", o: {
+        "off": "T\u1EAFt (K\u00EDnh t\u0129nh s\u1EAFc n\u00E9t)",
+        "minimal": "T\u1ED1i gi\u1EA3n (Ch\u1EC9 g\u1EE3n s\u00F3ng khi click)",
+        "prism": "Prism (Parallax nh\u1EB9 + g\u1EE3n s\u00F3ng quang h\u1ECDc, Khuy\u00EAn d\u00F9ng)",
+        "vivid": "R\u1EF1c r\u1EE1 (Parallax \u0111\u1EA7y \u0111\u1EE7 + V\u1EC7t sao ch\u1ED5i + Kh\u00FAc x\u1EA1 WASM SDF)"
+    } },
     brightness: { d: "\u0110\u1ED9 s\u00E1ng video (gi\u1EA3m xu\u1ED1ng gi\u00FAp ch\u1EEF tr\u00EAn k\u00EDnh d\u1EC5 \u0111\u1ECDc h\u01A1n)" },
     contrast: { d: "\u0110\u1ED9 t\u01B0\u01A1ng ph\u1EA3n video" },
     saturate: { d: "\u0110\u1ED9 \u0111\u1EADm m\u00E0u video (0 = \u0111en tr\u1EAFng, 1.05 = t\u01B0\u01A1i t\u1EF1 nhi\u00EAn)" },
@@ -162,7 +174,7 @@ function getViSettings(): ViSettingDefs {
     } },
     autoCheckUpdates: { d: "T\u1EF1 \u0111\u1ED9ng ki\u1EC3m tra b\u1EA3n c\u1EADp nh\u1EADt VideoWallpaper & Liquid Glass+ t\u1EEB GitHub khi kh\u1EDFi \u0111\u1ED9ng Discord" },
     autoInstallUpdates: { d: "T\u1EF1 \u0111\u1ED9ng t\u1EA3i v\u1EC1, build l\u1EA1i Equicord v\u00E0 kh\u1EDFi \u0111\u1ED9ng l\u1EA1i Discord ngay khi ph\u00E1t hi\u1EC7n c\u1EADp nh\u1EADt m\u1EDBi" },
-    equicordDir: { d: "\u0110\u01B0\u1EDDng d\u1EABn th\u01B0 m\u1EE5c Equicord tr\u00EAn m\u00E1y \u0111\u1EC3 auto-update build l\u1EA1i (\u0111\u1EC3 tr\u1ED1ng \u0111\u1EC3 t\u1EF1 d\u00F2)" }
+    equicordDir: { d: "\u0110\u01B0\u1EDDng d\u1EABn th\u01B0 m\u1EE5c m\u00E3 ngu\u1ED3n Equicord / Vencord tr\u00EAn m\u00E1y \u0111\u1EC3 auto-update build l\u1EA1i (\u0111\u1EC3 tr\u1ED1ng \u0111\u1EC3 t\u1EF1 d\u00F2)" }
     });
 }
 

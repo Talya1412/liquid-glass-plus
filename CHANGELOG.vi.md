@@ -2,6 +2,20 @@
 
 [English](CHANGELOG.md) • **Tiếng Việt**
 
+## v3.2.0 — Tương Thích Đa Hệ Điều Hành & Đa Client, Custom Màn Hình Khởi Động Discord, DepotDownloader + Quét QR, Thiết Kế Lại Studio & Nâng Cấp Lõi Rust
+- **Sửa Triệt Để Lỗi Đổi Phiên Bản & Hỗ Trợ Đa Client (`updaterBridge.ts`, `clientPaths.ts`, `zipExtract.ts`)**:
+  - Thay thế PowerShell `Expand-Archive` bằng bộ giải nén ZIP thuần Node (`zipExtract.ts`), dọn sạch file thừa giữa các phiên bản (`v2.x` <-> `v3.x`), sao lưu & tự rollback nếu build lỗi, và build đồng bộ `pnpm build` trước khi khởi động lại Discord.
+  - Tự động nhận diện **Equicord**, **Vencord**, **Vesktop**, **Equibop** và **Legcord** trên Windows, macOS và Linux.
+- **Tùy Biến Màn Hình Khởi Động Discord (`splashBridge.ts`, `vwStudioControls.tsx`, `themes/LiquidGlass-Plus.theme.css`)**:
+  - Ra mắt **Custom Discord Boot Splash Studio** với bản xem trước trực quan, 4 giao diện kính quang học (`Obsidian Prism`, `Liquid Aurora`, `Crimson Prism`, `Minimal Glass`), tiêu đề/phụ đề tùy chỉnh, đóng gói ASAR kèm tính lại checksum `SHA-256` & khôi phục 1-chạm `.lg-backup`, hỗ trợ thêm Vesktop/Equibop và màn hình chờ kính trong app.
+- **Steam Workshop Đa Nền Tảng (DepotDownloader + Đăng Nhập Mã QR Steam) (`depotDownloader.ts`, `workshopBridge.ts`, `weDiscovery.ts`)**:
+  - Tiếp thu kiến trúc từ [`dsh-wallpaper-engine`](https://github.com/elysia395/dsh-wallpaper-engine) với DepotDownloader 3.4.0 kiểm tra `SHA-256` cho Windows, macOS, Linux, hỗ trợ **Quét Mã QR Steam trên điện thoại**, lọc đa tag và tự quét Steam Native/Flatpak/Snap trên Linux & macOS.
+- **Thiết Kế Lại UI/UX Control Deck & Gộp Setting Gọn Gàng (`vwSettings.ts`, `vwControlDeck.tsx`, `vwStudioControls.tsx`, `styles.css`)**:
+  - Gộp hơn 40 tùy chọn rườm rà thành 2 bộ cấu hình thông minh **Hiệu Năng (`Eco | Balanced | Ultra`)** & **Chuyển Động (`Static | Minimal | Prism | Vivid`)** kết hợp khung accordion thu gọn theo phong cách [`obsidian-prism`](https://github.com/RMvdesi/obsidian-prism), thanh trạng thái OS/Client, bộ chọn file hệ điều hành zero-copy (`pickLocalWallpaperFile`), và nạp màu tức thì lúc khởi động (`primeColdBootSurface`).
+- **Nâng Cấp Lõi Rust WASM & Audio Sidecar Đa Nền Tảng (`rust-wasm/src/lib.rs`, `rust-audio/src/`)**:
+  - Bật `simd128` cho `wasm32`, bỏ qua vùng lõi phẳng trong `wasm_generate_sdf_lens_rgba` + dùng `f32x4_sqrt` phần cứng WASM và thêm `wasm_wcag_contrast_milli`.
+  - Tái cấu trúc `rust-audio` dùng chung `DspPipeline` cho Windows **WASAPI**, Linux **PipeWire/PulseAudio (`parec` / `pw-record` + `playerctl` MPRIS2)** và macOS **`osascript`**, giới hạn luồng HTTP đồng thời.
+
 ## v3.1.0 — Khôi Phục Độ Mượt, Giữ Hình Nền Đóng Băng Khi Mất Focus, Đổi Bất Kỳ Phiên Bản, Tải Workshop Không Cần Mở Steam & Cào Toàn Bộ Path User
 - **Sửa Lỗi Mất / Ẩn Hình Nền Khi Chuyển Cửa Sổ (`sceneRunner.js`, `vwStage.ts`, `vwMediaBridge.ts`)**:
   - Khi Windows/Discord mất focus (`pauseWhenUnfocused`), `sceneRunner.js` chụp tức thì khung hình WebGL hiện tại lên lớp `<canvas>` đóng băng đồng bộ trước khi gọi `scene.pause()`, giữ hình nền hiển thị **100%** ở mức `0%` GPU thay vì để trình duyệt xóa trắng swapchain WebGL khi dừng vẽ.

@@ -539,6 +539,8 @@
     gap: 8px;
     max-height: 264px;
     overflow-y: auto;
+    overscroll-behavior: contain;
+    contain: layout paint;
     padding-right: 4px;
 }
 
@@ -552,6 +554,7 @@
     background: rgba(255, 255, 255, 0.04);
     border: 1px solid rgba(255, 255, 255, 0.09);
     min-width: 0;
+    contain: layout style;
 }
 
 .vc-vw-prop-row-col {
@@ -1127,6 +1130,8 @@ html.theme-light .vc-vw-hint-inline {
     pointer-events: none;
     z-index: 5;
     opacity: 0;
+    transform: translateZ(0);
+    will-change: opacity;
     background: radial-gradient(
         220px circle at var(--vw-px, 50%) var(--vw-py, 50%),
         rgba(255, 255, 255, 0.90) 0%,
@@ -1379,4 +1384,199 @@ html.reduce-motion .vc-vw-panel :is(.vc-vw-surface, .vc-vw-tab, .vc-vw-seg-btn, 
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+}
+
+/* Obsidian-Prism Runtime Strip, Collapsible Accordions, Splash Studio & Steam QR */
+.vc-vw-runtime-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 10px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.vc-vw-accordion {
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.035);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    padding: 4px 10px 10px;
+}
+
+.vc-vw-accordion-sum {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 4px;
+    cursor: pointer;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--header-primary);
+    list-style: none;
+    user-select: none;
+}
+
+.vc-vw-accordion-sum::-webkit-details-marker {
+    display: none;
+}
+
+.vc-vw-accordion-sum::after {
+    content: "+";
+    font-weight: 700;
+    opacity: 0.7;
+    margin-left: auto;
+}
+
+.vc-vw-accordion[open] .vc-vw-accordion-sum::after {
+    content: "-";
+}
+
+.vc-vw-splash-studio {
+    display: grid;
+    grid-template-columns: 168px minmax(0, 1fr);
+    gap: 14px;
+    align-items: stretch;
+    padding: 10px;
+    border-radius: 14px;
+    background: rgba(12, 15, 23, 0.45);
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+@media (max-width: 680px) {
+    .vc-vw-splash-studio {
+        grid-template-columns: 1fr;
+    }
+}
+
+.vc-vw-splash-preview {
+    position: relative;
+    overflow: hidden;
+    width: 100%;
+    min-height: 164px;
+    border-radius: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    padding: 12px 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.36);
+}
+
+.vc-vw-splash-orb {
+    position: absolute;
+    width: 110px;
+    height: 110px;
+    top: -24px;
+    left: -18px;
+    border-radius: 999px;
+    filter: blur(22px);
+    opacity: 0.85;
+    pointer-events: none;
+}
+
+.vc-vw-splash-pill {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.vc-vw-splash-gem {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    transform: rotate(45deg);
+}
+
+.vc-vw-splash-title {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #f3f6ff;
+}
+
+.vc-vw-splash-sub {
+    position: relative;
+    z-index: 1;
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: rgba(220, 230, 248, 0.72);
+    text-align: center;
+}
+
+.vc-vw-splash-dock {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    padding: 8px;
+    border-radius: 10px;
+    background: rgba(14, 17, 25, 0.58);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    text-align: center;
+}
+
+.vc-vw-splash-status {
+    display: block;
+    font-size: 10px;
+    font-weight: 600;
+    color: #f3f6ff;
+    margin-bottom: 5px;
+}
+
+.vc-vw-splash-bar {
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.14);
+    overflow: hidden;
+}
+
+.vc-vw-splash-fill {
+    width: 64%;
+    height: 100%;
+    border-radius: 999px;
+}
+
+.vc-vw-splash-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+
+.vc-vw-qr-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 10px;
+    border-radius: 12px;
+    background: rgba(8, 10, 16, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.vc-vw-qr-box {
+    margin: 0;
+    padding: 8px 10px;
+    background: #ffffff;
+    color: #0b0d12;
+    border-radius: 8px;
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    font-size: 7.5px;
+    line-height: 7.5px;
+    letter-spacing: 0;
+    white-space: pre;
+    overflow: auto;
+    max-width: 100%;
 }

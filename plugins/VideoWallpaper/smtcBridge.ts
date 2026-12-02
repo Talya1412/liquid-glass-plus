@@ -1,10 +1,13 @@
 /*
- * Equicord UserPlugin: VideoWallpaper (Windows SMTC Now-Playing Bridge)
+ * Equicord/Vencord UserPlugin: VideoWallpaper (Cross-OS Media Session Worker)
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { promisify } from "node:util";
 import type { SmtcMediaResult } from "./nativeTypes";
+
+const execFileAsync = promisify(execFile);
 
 const SMTC_EMPTY: SmtcMediaResult = {
     ok: true,
@@ -104,7 +107,94 @@ export function stopSmtcWorker() {
     }
 }
 
+async function queryLinuxMprisOnce(): Promise<SmtcMediaResult> {
+    if (Date.now() < smtcRetryAfter) return SMTC_EMPTY;
+    try {
+        const { stdout } = await execFileAsync(
+            "playerctl",
+            ["metadata", "--format", "{{status}}\n{{title}}\n{{artist}}\n{{album}}\n{{position}}\n{{mpris:length}}"],
+            { timeout: 1400 }
+        );
+        const lines = String(stdout || "").split(/\r?\n/);
+        const status = (lines[0] || "").trim().toLowerCase();
+        const title = (lines[1] || "").trim();
+        const artist = (lines[2] || "").trim();
+        const album = (lines[3] || "").trim();
+        const posUs = Number.parseFloat(lines[4] || "0") || 0;
+        const lenUs = Number.parseFloat(lines[5] || "0") || 0;
+        if (!title && !artist) return SMTC_EMPTY;
+        const playing = status === "playing";
+        return {
+            ok: true,
+            hasMedia: true,
+            playing,
+            state: playing ? 1 : 2,
+            title,
+            artist,
+            album,
+            position: posUs > 0 ? posUs / 1_000_000 : 0,
+            duration: lenUs > 0 ? lenUs / 1_000_000 : 0
+        };
+    } catch {
+        smtcRetryAfter = Date.now() + 2500;
+        return SMTC_EMPTY;
+    }
+}
+
+async function queryMacOsNowPlayingOnce(): Promise<SmtcMediaResult> {
+    if (Date.now() < smtcRetryAfter) return SMTC_EMPTY;
+    const script = [
+        'set out to ""',
+        'if application "Spotify" is running then',
+        '  tell application "Spotify"',
+        '    set st to (player state as string)',
+        '    if st is not "stopped" then',
+        '      set out to st & "\n" & (name of current track) & "\n" & (artist of current track) & "\n" & (album of current track) & "\n" & (player position as string) & "\n" & (((duration of current track) / 1000.0) as string)',
+        "    end if",
+        "  end tell",
+        'else if application "Music" is running then',
+        '  tell application "Music"',
+        '    set st to (player state as string)',
+        '    if st is not "stopped" then',
+        '      set out to st & "\n" & (name of current track) & "\n" & (artist of current track) & "\n" & (album of current track) & "\n" & (player position as string) & "\n" & ((duration of current track) as string)',
+        "    end if",
+        "  end tell",
+        "end if",
+        "return out"
+    ].join("\n");
+    try {
+        const { stdout } = await execFileAsync("osascript", ["-e", script], { timeout: 1600 });
+        const raw = String(stdout || "").trim();
+        if (!raw) return SMTC_EMPTY;
+        const lines = raw.split(/\r?\n/);
+        const status = (lines[0] || "").trim().toLowerCase();
+        const title = (lines[1] || "").trim();
+        const artist = (lines[2] || "").trim();
+        const album = (lines[3] || "").trim();
+        const position = Number.parseFloat(lines[4] || "0") || 0;
+        const duration = Number.parseFloat(lines[5] || "0") || 0;
+        if (!title && !artist) return SMTC_EMPTY;
+        const playing = status === "playing";
+        return {
+            ok: true,
+            hasMedia: true,
+            playing,
+            state: playing ? 1 : 2,
+            title,
+            artist,
+            album,
+            position,
+            duration
+        };
+    } catch {
+        smtcRetryAfter = Date.now() + 2500;
+        return SMTC_EMPTY;
+    }
+}
+
 function querySmtcWorkerOnce(): Promise<SmtcMediaResult> {
+    if (process.platform === "linux") return queryLinuxMprisOnce();
+    if (process.platform === "darwin") return queryMacOsNowPlayingOnce();
     if (process.platform !== "win32") return Promise.resolve(SMTC_EMPTY);
     if (Date.now() < smtcRetryAfter) return Promise.resolve(SMTC_EMPTY);
     if (!smtcShutdownHooked) {

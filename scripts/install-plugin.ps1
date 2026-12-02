@@ -40,16 +40,33 @@ New-Item -ItemType Directory -Force -Path $destPluginDir | Out-Null
 
 $markerDir = Join-Path $env:APPDATA 'Equicord\VideoWallpaper'
 New-Item -ItemType Directory -Force -Path $markerDir | Out-Null
-Set-Content -Path (Join-Path $markerDir 'equicord-dir.txt') -Value (Resolve-Path $EquicordDir).Path -Encoding UTF8
-
-# Sync LiquidGlass-Plus theme / QuickCSS when already installed on user's machine
-$srcTheme = Join-Path $repoRoot 'themes\LiquidGlass-Plus.theme.css'
-$dstTheme = Join-Path $env:APPDATA 'Equicord\themes\LiquidGlass-Plus.theme.css'
-if ((Test-Path $srcTheme) -and (Test-Path $dstTheme)) {
-    Copy-Item -Force $srcTheme $dstTheme
-    Write-Host "Updated installed theme: $dstTheme"
+$resolvedClientDir = (Resolve-Path $EquicordDir).Path
+Set-Content -Path (Join-Path $markerDir 'equicord-dir.txt') -Value $resolvedClientDir -Encoding UTF8
+Set-Content -Path (Join-Path $markerDir 'client-source-dir.txt') -Value $resolvedClientDir -Encoding UTF8
+foreach ($clientName in @('Vencord', 'vesktop', 'Equibop')) {
+    $clientRoot = Join-Path $env:APPDATA $clientName
+    if (Test-Path $clientRoot) {
+        $cDir = Join-Path $clientRoot 'VideoWallpaper'
+        New-Item -ItemType Directory -Force -Path $cDir | Out-Null
+        Set-Content -Path (Join-Path $cDir 'client-source-dir.txt') -Value $resolvedClientDir -Encoding UTF8
+    }
 }
+
+# Sync LiquidGlass-Plus theme / QuickCSS across installed Discord mod clients
+$srcTheme = Join-Path $repoRoot 'themes\LiquidGlass-Plus.theme.css'
 $srcQuick = Join-Path $repoRoot 'themes\QuickCSS-Snippet.css'
+foreach ($clientName in @('Equicord', 'Vencord', 'vesktop', 'Equibop', 'legcord', 'BetterDiscord')) {
+    $clientRoot = Join-Path $env:APPDATA $clientName
+    if ($clientName -eq 'Equicord' -or (Test-Path $clientRoot)) {
+        $themesDir = Join-Path $clientRoot 'themes'
+        $dstTheme = Join-Path $themesDir 'LiquidGlass-Plus.theme.css'
+        if ((Test-Path $srcTheme) -and (($clientName -eq 'Equicord') -or (Test-Path $dstTheme) -or (Test-Path $themesDir))) {
+            New-Item -ItemType Directory -Force -Path $themesDir | Out-Null
+            Copy-Item -Force $srcTheme $dstTheme
+            Write-Host "Updated installed theme: $dstTheme"
+        }
+    }
+}
 $dstQuick = Join-Path $env:APPDATA 'Equicord\settings\quickCss.css'
 if ((Test-Path $srcQuick) -and (Test-Path $dstQuick)) {
     $qHead = (Get-Content -Path $dstQuick -TotalCount 10 -ErrorAction SilentlyContinue) -join "`n"
@@ -59,6 +76,8 @@ if ((Test-Path $srcQuick) -and (Test-Path $dstQuick)) {
     }
 }
 
+# Clean stale top-level plugin files before copying new version
+Get-ChildItem -File $destPluginDir -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
 Get-ChildItem -File $srcPluginDir | ForEach-Object {
     Copy-Item -Force $_.FullName (Join-Path $destPluginDir $_.Name)
 }
@@ -69,11 +88,13 @@ foreach ($sub in @('rust-wasm', 'rust-audio')) {
         $subDest = Join-Path $destPluginDir $sub
         New-Item -ItemType Directory -Force -Path $subDest | Out-Null
         Get-ChildItem -File $subSrc | ForEach-Object { Copy-Item -Force $_.FullName (Join-Path $subDest $_.Name) }
-        $srcCode = Join-Path $subSrc 'src'
-        if (Test-Path $srcCode) {
-            $srcCodeDest = Join-Path $subDest 'src'
-            New-Item -ItemType Directory -Force -Path $srcCodeDest | Out-Null
-            Get-ChildItem -File $srcCode | ForEach-Object { Copy-Item -Force $_.FullName (Join-Path $srcCodeDest $_.Name) }
+        foreach ($nested in @('src', '.cargo')) {
+            $nestedSrc = Join-Path $subSrc $nested
+            if (Test-Path $nestedSrc) {
+                $nestedDest = Join-Path $subDest $nested
+                New-Item -ItemType Directory -Force -Path $nestedDest | Out-Null
+                Get-ChildItem -File $nestedSrc | ForEach-Object { Copy-Item -Force $_.FullName (Join-Path $nestedDest $_.Name) }
+            }
         }
     }
 }
@@ -120,21 +141,29 @@ if ($cargoCmd -and $IsWindows -ne $false) {
 
     $audioCrate = Join-Path $destPluginDir 'rust-audio'
     if (Test-Path (Join-Path $audioCrate 'Cargo.toml')) {
-        Write-Host 'Building optional Rust WASAPI audio sidecar...' -ForegroundColor DarkCyan
+        Write-Host 'Building optional Rust audio sidecar...' -ForegroundColor DarkCyan
         Push-Location $audioCrate
         $prevPref = $ErrorActionPreference
         $ErrorActionPreference = 'Continue'
         try {
             & $cargoCmd.Source build --release --quiet
             $builtExe = Join-Path $audioCrate 'target\release\vw-audio-sidecar.exe'
+            if (-not (Test-Path $builtExe)) {
+                $builtExe = Join-Path $audioCrate 'target\x86_64-pc-windows-gnu\release\vw-audio-sidecar.exe'
+            }
             if ($LASTEXITCODE -eq 0 -and (Test-Path $builtExe)) {
-                $binDir = Join-Path $env:APPDATA 'Equicord\bin'
-                New-Item -ItemType Directory -Force -Path $binDir | Out-Null
-                Copy-Item -Force $builtExe (Join-Path $binDir 'vw-audio-sidecar.exe')
-                Write-Host "Installed WASAPI sidecar to: $binDir\vw-audio-sidecar.exe" -ForegroundColor Green
+                foreach ($clientName in @('Equicord', 'Vencord', 'vesktop', 'Equibop')) {
+                    $cRoot = Join-Path $env:APPDATA $clientName
+                    if ($clientName -eq 'Equicord' -or (Test-Path $cRoot)) {
+                        $binDir = Join-Path $cRoot 'bin'
+                        New-Item -ItemType Directory -Force -Path $binDir | Out-Null
+                        Copy-Item -Force $builtExe (Join-Path $binDir 'vw-audio-sidecar.exe')
+                    }
+                }
+                Write-Host "Installed audio sidecar binary." -ForegroundColor Green
             }
         } catch {
-            Write-Host 'Skipping WASAPI sidecar build (toolchain linker unavailable; simulated audio fallback stays active).' -ForegroundColor Yellow
+            Write-Host 'Skipping audio sidecar build (toolchain linker unavailable; simulated audio fallback stays active).' -ForegroundColor Yellow
         } finally {
             $ErrorActionPreference = $prevPref
             Pop-Location
@@ -161,7 +190,7 @@ if (-not $SkipBuild) {
     Write-Host 'Equicord build completed cleanly.' -ForegroundColor Cyan
 
     if (-not $SkipRestart) {
-        $targets = @('Discord', 'DiscordPTB', 'DiscordCanary', 'Equibop')
+        $targets = @('Discord', 'DiscordPTB', 'DiscordCanary', 'Vesktop', 'Equibop', 'Legcord')
         $relaunchList = @()
 
         foreach ($procName in $targets) {

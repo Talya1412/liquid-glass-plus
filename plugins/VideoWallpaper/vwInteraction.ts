@@ -92,18 +92,22 @@ export function invalidateParallaxElements() {
     parallaxElements = null;
 }
 
-function invalidatePrismRect() {
-    cachedPrismRect = null;
+function handleWindowScroll(e: Event) {
+    if (!lastPrismEl || !cachedPrismRect) return;
+    const target = e.target;
+    if (target === document || (target instanceof Node && target.contains(lastPrismEl))) {
+        cachedPrismRect = null;
+    }
 }
 
 function invalidateFxDpr() {
     fxDpr = 0;
-    invalidatePrismRect();
+    cachedPrismRect = null;
 }
 
 if (typeof window !== "undefined") {
     window.addEventListener("resize", invalidateFxDpr, { passive: true });
-    window.addEventListener("scroll", invalidatePrismRect, { passive: true, capture: true });
+    window.addEventListener("scroll", handleWindowScroll, { passive: true, capture: true });
 }
 
 export function kickParallaxLoop(targetX: number, targetY: number) {
@@ -126,7 +130,7 @@ export function kickParallaxLoop(targetX: number, targetY: number) {
         const val = px === 0 && py === 0 ? "0px 0px" : `${px}px ${py}px`;
 
         for (const el of getParallaxElements()) {
-            if (el && el.style.translate !== val) el.style.translate = val;
+            if (el && el.style.display !== "none" && el.style.translate !== val) el.style.translate = val;
         }
 
         const pausedAwayFromCenter = vwState.cachedPaused
@@ -548,6 +552,7 @@ function handleGlassClickRipple(e: MouseEvent) {
         kickFxLoop();
     }
     if ((fxMode !== "ripple" && fxMode !== "both") || !settings.store.enableClickRipple) return;
+    if (vwState.reducedMotionQuery?.matches) return;
     if (vwState.activeRippleCount >= 2) return;
     const t = e.target;
     if (!(t instanceof Element)) return;
@@ -557,8 +562,8 @@ function handleGlassClickRipple(e: MouseEvent) {
     vwState.activeRippleCount++;
     const ripple = document.createElement("div");
     ripple.className = "vc-lg-ripple";
-    ripple.style.setProperty("--lg-rx", `${Math.round(e.clientX)}px`);
-    ripple.style.setProperty("--lg-ry", `${Math.round(e.clientY)}px`);
+    const rx = Math.round(e.clientX);
+    const ry = Math.round(e.clientY);
     let removed = false;
     const remove = () => {
         if (removed) return;
@@ -566,9 +571,23 @@ function handleGlassClickRipple(e: MouseEvent) {
         vwState.activeRippleCount = Math.max(0, vwState.activeRippleCount - 1);
         ripple.remove();
     };
-    ripple.addEventListener("animationend", remove, { once: true });
-    window.setTimeout(remove, 520);
-    document.body.appendChild(ripple);
+    if (typeof ripple.animate === "function") {
+        ripple.style.animation = "none";
+        document.body.appendChild(ripple);
+        const anim = ripple.animate([
+            { opacity: 0.92, transform: `translate3d(${rx}px, ${ry}px, 0) translate(-50%, -50%) scale(0.18)` },
+            { opacity: 0, transform: `translate3d(${rx}px, ${ry}px, 0) translate(-50%, -50%) scale(1.25)` }
+        ], { duration: 420, easing: "cubic-bezier(0.16, 1, 0.3, 1)", fill: "forwards" });
+        anim.addEventListener("finish", remove, { once: true });
+        anim.addEventListener("cancel", remove, { once: true });
+        window.setTimeout(remove, 480);
+    } else {
+        ripple.style.setProperty("--lg-rx", `${rx}px`);
+        ripple.style.setProperty("--lg-ry", `${ry}px`);
+        ripple.addEventListener("animationend", remove, { once: true });
+        window.setTimeout(remove, 520);
+        document.body.appendChild(ripple);
+    }
 }
 
 export function handlePointerDownForScene(e: MouseEvent) {

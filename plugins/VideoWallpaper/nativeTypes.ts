@@ -116,6 +116,44 @@ export interface WallpaperEngineItem {
     importedSettings: WallpaperEngineImportedSettings;
 }
 
+export interface ClientRuntimeInfo {
+    platform: "win32" | "darwin" | "linux" | string;
+    arch: string;
+    clientFlavor: "equicord" | "vencord" | "vesktop" | "equibop" | "legcord" | "betterdiscord" | "discord" | "unknown";
+    sourceFlavor: "equicord" | "vencord" | null;
+    clientDataDir: string;
+    pluginDataDir: string;
+    sourceDir: string | null;
+    themesDirs: string[];
+    splashTargets: string[];
+    hasCustomSplash: boolean;
+    activeSplashTheme: string;
+}
+
+export type SplashThemeId = "obsidian-prism" | "liquid-aurora" | "crimson-prism" | "minimal-glass";
+
+export interface SplashStatusResult {
+    ok: boolean;
+    supported: boolean;
+    platform: string;
+    patchedCount: number;
+    targetCount: number;
+    hasBackup: boolean;
+    activeTheme: SplashThemeId;
+    customTitle: string;
+    customSubtitle: string;
+    targets: { kind: "asar" | "vesktop"; path: string; patched: boolean; hasBackup: boolean; }[];
+    error?: string;
+}
+
+export interface SplashApplyResult {
+    ok: boolean;
+    themeId?: SplashThemeId;
+    patchedCount?: number;
+    message?: string;
+    error?: string;
+}
+
 export interface UpdateReleaseEntry {
     tag: string;
     version: string;
@@ -146,6 +184,9 @@ export interface UpdateCheckResult {
     fullZipUrl?: string;
     win64ZipUrl?: string;
     equicordDir?: string | null;
+    sourceFlavor?: "equicord" | "vencord" | null;
+    clientFlavor?: string;
+    platform?: string;
     themeInstalled?: boolean;
     error?: string;
 }
@@ -157,6 +198,8 @@ export interface UpdateInstallResult {
     updatedSidecar?: boolean;
     rebuildingEquicord?: boolean;
     restartingDiscord?: boolean;
+    sourceFlavor?: "equicord" | "vencord" | null;
+    clientFlavor?: string;
     message?: string;
     error?: string;
 }
@@ -286,13 +329,18 @@ export interface SteamCmdStatusResult {
     cachedUser: string;
     hasCachedLogin: boolean;
     needsSteamGuard?: boolean;
+    backend?: "depotdownloader" | "steamcmd" | "none";
+    supported?: boolean;
+    qrActive?: boolean;
+    qrLines?: string[];
+    qrStatus?: string;
     error?: string;
 }
 
 export interface SteamWorkshopDownloadResult {
     ok: boolean;
     status: "installed" | "downloading" | "waiting_steam" | "needs_login" | "needs_guard" | "error";
-    method?: "direct" | "steamcmd" | "steam";
+    method?: "direct" | "depotdownloader" | "steamcmd" | "steam";
     folderPath?: string;
     steamOpened?: boolean;
     message?: string;

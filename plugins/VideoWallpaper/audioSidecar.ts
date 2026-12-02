@@ -1,12 +1,16 @@
 /*
- * Equicord UserPlugin: VideoWallpaper (Rust WASAPI Audio Sidecar Manager)
+ * Equicord/Vencord UserPlugin: VideoWallpaper (Cross-Platform Rust Audio Sidecar Manager)
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { promisify } from "node:util";
+import { detectModSourceDir, getClientDataDir, getConfigBaseDir } from "./clientPaths";
+
+const execFileAsync = promisify(execFile);
 
 const AUDIO_TOKEN = randomBytes(16).toString("hex");
 let audioSidecarProc: ChildProcess | null = null;
@@ -160,14 +164,21 @@ function sendMediaControlKey(keyCode: number): Promise<boolean> {
     return job;
 }
 
-/** Locate vw-audio-sidecar.exe on Windows. */
+/** Locate vw-audio-sidecar binary on Windows, Linux, or macOS. */
 export function resolveAudioSidecarPath(): string | null {
-    if (process.platform !== "win32") return null;
+    const binName = process.platform === "win32" ? "vw-audio-sidecar.exe" : "vw-audio-sidecar";
+    const modSrc = detectModSourceDir();
+    const baseCfg = getConfigBaseDir();
     const candidates = [
         process.env.VW_AUDIO_SIDECAR || "",
-        typeof __dirname === "string" ? path.join(__dirname, "vw-audio-sidecar.exe") : "",
-        process.env.APPDATA ? path.join(process.env.APPDATA, "Equicord", "bin", "vw-audio-sidecar.exe") : "",
-        path.join(process.cwd(), "src", "userplugins", "VideoWallpaper", "rust-audio", "target", "release", "vw-audio-sidecar.exe")
+        typeof __dirname === "string" ? path.join(__dirname, binName) : "",
+        path.join(getClientDataDir(), "bin", binName),
+        path.join(baseCfg, "Equicord", "bin", binName),
+        path.join(baseCfg, "Vencord", "bin", binName),
+        modSrc ? path.join(modSrc.dir, "src", "userplugins", "VideoWallpaper", "rust-audio", "target", "release", binName) : "",
+        modSrc ? path.join(modSrc.dir, "src", "userplugins", "VideoWallpaper", "rust-audio", "target", "x86_64-pc-windows-gnu", "release", binName) : "",
+        path.join(process.cwd(), "src", "userplugins", "VideoWallpaper", "rust-audio", "target", "release", binName),
+        path.join(process.cwd(), "src", "userplugins", "VideoWallpaper", "rust-audio", "target", "x86_64-pc-windows-gnu", "release", binName)
     ];
     for (const cand of candidates) {
         if (!cand) continue;
@@ -206,7 +217,7 @@ export function stopAudioSidecar() {
 }
 
 export async function ensureAudioSidecar(): Promise<string | null> {
-    if (!audioSyncDesired || process.platform !== "win32") return null;
+    if (!audioSyncDesired) return null;
     const existing = getCurrentAudioUrl();
     if (existing) return existing;
     if (audioSidecarPromise) return audioSidecarPromise;
@@ -333,6 +344,34 @@ export async function triggerMediaControl(action?: string): Promise<{ ok: boolea
             return await sendMediaControlKey(keyCode)
                 ? { ok: true }
                 : { ok: false, error: "Media key trigger unavailable" };
+        }
+        if (process.platform === "linux") {
+            const cmd = clean === "play" ? "play"
+                : clean === "pause" ? "pause"
+                : clean === "skipNext" ? "next"
+                : clean === "skipPrevious" ? "previous"
+                : clean === "stop" ? "stop"
+                : "play-pause";
+            try {
+                await execFileAsync("playerctl", [cmd], { timeout: 2500 });
+                return { ok: true };
+            } catch {
+                return { ok: false, error: "playerctl not available on system PATH" };
+            }
+        }
+        if (process.platform === "darwin") {
+            const appleAction = clean === "skipNext" ? "next track"
+                : clean === "skipPrevious" ? "previous track"
+                : clean === "play" ? "play"
+                : clean === "pause" || clean === "stop" ? "pause"
+                : "playpause";
+            const script = `if application "Spotify" is running then\ntell application "Spotify" to ${appleAction}\nelse if application "Music" is running then\ntell application "Music" to ${appleAction}\nend if`;
+            try {
+                await execFileAsync("osascript", ["-e", script], { timeout: 2500 });
+                return { ok: true };
+            } catch {
+                return { ok: false, error: "macOS media control unavailable" };
+            }
         }
         return { ok: false, error: "Media key trigger unavailable" };
     } catch (err) {

@@ -1118,15 +1118,48 @@ pub extern "C" fn wasm_analyze_dominant_color(
     rgb
 }
 
-#[inline]
+#[inline(always)]
 fn sqrt_f32(x: f32) -> f32 {
     if x <= 0.0 {
         return 0.0;
     }
-    let mut y = f32::from_bits(0x1fbd_1df5 + (x.to_bits() >> 1));
-    y = 0.5 * (y + x / y);
-    y = 0.5 * (y + x / y);
-    0.5 * (y + x / y)
+    #[cfg(target_arch = "wasm32")]
+    {
+        core::arch::wasm32::f32x4_extract_lane::<0>(
+            core::arch::wasm32::f32x4_sqrt(core::arch::wasm32::f32x4_splat(x)),
+        )
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let mut y = f32::from_bits(0x1fbd_1df5 + (x.to_bits() >> 1));
+        y = 0.5 * (y + x / y);
+        y = 0.5 * (y + x / y);
+        0.5 * (y + x / y)
+    }
+}
+
+#[inline]
+fn srgb_channel_linear(c: u32) -> f32 {
+    let v = (c & 255) as f32 / 255.0;
+    if v <= 0.04045 {
+        v / 12.92
+    } else {
+        let b = (v + 0.055) / 1.055;
+        let b2 = b * b;
+        b2 * sqrt_f32(b) * 0.96 + b2 * 0.04
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn wasm_wcag_contrast_milli(fg_rgb: u32, bg_rgb: u32) -> u32 {
+    let l1 = 0.2126 * srgb_channel_linear(fg_rgb >> 16)
+        + 0.7152 * srgb_channel_linear(fg_rgb >> 8)
+        + 0.0722 * srgb_channel_linear(fg_rgb);
+    let l2 = 0.2126 * srgb_channel_linear(bg_rgb >> 16)
+        + 0.7152 * srgb_channel_linear(bg_rgb >> 8)
+        + 0.0722 * srgb_channel_linear(bg_rgb);
+    let (hi, lo) = if l1 > l2 { (l1, l2) } else { (l2, l1) };
+    (((hi + 0.05) / (lo + 0.05)) * 1000.0 + 0.5) as u32
 }
 
 #[inline]
@@ -1217,10 +1250,25 @@ pub extern "C" fn wasm_generate_sdf_lens_rgba(
     let bev = bevel.clamp(2.0, max_r);
     let grav = grav_strength.clamp(0.0, 1.0);
 
+    // Flat center region where distance <= -max(r, bev) always has zero displacement.
+    let margin = if r > bev { r } else { bev };
+    let flat_half_w = (half_w - margin).max(0.0);
+    let flat_half_h = (half_h - margin).max(0.0);
+
     for y in 0..height {
         let py = (y as f32) + 0.5 - cy;
+        let in_flat_y = py.abs() <= flat_half_h;
+        let row_base = y * width * 4;
         for x in 0..width {
             let px = (x as f32) + 0.5 - cx;
+            let i = row_base + x * 4;
+            if in_flat_y && px.abs() <= flat_half_w {
+                out[i] = 128;
+                out[i + 1] = 128;
+                out[i + 2] = 128;
+                out[i + 3] = 255;
+                continue;
+            }
             let (d, qx, qy, l4) = sdf_squircle_box(px, py, half_w, half_h, r);
             let inset = -d;
 
@@ -1244,7 +1292,6 @@ pub extern "C" fn wasm_generate_sdf_lens_rgba(
                 }
             }
 
-            let i = (y * width + x) * 4;
             out[i] = (128.0 + dx * 127.0).clamp(0.0, 255.0) as u8;
             out[i + 1] = (128.0 + dy * 127.0).clamp(0.0, 255.0) as u8;
             out[i + 2] = 128;

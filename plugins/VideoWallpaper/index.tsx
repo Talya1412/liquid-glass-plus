@@ -27,6 +27,7 @@ import {
 } from "@webpack/common";
 import {
     ensureSdfSvgLenses,
+    primeColdBootSurface,
     removeSdfSvgLenses,
     syncGlassMaterialVars,
     syncStandaloneShellState
@@ -315,7 +316,9 @@ function cleanup() {
         vwState.autoUpdateTimer = null;
     }
 
-    removeFromArray(SettingsPlugin.customEntries, e => e.key === "equicord_video_wallpaper");
+    if (Array.isArray(SettingsPlugin?.customEntries)) {
+        removeFromArray(SettingsPlugin.customEntries, e => e.key === "equicord_video_wallpaper");
+    }
     resetStageStateAndDom();
     releaseRuntimeMediaReferences();
     restoreAccentState();
@@ -463,14 +466,17 @@ export default definePlugin({
     start() {
         vwState.isPluginRunning = true;
         captureAccentState();
-        removeFromArray(SettingsPlugin.customEntries, e => e.key === "equicord_video_wallpaper");
-        SettingsPlugin.customEntries.push({
-            key: "equicord_video_wallpaper",
-            title: "VideoWallpaper",
-            panelTitle: "VideoWallpaper Studio",
-            Component: LazyWallpaperEngineSettingsPage,
-            Icon: ImageIcon
-        });
+        primeColdBootSurface();
+        if (Array.isArray(SettingsPlugin?.customEntries)) {
+            removeFromArray(SettingsPlugin.customEntries, e => e.key === "equicord_video_wallpaper");
+            SettingsPlugin.customEntries.push({
+                key: "equicord_video_wallpaper",
+                title: "VideoWallpaper",
+                panelTitle: "VideoWallpaper Studio",
+                Component: LazyWallpaperEngineSettingsPage,
+                Icon: ImageIcon
+            });
+        }
         vwState.reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
         vwState.reducedMotionQuery.addEventListener("change", updatePlaybackState);
 
@@ -504,17 +510,30 @@ export default definePlugin({
             }
         });
 
+        const scheduleIdle = (fn: () => void, fallbackMs: number) => {
+            const w = window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number; }) => number; };
+            if (typeof w.requestIdleCallback === "function") {
+                w.requestIdleCallback(fn, { timeout: fallbackMs + 1200 });
+            } else {
+                window.setTimeout(fn, fallbackMs);
+            }
+        };
+
         const init = () => {
             if (!vwState.isPluginRunning) return;
             vwState.cachedVw = window.innerWidth || 1;
             vwState.cachedVh = window.innerHeight || 1;
-            window.setTimeout(() => {
-                if (vwState.isPluginRunning) detectGpuAdapterOnce();
-            }, 1400);
             syncGlassMaterialVars();
-            if (settings.store.enableSdfRefraction) void ensureSdfSvgLenses();
-            syncWeAutoWatcher();
             syncWeRotationTimer();
+
+            // Defer heavy GPU / WASM / Steam disk scans until Discord finishes initial layout paint.
+            scheduleIdle(() => {
+                if (!vwState.isPluginRunning) return;
+                detectGpuAdapterOnce();
+                if (settings.store.enableSdfRefraction) void ensureSdfSvgLenses();
+                syncWeAutoWatcher();
+            }, 900);
+
             if (settings.store.autoCheckUpdates !== false) {
                 vwState.autoUpdateTimer = window.setTimeout(() => {
                     vwState.autoUpdateTimer = null;

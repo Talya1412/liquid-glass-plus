@@ -1,25 +1,32 @@
 /*
- * Equicord UserPlugin: VideoWallpaper (GitHub Releases Auto-Update Bridge)
+ * Equicord/Vencord UserPlugin: VideoWallpaper (Cross-OS Auto-Update & Version Switcher)
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-import { type ChildProcess, spawn } from "node:child_process";
-import { BrowserWindow } from "electron";
+import { spawn } from "node:child_process";
+import { app, BrowserWindow } from "electron";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { setAudioSyncEnabled } from "./audioSidecar";
+import {
+    detectClientFlavor,
+    detectModSourceDir,
+    getClientThemesDirs,
+    persistModSourceDir
+} from "./clientPaths";
 import type {
     UpdateCheckResult,
     UpdateInstallResult,
     UpdateReleaseEntry,
     UpdateReleasesListResult
 } from "./nativeTypes";
+import { extractZipFileToDir } from "./zipExtract";
 
 const REPO_LATEST_RELEASE_API = "https://api.github.com/repos/Talya1412/liquid-glass-plus/releases/latest";
-const REPO_RELEASES_API = "https://api.github.com/repos/Talya1412/liquid-glass-plus/releases?per_page=25";
+const REPO_RELEASES_API = "https://api.github.com/repos/Talya1412/liquid-glass-plus/releases?per_page=40";
 const REPO_RELEASE_BY_TAG_API = "https://api.github.com/repos/Talya1412/liquid-glass-plus/releases/tags/";
 const ALLOWED_RELEASE_HOSTS = new Set([
     "github.com",
@@ -69,651 +76,675 @@ function compareSemver(a: string, b: string): number {
     return 0;
 }
 
-function isAllowedDownloadUrl(rawUrl?: string): boolean {
-    if (!rawUrl) return false;
+function isDir(dirPath: string): boolean {
     try {
-        const u = new URL(rawUrl);
-        return u.protocol === "https:" && ALLOWED_RELEASE_HOSTS.has(u.hostname.toLowerCase());
+        return Boolean(dirPath) && fs.existsSync(dirPath) && fs.statSync(dirPath).isDirectory();
     } catch {
         return false;
     }
 }
 
-export function getEquicordMarkerFile(): string {
-    const appData = process.env.APPDATA || process.env.HOME || os.homedir();
-    return path.join(appData, "Equicord", "VideoWallpaper", "equicord-dir.txt");
-}
-
-function isValidEquicordDir(dirPath?: string): boolean {
-    if (!dirPath) return false;
+function isFile(filePath: string): boolean {
     try {
-        const resolved = path.resolve(dirPath);
-        return fs.existsSync(path.join(resolved, "package.json"))
-            && fs.existsSync(path.join(resolved, "scripts", "build", "build.mjs"));
+        return Boolean(filePath) && fs.existsSync(filePath) && fs.statSync(filePath).isFile();
     } catch {
         return false;
     }
 }
 
-export function detectEquicordSourceDir(explicitDir?: string): string | null {
-    const candidates: string[] = [];
-    if (explicitDir && explicitDir.trim()) candidates.push(explicitDir.trim());
-
-    const marker = getEquicordMarkerFile();
-    if (fs.existsSync(marker)) {
-        try {
-            const saved = fs.readFileSync(marker, "utf8").trim();
-            if (saved) candidates.push(saved);
-        } catch {}
-    }
-
-    const home = os.homedir();
-    candidates.push(
-        path.join(home, "OneDrive", "Documents", "Default Project", "Equicord"),
-        path.join(home, "Documents", "Equicord"),
-        path.join(home, "Equicord"),
-        "C:\\Equicord"
-    );
-
-    for (const c of candidates) {
-        if (isValidEquicordDir(c)) return path.resolve(c);
+export function detectEquicordSourceDir(overrideDir?: string): string | null {
+    const found = detectModSourceDir(overrideDir);
+    if (found) {
+        persistModSourceDir(found);
+        return found.dir;
     }
     return null;
 }
 
-export async function checkLatestRelease(
-    currentVersion: string,
-    explicitEquicordDir?: string,
-    force = false
-): Promise<UpdateCheckResult> {
-    const key = `${currentVersion.trim().toLowerCase()}|${explicitEquicordDir ? path.resolve(explicitEquicordDir).toLowerCase() : ""}`;
-    const now = Date.now();
-    const withCurrentDir = (result: UpdateCheckResult) => ({
-        ...result,
-        equicordDir: detectEquicordSourceDir(explicitEquicordDir)
-    });
-    if (!force && lastUpdateCheck?.key === key && now - lastUpdateCheck.at < 300_000) {
-        return withCurrentDir(lastUpdateCheck.result);
-    }
-
-    const pending = updateCheckInFlight.get(key);
-    if (pending) return pending;
-
-    const failed = updateCheckFailures.get(key);
-    if (!force && failed && now - failed.at < UPDATE_CHECK_FAILURE_COOLDOWN_MS) {
-        return withCurrentDir(failed.result);
-    }
-    if (failed) updateCheckFailures.delete(key);
-
-    const job = fetchLatestRelease(currentVersion, explicitEquicordDir)
-        .then(result => {
-            if (result.ok) {
-                lastUpdateCheck = { at: Date.now(), key, result };
-                updateCheckFailures.delete(key);
-            } else {
-                updateCheckFailures.set(key, { at: Date.now(), result });
-            }
-            return result;
-        })
-        .finally(() => updateCheckInFlight.delete(key));
-    updateCheckInFlight.set(key, job);
-    return job;
-}
-
-async function fetchLatestRelease(
-    currentVersion: string,
-    explicitEquicordDir?: string
-): Promise<UpdateCheckResult> {
-    const equicordDir = detectEquicordSourceDir(explicitEquicordDir);
-    const themePath = path.join(process.env.APPDATA || os.homedir(), "Equicord", "themes", "LiquidGlass-Plus.theme.css");
-    const themeInstalled = fs.existsSync(themePath);
-
-    try {
-        const res = await fetch(REPO_LATEST_RELEASE_API, {
-            headers: {
-                "User-Agent": "VideoWallpaper-Updater",
-                "Accept": "application/vnd.github+json"
-            },
-            signal: AbortSignal.timeout(10_000)
-        });
-        if (!res.ok) {
-            throw new Error(`GitHub API HTTP ${res.status}`);
+function copyDirRecursive(srcDir: string, dstDir: string, preserveDirs: Set<string> = new Set()): void {
+    fs.mkdirSync(dstDir, { recursive: true });
+    for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
+        if (preserveDirs.has(entry.name)) continue;
+        const srcPath = path.join(srcDir, entry.name);
+        const dstPath = path.join(dstDir, entry.name);
+        if (entry.isDirectory()) {
+            copyDirRecursive(srcPath, dstPath);
+        } else if (entry.isFile()) {
+            fs.copyFileSync(srcPath, dstPath);
         }
-        const rel = await res.json() as any;
-        const tag = String(rel?.tag_name || "").trim();
-        const latestVersion = tag.replace(/^v/i, "");
-        if (!latestVersion) throw new Error("Release tag missing");
-
-        const assets: any[] = Array.isArray(rel?.assets) ? rel.assets : [];
-        const fullAsset = assets.find(a => /^LiquidGlass-Plus-v.*\.zip$/i.test(String(a?.name || "")));
-        const winAsset = assets.find(a => /^VideoWallpaper-Win64-v.*\.zip$/i.test(String(a?.name || "")));
-
-        return {
-            ok: true,
-            currentVersion: currentVersion.replace(/^v/i, ""),
-            latestVersion,
-            hasUpdate: compareSemver(latestVersion, currentVersion) > 0,
-            releaseUrl: String(rel?.html_url || "https://github.com/Talya1412/liquid-glass-plus/releases/latest"),
-            releaseNotes: String(rel?.body || "").slice(0, 1200),
-            publishedAt: String(rel?.published_at || ""),
-            fullZipUrl: isAllowedDownloadUrl(fullAsset?.browser_download_url) ? fullAsset.browser_download_url : undefined,
-            win64ZipUrl: isAllowedDownloadUrl(winAsset?.browser_download_url) ? winAsset.browser_download_url : undefined,
-            equicordDir,
-            themeInstalled
-        };
-    } catch (err) {
-        return {
-            ok: false,
-            currentVersion: currentVersion.replace(/^v/i, ""),
-            latestVersion: currentVersion.replace(/^v/i, ""),
-            hasUpdate: false,
-            equicordDir,
-            themeInstalled,
-            error: err instanceof Error ? err.message : String(err)
-        };
     }
 }
 
-async function downloadZipToPath(url: string, outPath: string, asset: string): Promise<void> {
-    if (!isAllowedDownloadUrl(url)) throw new Error("Untrusted release download URL.");
-    const res = await fetch(url, {
-        headers: { "User-Agent": "VideoWallpaper-Updater" },
-        signal: AbortSignal.timeout(90_000)
-    });
-    if (!res.ok) throw new Error(`Download failed: HTTP ${res.status}`);
-    if (!res.body) throw new Error("Release archive response has no body.");
+/**
+ * Replace destination plugin folder atomically enough to prevent stale files
+ * from remaining across upgrades or downgrades (e.g., v3.1.0 <-> v2.10.1),
+ * while optionally keeping Cargo `target/` caches intact when upgrading in place.
+ */
+function replacePluginDirCleanly(srcPluginDir: string, destPluginDir: string, backupDir: string): void {
+    if (isDir(destPluginDir)) {
+        fs.rmSync(backupDir, { recursive: true, force: true });
+        copyDirRecursive(destPluginDir, backupDir, new Set(["target", "node_modules"]));
+        // Remove all existing source entries except heavy Cargo target caches (re-checked below).
+        for (const entry of fs.readdirSync(destPluginDir, { withFileTypes: true })) {
+            const p = path.join(destPluginDir, entry.name);
+            if (entry.name === "rust-wasm" || entry.name === "rust-audio") {
+                const targetCache = path.join(p, "target");
+                if (isDir(targetCache)) {
+                    for (const sub of fs.readdirSync(p, { withFileTypes: true })) {
+                        if (sub.name !== "target") {
+                            fs.rmSync(path.join(p, sub.name), { recursive: true, force: true });
+                        }
+                    }
+                    continue;
+                }
+            }
+            fs.rmSync(p, { recursive: true, force: true });
+        }
+    }
 
-    const contentLength = Number(res.headers.get("content-length"));
-    const totalBytes = Number.isFinite(contentLength) && contentLength > 0 ? contentLength : undefined;
-    let receivedBytes = 0;
-    let lastProgressAt = 0;
-    const progressStream = new Transform({
-        transform(chunk, encoding, callback) {
-            const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding as BufferEncoding);
-            receivedBytes += bytes.length;
-            const now = Date.now();
-            if (now - lastProgressAt >= 250 || (totalBytes !== undefined && receivedBytes >= totalBytes)) {
-                lastProgressAt = now;
-                emitDownloadProgress({ phase: "download", source: "updater", asset, receivedBytes, totalBytes });
-            }
-            callback(null, chunk);
-        }
-    });
-    emitDownloadProgress({ phase: "download", source: "updater", asset, receivedBytes: 0, totalBytes });
     try {
-        await pipeline(Readable.fromWeb(res.body as any), progressStream, fs.createWriteStream(outPath));
-        emitDownloadProgress({ phase: "download", source: "updater", asset, receivedBytes, totalBytes, completed: true });
-        const stat = await fs.promises.stat(outPath);
-        const handle = await fs.promises.open(outPath, "r");
-        try {
-            const head = Buffer.allocUnsafe(2);
-            const { bytesRead } = await handle.read(head, 0, head.length, 0);
-            if (stat.size < 1024 || bytesRead !== 2 || head[0] !== 0x50 || head[1] !== 0x4b) {
-                throw new Error("Downloaded release archive is invalid.");
-            }
-        } finally {
-            await handle.close();
-        }
+        copyDirRecursive(srcPluginDir, destPluginDir);
     } catch (err) {
-        await fs.promises.unlink(outPath).catch(() => undefined);
+        // Roll back cleanly if copying fails partway.
+        if (isDir(backupDir)) {
+            for (const entry of fs.readdirSync(destPluginDir, { withFileTypes: true })) {
+                if (entry.name !== "rust-wasm" && entry.name !== "rust-audio") {
+                    fs.rmSync(path.join(destPluginDir, entry.name), { recursive: true, force: true });
+                }
+            }
+            copyDirRecursive(backupDir, destPluginDir);
+        }
         throw err;
     }
 }
 
-function createArchiveExtractor(): {
-    extract(zipPath: string, destination: string): Promise<void>;
-    close(): Promise<void>;
-} {
-    const script = [
-        "$ErrorActionPreference = 'Stop'",
-        "[Console]::Out.WriteLine('ready'); [Console]::Out.Flush()",
-        "while (($line = [Console]::In.ReadLine()) -ne $null) {",
-        "  if ($line -eq 'quit') { break }",
-        "  try {",
-        "    $req = ConvertFrom-Json -InputObject $line",
-        "    Expand-Archive -LiteralPath $req.zip -DestinationPath $req.destination -Force",
-        "    [Console]::Out.WriteLine(\"$($req.id)|ok\")",
-        "  } catch { [Console]::Out.WriteLine(\"$($req.id)|error\") }",
-        "  [Console]::Out.Flush()",
-        "}"
-    ].join("\n");
-
-    let proc: ChildProcess | null = null;
-    let lineBuffer = "";
-    let requestId = 0;
-    let startup: Promise<void> | null = null;
-    let startupResolve: (() => void) | null = null;
-    let startupReject: ((error: Error) => void) | null = null;
-    let startupTimer: ReturnType<typeof setTimeout> | null = null;
-    let pending: { id: number; resolve: () => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout>; } | null = null;
-
-    const fail = (error: Error, child?: ChildProcess) => {
-        if (child && proc !== child) return;
-        proc = null;
-        lineBuffer = "";
-        if (startupTimer) clearTimeout(startupTimer);
-        startupTimer = null;
-        const rejectStartup = startupReject;
-        startup = null;
-        startupResolve = null;
-        startupReject = null;
-        rejectStartup?.(error);
-        if (pending) {
-            clearTimeout(pending.timer);
-            const request = pending;
-            pending = null;
-            request.reject(error);
-        }
-    };
-
-    const ensureStarted = (): Promise<void> => {
-        if (proc) return startup || Promise.resolve();
-        const startPromise = new Promise<void>((resolve, reject) => {
-            startupResolve = resolve;
-            startupReject = reject;
-        });
-        startup = startPromise;
-        try {
-            const encoded = Buffer.from(script, "utf16le").toString("base64");
-            const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], {
-                windowsHide: true,
-                stdio: ["pipe", "pipe", "ignore"]
-            });
-            proc = child;
-            child.stdout?.setEncoding("utf8");
-            child.stdout?.on("data", chunk => {
-                if (proc !== child) return;
-                lineBuffer += chunk;
-                let nl: number;
-                while ((nl = lineBuffer.indexOf("\n")) !== -1) {
-                    const line = lineBuffer.slice(0, nl).trim();
-                    lineBuffer = lineBuffer.slice(nl + 1);
-                    if (line === "ready") {
-                        if (startupTimer) clearTimeout(startupTimer);
-                        startupTimer = null;
-                        const resolve = startupResolve;
-                        startup = null;
-                        startupResolve = null;
-                        startupReject = null;
-                        resolve?.();
-                        continue;
-                    }
-                    const split = line.indexOf("|");
-                    const id = Number(line.slice(0, split));
-                    if (!pending || id !== pending.id || split < 0) continue;
-                    const request = pending;
-                    pending = null;
-                    clearTimeout(request.timer);
-                    if (line.slice(split + 1) === "ok") request.resolve();
-                    else request.reject(new Error("Archive extraction failed."));
-                }
-            });
-            child.on("error", err => fail(err, child));
-            child.on("exit", (code, signal) => {
-                fail(new Error(`Archive extractor exited (${code ?? signal ?? "unknown"}).`), child);
-            });
-            startupTimer = setTimeout(() => {
-                child.kill();
-                fail(new Error("Archive extractor startup timed out."), child);
-            }, 5000);
-        } catch (err) {
-            fail(err instanceof Error ? err : new Error(String(err)));
-        }
-        return startPromise;
-    };
-
-    return {
-        async extract(zipPath, destination) {
-            await ensureStarted();
-            const child = proc;
-            if (!child?.stdin) throw new Error("Archive extractor is unavailable.");
-            const id = ++requestId;
-            await new Promise<void>((resolve, reject) => {
-                const timer = setTimeout(() => {
-                    const error = new Error("Archive extraction timed out.");
-                    child.kill();
-                    fail(error, child);
-                }, 60_000);
-                pending = { id, resolve, reject, timer };
-                try {
-                    child.stdin!.write(`${JSON.stringify({ id, zip: zipPath, destination })}\n`);
-                } catch (err) {
-                    fail(err instanceof Error ? err : new Error(String(err)), child);
-                }
-            });
-        },
-        async close() {
-            const child = proc;
-            proc = null;
-            if (!child) return;
-            if (startupTimer) clearTimeout(startupTimer);
-            startupTimer = null;
-            if (pending) {
-                clearTimeout(pending.timer);
-                const request = pending;
-                pending = null;
-                request.reject(new Error("Archive extractor closed."));
+function rollbackPluginDir(destPluginDir: string, backupDir: string): void {
+    try {
+        if (!isDir(backupDir)) return;
+        for (const entry of fs.readdirSync(destPluginDir, { withFileTypes: true })) {
+            if (entry.name !== "rust-wasm" && entry.name !== "rust-audio") {
+                fs.rmSync(path.join(destPluginDir, entry.name), { recursive: true, force: true });
             }
-            await new Promise<void>(resolve => {
-                const timer = setTimeout(() => {
-                    child.kill();
-                    resolve();
-                }, 1000);
-                child.once("exit", () => {
-                    clearTimeout(timer);
-                    resolve();
-                });
-                try {
-                    child.stdin?.write("quit\n");
-                    child.stdin?.end();
-                } catch {
-                    clearTimeout(timer);
-                    child.kill();
-                    resolve();
-                }
-            });
         }
-    };
-}
-
-function copyDirRecursive(srcDir: string, dstDir: string) {
-    fs.mkdirSync(dstDir, { recursive: true });
-    for (const ent of fs.readdirSync(srcDir, { withFileTypes: true })) {
-        const src = path.join(srcDir, ent.name);
-        const dst = path.join(dstDir, ent.name);
-        if (ent.isDirectory()) {
-            if (ent.name === "target") continue;
-            copyDirRecursive(src, dst);
-        } else if (ent.isFile()) {
-            fs.copyFileSync(src, dst);
-        }
+        copyDirRecursive(backupDir, destPluginDir);
+    } catch {
+        // Best-effort rollback.
     }
 }
 
-function mapReleaseRecord(rel: any): UpdateReleaseEntry | null {
-    const tag = String(rel?.tag_name || "").trim();
-    const version = tag.replace(/^v/i, "");
-    if (!tag || !version) return null;
-    const assets: any[] = Array.isArray(rel?.assets) ? rel.assets : [];
-    const fullAsset = assets.find(a => /^LiquidGlass-Plus-v.*\.zip$/i.test(String(a?.name || "")));
-    const winAsset = assets.find(a => /^VideoWallpaper-Win64-v.*\.zip$/i.test(String(a?.name || "")));
-    const rawZipball = String(rel?.zipball_url || `https://github.com/Talya1412/liquid-glass-plus/archive/refs/tags/${encodeURIComponent(tag)}.zip`);
+function getAugmentedEnv(): NodeJS.ProcessEnv {
+    const sep = process.platform === "win32" ? ";" : ":";
+    const extraDirs: string[] = [];
+    const home = os.homedir();
+    if (process.platform === "win32") {
+        if (process.env.APPDATA) extraDirs.push(path.join(process.env.APPDATA, "npm"));
+        if (process.env.LOCALAPPDATA) extraDirs.push(path.join(process.env.LOCALAPPDATA, "pnpm"));
+        extraDirs.push(
+            path.join(home, ".cargo", "bin"),
+            path.join(home, "scoop", "shims"),
+            "C:\\Program Files\\nodejs"
+        );
+    } else {
+        extraDirs.push(
+            path.join(home, ".cargo", "bin"),
+            path.join(home, ".local", "share", "pnpm"),
+            path.join(home, ".local", "bin"),
+            "/opt/homebrew/bin",
+            "/usr/local/bin"
+        );
+    }
+    const existing = String(process.env.PATH || "");
+    const nextPath = [...extraDirs.filter(d => d && !existing.includes(d)), existing].filter(Boolean).join(sep);
+    return { ...process.env, PATH: nextPath };
+}
+
+function runCommandAsync(
+    command: string,
+    args: string[],
+    cwd: string,
+    timeoutMs = 180_000
+): Promise<{ ok: boolean; code: number | null; output: string; }> {
+    return new Promise(resolve => {
+        let output = "";
+        let settled = false;
+        const finish = (ok: boolean, code: number | null) => {
+            if (settled) return;
+            settled = true;
+            resolve({ ok, code, output });
+        };
+
+        const useShell = process.platform === "win32" && /\.(cmd|bat)$/i.test(command);
+        let child;
+        try {
+            child = spawn(command, args, {
+                cwd,
+                env: getAugmentedEnv(),
+                windowsHide: true,
+                shell: useShell,
+                stdio: ["ignore", "pipe", "pipe"]
+            });
+        } catch (err) {
+            finish(false, -1);
+            output = String(err);
+            return;
+        }
+
+        const timer = setTimeout(() => {
+            try { child.kill(); } catch {}
+            finish(false, -1);
+        }, timeoutMs);
+
+        const append = (chunk: Buffer) => {
+            output += chunk.toString("utf8");
+            if (output.length > 24_000) output = output.slice(-24_000);
+        };
+        child.stdout?.on("data", append);
+        child.stderr?.on("data", append);
+        child.on("error", err => {
+            clearTimeout(timer);
+            output += `\n${String(err)}`;
+            finish(false, -1);
+        });
+        child.on("exit", code => {
+            clearTimeout(timer);
+            finish(code === 0, code);
+        });
+    });
+}
+
+async function rebuildModSource(modDir: string): Promise<{ ok: boolean; error?: string; }> {
+    const buildMjs = path.join(modDir, "scripts", "build", "build.mjs");
+    const env = getAugmentedEnv();
+    const candidates: [string, string[]][] = process.platform === "win32"
+        ? [
+            ["pnpm.cmd", ["build"]],
+            ["pnpm", ["build"]],
+            ["node", ["--require=./scripts/suppressExperimentalWarnings.js", buildMjs]],
+            ["node", [buildMjs]]
+        ]
+        : [
+            ["pnpm", ["build"]],
+            ["node", ["--require=./scripts/suppressExperimentalWarnings.js", buildMjs]],
+            ["node", [buildMjs]]
+        ];
+
+    let lastOutput = "";
+    for (const [cmd, args] of candidates) {
+        if (args.includes(buildMjs) && !isFile(buildMjs)) continue;
+        // Skip node direct suppressExperimentalWarnings if suppress file is absent
+        if (args[0]?.includes("suppressExperimentalWarnings") && !isFile(path.join(modDir, "scripts", "suppressExperimentalWarnings.js"))) {
+            continue;
+        }
+        const res = await runCommandAsync(cmd, args, modDir, 240_000);
+        lastOutput = res.output;
+        if (res.ok) return { ok: true };
+        // If pnpm itself ran and failed with TypeScript/esbuild errors, fail immediately instead of retrying another runner
+        if (cmd.startsWith("pnpm") && res.code !== null && res.code > 0 && res.output.trim().length > 0) {
+            // Only fallback if pnpm failed because command wasn't found
+            if (!/not recognized|command not found|enoent/i.test(res.output)) {
+                return { ok: false, error: res.output.trim().slice(-600) };
+            }
+        }
+    }
+    void env;
+    return {
+        ok: false,
+        error: lastOutput.trim().slice(-600) || "pnpm/node build failed."
+    };
+}
+
+function getValidatedReleaseUrl(rawUrl: unknown): string | null {
+    if (typeof rawUrl !== "string" || !rawUrl.trim()) return null;
+    try {
+        const parsed = new URL(rawUrl.trim());
+        if (parsed.protocol !== "https:") return null;
+        if (!ALLOWED_RELEASE_HOSTS.has(parsed.hostname.toLowerCase())) return null;
+        return parsed.toString();
+    } catch {
+        return null;
+    }
+}
+
+async function fetchJsonWithTimeout(url: string, timeoutMs = 15000): Promise<{ ok: boolean; status: number; data?: any; error?: string; }> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        const res = await fetch(url, {
+            signal: controller.signal,
+            headers: {
+                "Accept": "application/vnd.github+json",
+                "User-Agent": "VideoWallpaper-Equicord-Updater/3.2.0"
+            }
+        });
+        if (!res.ok) {
+            return { ok: false, status: res.status, error: `GitHub API returned HTTP ${res.status}` };
+        }
+        const data = await res.json();
+        return { ok: true, status: res.status, data };
+    } catch (err) {
+        return { ok: false, status: 0, error: String(err) };
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function downloadFileWithTimeout(
+    url: string,
+    destPath: string,
+    timeoutMs = 180_000,
+    assetName = "update.zip",
+    redirectDepth = 0
+): Promise<void> {
+    if (redirectDepth > 5) throw new Error("Too many HTTP redirects while downloading release archive");
+    const safeUrl = getValidatedReleaseUrl(url);
+    if (!safeUrl) throw new Error(`Refused untrusted release download host: ${url}`);
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        const res = await fetch(safeUrl, {
+            signal: controller.signal,
+            redirect: "manual",
+            headers: { "User-Agent": "VideoWallpaper-Equicord-Updater/3.2.0" }
+        });
+        if (res.status >= 300 && res.status < 400) {
+            const loc = res.headers.get("location");
+            if (!loc) throw new Error(`HTTP ${res.status} redirect missing Location header`);
+            clearTimeout(timer);
+            return await downloadFileWithTimeout(
+                new URL(loc, safeUrl).toString(),
+                destPath,
+                timeoutMs,
+                assetName,
+                redirectDepth + 1
+            );
+        }
+        if (!res.ok) throw new Error(`Download failed with HTTP ${res.status}`);
+        if (!res.body) throw new Error("Download response had an empty body");
+
+        const totalBytes = Number.parseInt(res.headers.get("content-length") || "0", 10) || undefined;
+        let receivedBytes = 0;
+        let lastEmitAt = 0;
+        emitDownloadProgress({ phase: "download", source: "updater", asset: assetName, receivedBytes: 0, totalBytes });
+
+        const meter = new Transform({
+            transform(chunk: Buffer, _encoding, callback) {
+                receivedBytes += chunk.length;
+                const now = Date.now();
+                if (now - lastEmitAt >= 90) {
+                    lastEmitAt = now;
+                    emitDownloadProgress({ phase: "download", source: "updater", asset: assetName, receivedBytes, totalBytes });
+                }
+                callback(null, chunk);
+            }
+        });
+
+        await pipeline(Readable.fromWeb(res.body as any), meter, fs.createWriteStream(destPath));
+        emitDownloadProgress({
+            phase: "download",
+            source: "updater",
+            asset: assetName,
+            receivedBytes,
+            totalBytes: totalBytes || receivedBytes,
+            completed: true
+        });
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+function mapReleaseRecord(raw: any): UpdateReleaseEntry {
+    const tag = String(raw?.tag_name || "");
+    const version = tag.replace(/^v/i, "") || "0.0.0";
+    const assets: any[] = Array.isArray(raw?.assets) ? raw.assets : [];
+    const fullAsset = assets.find(a => /^LiquidGlass-Plus-v.*\.zip$/i.test(String(a?.name || "")))
+        || assets.find(a => String(a?.name || "").toLowerCase().endsWith(".zip") && !/win64/i.test(String(a?.name || "")));
+    const win64Asset = assets.find(a => /^VideoWallpaper-Win64-v.*\.zip$/i.test(String(a?.name || "")));
     return {
         tag,
         version,
-        name: String(rel?.name || tag).trim(),
-        publishedAt: String(rel?.published_at || ""),
-        prerelease: Boolean(rel?.prerelease),
-        releaseUrl: String(rel?.html_url || `https://github.com/Talya1412/liquid-glass-plus/releases/tag/${encodeURIComponent(tag)}`),
-        releaseNotes: String(rel?.body || "").slice(0, 1200),
-        fullZipUrl: isAllowedDownloadUrl(fullAsset?.browser_download_url) ? fullAsset.browser_download_url : undefined,
-        win64ZipUrl: isAllowedDownloadUrl(winAsset?.browser_download_url) ? winAsset.browser_download_url : undefined,
-        zipballUrl: isAllowedDownloadUrl(rawZipball) ? rawZipball : undefined
+        name: String(raw?.name || tag || version),
+        publishedAt: String(raw?.published_at || ""),
+        prerelease: Boolean(raw?.prerelease),
+        releaseUrl: String(raw?.html_url || "https://github.com/Talya1412/liquid-glass-plus/releases"),
+        releaseNotes: String(raw?.body || "").slice(0, 2000),
+        fullZipUrl: fullAsset?.browser_download_url ? String(fullAsset.browser_download_url) : undefined,
+        win64ZipUrl: win64Asset?.browser_download_url ? String(win64Asset.browser_download_url) : undefined,
+        zipballUrl: raw?.zipball_url ? String(raw.zipball_url) : undefined
     };
 }
 
-export async function listAvailableReleases(force = false): Promise<UpdateReleasesListResult> {
-    if (!force && lastReleasesList && Date.now() - lastReleasesList.at < 300_000) {
+export async function listVideoWallpaperReleases(force = false): Promise<UpdateReleasesListResult> {
+    if (!force && lastReleasesList && (Date.now() - lastReleasesList.at) < 120_000) {
         return lastReleasesList.result;
     }
     if (releasesListInFlight) return releasesListInFlight;
-    releasesListInFlight = (async (): Promise<UpdateReleasesListResult> => {
-        try {
-            const res = await fetch(REPO_RELEASES_API, {
-                headers: {
-                    "User-Agent": "VideoWallpaper-Updater",
-                    "Accept": "application/vnd.github+json"
-                },
-                signal: AbortSignal.timeout(12_000)
-            });
-            if (!res.ok) throw new Error(`GitHub API HTTP ${res.status}`);
-            const rawList = await res.json();
-            const releases = Array.isArray(rawList)
-                ? rawList.filter((r: any) => !r?.draft).map(mapReleaseRecord).filter((x): x is UpdateReleaseEntry => Boolean(x))
-                : [];
-            const result: UpdateReleasesListResult = { ok: true, releases };
-            lastReleasesList = { at: Date.now(), result };
-            return result;
-        } catch (err) {
-            return { ok: false, releases: [], error: err instanceof Error ? err.message : String(err) };
+
+    const pending = (async (): Promise<UpdateReleasesListResult> => {
+        const res = await fetchJsonWithTimeout(REPO_RELEASES_API, 12000);
+        if (!res.ok || !Array.isArray(res.data)) {
+            return {
+                ok: false,
+                releases: lastReleasesList?.result.releases || [],
+                error: res.error || "Failed to fetch releases list."
+            };
         }
-    })().finally(() => { releasesListInFlight = null; });
-    return releasesListInFlight;
+        const releases = res.data
+            .filter(r => r && !r.draft && String(r.tag_name || "").trim())
+            .map(mapReleaseRecord);
+        const result: UpdateReleasesListResult = { ok: true, releases };
+        lastReleasesList = { at: Date.now(), result };
+        return result;
+    })();
+
+    releasesListInFlight = pending;
+    try {
+        return await pending;
+    } finally {
+        if (releasesListInFlight === pending) releasesListInFlight = null;
+    }
+}
+
+export async function checkVideoWallpaperUpdate(
+    currentVersion: string,
+    overrideEquicordDir?: string,
+    force = false
+): Promise<UpdateCheckResult> {
+    const cacheKey = `${currentVersion}|${overrideEquicordDir || ""}`;
+    if (!force && lastUpdateCheck && lastUpdateCheck.key === cacheKey && (Date.now() - lastUpdateCheck.at) < 120_000) {
+        return lastUpdateCheck.result;
+    }
+    if (!force) {
+        const failed = updateCheckFailures.get(cacheKey);
+        if (failed && (Date.now() - failed.at) < UPDATE_CHECK_FAILURE_COOLDOWN_MS) {
+            return failed.result;
+        }
+    }
+    const existing = updateCheckInFlight.get(cacheKey);
+    if (existing) return existing;
+
+    const modInfo = detectModSourceDir(overrideEquicordDir);
+    if (modInfo) persistModSourceDir(modInfo);
+    const themesDirs = getClientThemesDirs();
+    const themeInstalled = themesDirs.some(dir => isFile(path.join(dir, "LiquidGlass-Plus.theme.css")));
+
+    const pending = (async (): Promise<UpdateCheckResult> => {
+        const res = await fetchJsonWithTimeout(REPO_LATEST_RELEASE_API, 12000);
+        if (!res.ok || !res.data) {
+            const failResult: UpdateCheckResult = {
+                ok: false,
+                currentVersion,
+                latestVersion: currentVersion,
+                hasUpdate: false,
+                equicordDir: modInfo?.dir || null,
+                sourceFlavor: modInfo?.flavor || null,
+                clientFlavor: detectClientFlavor(),
+                platform: process.platform,
+                themeInstalled,
+                error: res.error || "Could not check GitHub releases."
+            };
+            updateCheckFailures.set(cacheKey, { at: Date.now(), result: failResult });
+            return failResult;
+        }
+
+        const mapped = mapReleaseRecord(res.data);
+        const result: UpdateCheckResult = {
+            ok: true,
+            currentVersion,
+            latestVersion: mapped.version,
+            hasUpdate: compareSemver(mapped.version, currentVersion) > 0,
+            releaseUrl: mapped.releaseUrl,
+            releaseNotes: mapped.releaseNotes,
+            publishedAt: mapped.publishedAt,
+            fullZipUrl: mapped.fullZipUrl,
+            win64ZipUrl: mapped.win64ZipUrl,
+            equicordDir: modInfo?.dir || null,
+            sourceFlavor: modInfo?.flavor || null,
+            clientFlavor: detectClientFlavor(),
+            platform: process.platform,
+            themeInstalled
+        };
+        updateCheckFailures.delete(cacheKey);
+        lastUpdateCheck = { at: Date.now(), key: cacheKey, result };
+        return result;
+    })();
+
+    updateCheckInFlight.set(cacheKey, pending);
+    try {
+        return await pending;
+    } finally {
+        if (updateCheckInFlight.get(cacheKey) === pending) updateCheckInFlight.delete(cacheKey);
+    }
 }
 
 function unwrapExtractRoot(extractDir: string): string {
     if (
-        fs.existsSync(path.join(extractDir, "themes"))
-        || fs.existsSync(path.join(extractDir, "plugins"))
-        || fs.existsSync(path.join(extractDir, "VideoWallpaper"))
+        isDir(path.join(extractDir, "themes"))
+        || isDir(path.join(extractDir, "plugins"))
+        || isDir(path.join(extractDir, "VideoWallpaper"))
     ) {
         return extractDir;
     }
+    // Check one level deep (GitHub zipball always wraps in <owner>-<repo>-<sha>/)
     try {
-        const entries = fs.readdirSync(extractDir, { withFileTypes: true }).filter(e => e.isDirectory());
+        const entries = fs.readdirSync(extractDir, { withFileTypes: true }).filter(d => d.isDirectory());
         if (entries.length === 1) {
             const sub = path.join(extractDir, entries[0].name);
             if (
-                fs.existsSync(path.join(sub, "themes"))
-                || fs.existsSync(path.join(sub, "plugins"))
-                || fs.existsSync(path.join(sub, "VideoWallpaper"))
+                isDir(path.join(sub, "themes"))
+                || isDir(path.join(sub, "plugins"))
+                || isDir(path.join(sub, "VideoWallpaper"))
+                || isFile(path.join(sub, "index.tsx"))
             ) {
                 return sub;
             }
         }
-    } catch {}
+    } catch {
+        // ignore
+    }
     return extractDir;
 }
 
-export async function installReleaseUpdate(
+function scheduleRelaunchAndExit(delayMs = 900): boolean {
+    try {
+        if (process.platform === "win32") {
+            const exePath = process.execPath;
+            const pid = process.pid;
+            const parentDir = path.dirname(exePath);
+            const grandDir = path.dirname(parentDir);
+            const updateExe = path.join(grandDir, "Update.exe");
+            const appName = path.basename(grandDir);
+            const launchCmd = (appName.toLowerCase().startsWith("discord") && isFile(updateExe))
+                ? `& "${updateExe}" --processStart "${path.basename(exePath)}"`
+                : `Start-Process -FilePath "${exePath}"`;
+            const script = [
+                `try { Wait-Process -Id ${pid} -Timeout 12 -ErrorAction SilentlyContinue } catch {}`,
+                `Start-Sleep -Milliseconds 350`,
+                launchCmd
+            ].join("\r\n");
+            const scriptPath = path.join(os.tmpdir(), `vw-relaunch-${Date.now()}.ps1`);
+            fs.writeFileSync(scriptPath, script, "utf8");
+            const child = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath], {
+                detached: true,
+                windowsHide: true,
+                stdio: "ignore"
+            });
+            child.unref();
+        } else {
+            app.relaunch();
+        }
+        setTimeout(() => {
+            try { app.quit(); } catch {}
+        }, delayMs);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+export async function installVideoWallpaperUpdate(
     currentVersion: string,
-    explicitEquicordDir?: string,
+    overrideEquicordDir?: string,
     targetTag?: string
 ): Promise<UpdateInstallResult> {
-    let archiveExtractor: ReturnType<typeof createArchiveExtractor> | null = null;
+    let targetVersion = currentVersion;
+    let downloadUrl = "";
+    let zipballUrl = "";
+
+    const cleanTag = String(targetTag || "").trim();
+    if (cleanTag) {
+        const tagRes = await fetchJsonWithTimeout(`${REPO_RELEASE_BY_TAG_API}${encodeURIComponent(cleanTag)}`, 12000);
+        if (!tagRes.ok || !tagRes.data) {
+            return { ok: false, error: tagRes.error || `Release tag "${cleanTag}" was not found.` };
+        }
+        const mapped = mapReleaseRecord(tagRes.data);
+        targetVersion = mapped.version;
+        downloadUrl = mapped.fullZipUrl || mapped.win64ZipUrl || "";
+        zipballUrl = mapped.zipballUrl || "";
+    } else {
+        const check = await checkVideoWallpaperUpdate(currentVersion, overrideEquicordDir, true);
+        if (!check.ok) {
+            return { ok: false, error: check.error || "Update check failed." };
+        }
+        targetVersion = check.latestVersion;
+        downloadUrl = check.fullZipUrl || check.win64ZipUrl || "";
+        zipballUrl = `https://api.github.com/repos/Talya1412/liquid-glass-plus/zipball/v${encodeURIComponent(check.latestVersion.replace(/^v/i, ""))}`;
+    }
+
+    if (!downloadUrl && !zipballUrl) {
+        return { ok: false, error: "Release package asset is missing in GitHub Release." };
+    }
+
+    const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), "vw-update-"));
+    const zipPath = path.join(stageDir, "release.zip");
+    const extractDir = path.join(stageDir, "extracted");
+    const backupDir = path.join(stageDir, "backup-plugin");
+    const modInfo = detectModSourceDir(overrideEquicordDir);
+    if (modInfo) persistModSourceDir(modInfo);
+
     try {
-        let targetVersion = "";
-        let releaseUrl: string | undefined;
-        let fullZipUrl: string | undefined;
-        let win64ZipUrl: string | undefined;
-        let zipballUrl: string | undefined;
-
-        const cleanTag = String(targetTag || "").trim();
-        if (cleanTag) {
-            if (!/^v?\d+\.\d+\.\d+(?:[-+][a-z0-9._-]+)?$/i.test(cleanTag)) {
-                return { ok: false, error: "Invalid release version tag." };
+        const primaryUrl = downloadUrl || zipballUrl;
+        const primaryAsset = primaryUrl.split("/").pop()?.split("?")[0] || `v${targetVersion}.zip`;
+        try {
+            await downloadFileWithTimeout(primaryUrl, zipPath, 180_000, primaryAsset);
+        } catch (primaryErr) {
+            if (zipballUrl && primaryUrl !== zipballUrl) {
+                await downloadFileWithTimeout(zipballUrl, zipPath, 180_000, `v${targetVersion}-source.zip`);
+            } else {
+                throw primaryErr;
             }
-            const tagRes = await fetch(`${REPO_RELEASE_BY_TAG_API}${encodeURIComponent(cleanTag)}`, {
-                headers: {
-                    "User-Agent": "VideoWallpaper-Updater",
-                    "Accept": "application/vnd.github+json"
-                },
-                signal: AbortSignal.timeout(12_000)
-            });
-            if (!tagRes.ok) {
-                return { ok: false, error: `Release ${cleanTag} not found (HTTP ${tagRes.status}).` };
-            }
-            const mapped = mapReleaseRecord(await tagRes.json());
-            if (!mapped) {
-                return { ok: false, error: `Invalid release metadata for ${cleanTag}.` };
-            }
-            targetVersion = mapped.version;
-            releaseUrl = mapped.releaseUrl;
-            fullZipUrl = mapped.fullZipUrl;
-            win64ZipUrl = mapped.win64ZipUrl;
-            zipballUrl = mapped.zipballUrl;
-        } else {
-            const check = await checkLatestRelease(currentVersion, explicitEquicordDir, true);
-            if (!check.ok) {
-                return { ok: false, error: check.error || "Failed to check release metadata." };
-            }
-            targetVersion = check.latestVersion;
-            releaseUrl = check.releaseUrl;
-            fullZipUrl = check.fullZipUrl;
-            win64ZipUrl = check.win64ZipUrl;
         }
 
-        const zipUrl = fullZipUrl || win64ZipUrl || zipballUrl;
-        if (!zipUrl) {
-            return { ok: false, error: "No compatible ZIP asset found on GitHub Release." };
-        }
+        emitDownloadProgress({ phase: "extract", source: "updater", asset: `v${targetVersion}` });
+        extractZipFileToDir(zipPath, extractDir);
+        const rootDir = unwrapExtractRoot(extractDir);
 
-        const stageDir = path.join(os.tmpdir(), `vw-autoupdate-${Date.now()}`);
-        const zipPath = path.join(stageDir, "release.zip");
-        const rawExtractDir = path.join(stageDir, "extracted");
-        fs.mkdirSync(rawExtractDir, { recursive: true });
-
-        await downloadZipToPath(zipUrl, zipPath, "release");
-        archiveExtractor = createArchiveExtractor();
-        emitDownloadProgress({ phase: "extract", source: "updater", asset: "release", completed: false });
-        await archiveExtractor.extract(zipPath, rawExtractDir);
-        emitDownloadProgress({ phase: "extract", source: "updater", asset: "release", completed: true });
-        const extractDir = unwrapExtractRoot(rawExtractDir);
-
+        // 1. Update Theme files across all detected Discord mod themes folders (works on all OSes & clients).
         let updatedTheme = false;
-        let updatedSidecar = false;
-        const appData = process.env.APPDATA || os.homedir();
+        const srcThemesDir = path.join(rootDir, "themes");
+        const srcTheme = isFile(path.join(srcThemesDir, "LiquidGlass-Plus.theme.css"))
+            ? path.join(srcThemesDir, "LiquidGlass-Plus.theme.css")
+            : (isFile(path.join(rootDir, "LiquidGlass-Plus.theme.css")) ? path.join(rootDir, "LiquidGlass-Plus.theme.css") : "");
 
-        // 1. Update Theme in AppData\Equicord\themes and Liquid Glass+ QuickCSS if present
-        const themeCandidates = [
-            path.join(extractDir, "themes", "LiquidGlass-Plus.theme.css"),
-            path.join(extractDir, "LiquidGlass-Plus.theme.css")
-        ];
-        const srcTheme = themeCandidates.find(p => fs.existsSync(p)) || "";
-        const dstThemeDir = path.join(appData, "Equicord", "themes");
-        const dstTheme = path.join(dstThemeDir, "LiquidGlass-Plus.theme.css");
-        if (srcTheme && fs.existsSync(dstTheme)) {
-            fs.copyFileSync(srcTheme, dstTheme);
-            updatedTheme = true;
-        }
-        const srcQuick = [
-            path.join(extractDir, "themes", "QuickCSS-Snippet.css"),
-            path.join(extractDir, "QuickCSS-Snippet.css")
-        ].find(p => fs.existsSync(p)) || "";
-        const dstQuick = path.join(appData, "Equicord", "settings", "quickCss.css");
-        if (srcQuick && fs.existsSync(dstQuick)) {
-            try {
-                const head = fs.readFileSync(dstQuick, "utf8").slice(0, 600);
-                if (/@name\s+Liquid Glass\+/.test(head)) {
-                    fs.copyFileSync(srcQuick, dstQuick);
+        if (srcTheme) {
+            for (const destThemesDir of getClientThemesDirs()) {
+                try {
+                    fs.mkdirSync(destThemesDir, { recursive: true });
+                    fs.copyFileSync(srcTheme, path.join(destThemesDir, "LiquidGlass-Plus.theme.css"));
+                    const srcQuick = path.join(path.dirname(srcTheme), "QuickCSS-Snippet.css");
+                    if (isFile(srcQuick)) {
+                        fs.copyFileSync(srcQuick, path.join(destThemesDir, "QuickCSS-Snippet.css"));
+                    }
                     updatedTheme = true;
+                } catch {
+                    // ignore inaccessible secondary client folder
                 }
-            } catch {}
-        }
-
-        // 2. Update WASAPI sidecar binary if Win64 zip provided or extract includes binary
-        let sidecarSrc = path.join(extractDir, "VideoWallpaper", "vw-audio-sidecar.exe");
-        if (!fs.existsSync(sidecarSrc) && win64ZipUrl && win64ZipUrl !== zipUrl) {
-            const winZipPath = path.join(stageDir, "win64.zip");
-            const winExtract = path.join(stageDir, "win64");
-            fs.mkdirSync(winExtract, { recursive: true });
-            await downloadZipToPath(win64ZipUrl, winZipPath, "sidecar");
-            emitDownloadProgress({ phase: "extract", source: "updater", asset: "sidecar", completed: false });
-            await archiveExtractor.extract(winZipPath, winExtract);
-            emitDownloadProgress({ phase: "extract", source: "updater", asset: "sidecar", completed: true });
-            sidecarSrc = path.join(winExtract, "VideoWallpaper", "vw-audio-sidecar.exe");
-        }
-        if (fs.existsSync(sidecarSrc)) {
-            await setAudioSyncEnabled(false);
-            const binDir = path.join(appData, "Equicord", "bin");
-            fs.mkdirSync(binDir, { recursive: true });
-            try {
-                fs.copyFileSync(sidecarSrc, path.join(binDir, "vw-audio-sidecar.exe"));
-                updatedSidecar = true;
-            } catch {
-                // sidecar will be replaced or kept cleanly
             }
         }
 
-        // 3. Locate updated plugin source folder inside extracted release archive
-        const pluginSrc = fs.existsSync(path.join(extractDir, "plugins", "VideoWallpaper"))
-            ? path.join(extractDir, "plugins", "VideoWallpaper")
-            : path.join(extractDir, "VideoWallpaper");
+        // 2. Locate plugin files inside extracted release archive.
+        const pluginSrc = isDir(path.join(rootDir, "plugins", "VideoWallpaper"))
+            ? path.join(rootDir, "plugins", "VideoWallpaper")
+            : (isDir(path.join(rootDir, "VideoWallpaper"))
+                ? path.join(rootDir, "VideoWallpaper")
+                : (isFile(path.join(rootDir, "index.tsx")) ? rootDir : ""));
 
-        const equicordDir = detectEquicordSourceDir(explicitEquicordDir);
-        if (equicordDir && fs.existsSync(pluginSrc)) {
-            const destPlugin = path.join(equicordDir, "src", "userplugins", "VideoWallpaper");
-            copyDirRecursive(pluginSrc, destPlugin);
-            try {
-                fs.mkdirSync(path.dirname(getEquicordMarkerFile()), { recursive: true });
-                fs.writeFileSync(getEquicordMarkerFile(), equicordDir, "utf8");
-            } catch {}
+        // Stop running audio sidecar cleanly before swapping files or exe.
+        let updatedSidecar = false;
+        if (pluginSrc) {
+            setAudioSyncEnabled(false);
+            await new Promise(resolve => setTimeout(resolve, 180));
+        }
 
-            const runnerPath = path.join(stageDir, "apply-update.ps1");
-            const cargoBin = path.join(os.homedir(), ".cargo", "bin").replace(/'/g, "''");
-            const eqEsc = equicordDir.replace(/'/g, "''");
-            const stageEsc = stageDir.replace(/'/g, "''");
-            const scriptLines = [
-                "$ErrorActionPreference = 'Continue'",
-                `if (Test-Path '${cargoBin}') { $env:PATH = '${cargoBin};' + $env:PATH }`,
-                `Push-Location '${eqEsc}'`,
-                "& pnpm --config.verify-deps-before-run=false build",
-                "$buildCode = $LASTEXITCODE",
-                "Pop-Location",
-                "if ($buildCode -eq 0) {",
-                "  $targets = @('Discord', 'DiscordPTB', 'DiscordCanary', 'Equibop')",
-                "  $relaunch = @()",
-                "  foreach ($name in $targets) {",
-                "    $procs = Get-Process -Name $name -ErrorAction SilentlyContinue",
-                "    if ($procs) {",
-                "      $p = $procs | Where-Object { $_.Path } | Select-Object -First 1 -ExpandProperty Path",
-                "      $relaunch += [PSCustomObject]@{ Name = $name; Path = $p }",
-                "      $procs | Stop-Process -Force -ErrorAction SilentlyContinue",
-                "    }",
-                "  }",
-                "  Start-Sleep -Milliseconds 1000",
-                "  foreach ($item in $relaunch) {",
-                "    if ($item.Name -like 'Discord*') {",
-                "      $u = Join-Path (Join-Path $env:LOCALAPPDATA $item.Name) 'Update.exe'",
-                "      if (Test-Path $u) { Start-Process -FilePath $u -ArgumentList @('--processStart', ($item.Name + '.exe')); continue }",
-                "    }",
-                "    if ($item.Path -and (Test-Path $item.Path)) { Start-Process -FilePath $item.Path }",
-                "  }",
-                "}",
-                `Remove-Item -Recurse -Force -ErrorAction SilentlyContinue '${stageEsc}'`
-            ].join("\r\n");
+        // Check prebuilt sidecar inside archive if present.
+        if (process.platform === "win32") {
+            const winSidecarCandidates = [
+                path.join(rootDir, "bin", "vw-audio-sidecar.exe"),
+                path.join(pluginSrc || rootDir, "rust-audio", "target", "release", "vw-audio-sidecar.exe"),
+                path.join(pluginSrc || rootDir, "rust-audio", "target", "x86_64-pc-windows-gnu", "release", "vw-audio-sidecar.exe")
+            ];
+            const foundExe = winSidecarCandidates.find(isFile);
+            if (foundExe && modInfo?.dir) {
+                const destTargetExe = path.join(modInfo.dir, "src", "userplugins", "VideoWallpaper", "rust-audio", "target", "release", "vw-audio-sidecar.exe");
+                fs.mkdirSync(path.dirname(destTargetExe), { recursive: true });
+                fs.copyFileSync(foundExe, destTargetExe);
+                updatedSidecar = true;
+            }
+        }
 
-            fs.writeFileSync(runnerPath, scriptLines, "utf8");
-            const child = spawn(
-                "powershell.exe",
-                ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", runnerPath],
-                { detached: true, stdio: "ignore", windowsHide: true }
-            );
-            child.unref();
-            emitDownloadProgress({ phase: "rebuild", source: "updater", asset: "equicord", completed: false });
+        // 3. Cleanly swap plugin source into Equicord/Vencord/Vesktop userplugins & run verified build BEFORE restart.
+        if (modInfo?.dir && pluginSrc) {
+            const destPlugin = path.join(modInfo.dir, "src", "userplugins", "VideoWallpaper");
+            emitDownloadProgress({ phase: "rebuild", source: "updater", asset: `${modInfo.flavor} build` });
+            replacePluginDirCleanly(pluginSrc, destPlugin, backupDir);
 
+            // Re-copy prebuilt sidecar if release also shipped updated binary.
+            const buildRes = await rebuildModSource(modInfo.dir);
+            if (!buildRes.ok) {
+                rollbackPluginDir(destPlugin, backupDir);
+                // Re-run build once more so restored version compiles cleanly if needed.
+                await rebuildModSource(modInfo.dir);
+                return {
+                    ok: false,
+                    targetVersion,
+                    sourceFlavor: modInfo.flavor,
+                    error: `Version v${targetVersion} failed to build and was safely rolled back: ${buildRes.error || "Unknown error"}`
+                };
+            }
+
+            const restartingDiscord = scheduleRelaunchAndExit(950);
+            try { fs.rmSync(stageDir, { recursive: true, force: true }); } catch {}
             return {
                 ok: true,
                 targetVersion,
                 updatedTheme,
                 updatedSidecar,
                 rebuildingEquicord: true,
-                restartingDiscord: true,
-                message: `Downloading & building v${targetVersion}... Discord will restart automatically.`
+                restartingDiscord,
+                sourceFlavor: modInfo.flavor,
+                clientFlavor: detectClientFlavor(),
+                message: `Switched to v${targetVersion} & rebuilt ${modInfo.flavor}. Restarting Discord...`
             };
         }
 
-        // No local Equicord repo clone detected (standalone user): clean stage + open release page if needed
         try { fs.rmSync(stageDir, { recursive: true, force: true }); } catch {}
-        if (releaseUrl) {
-            const { shell } = await import("electron");
-            await shell.openExternal(releaseUrl);
-        }
         return {
-            ok: true,
+            ok: updatedTheme,
             targetVersion,
             updatedTheme,
             updatedSidecar,
             rebuildingEquicord: false,
             restartingDiscord: false,
-            message: `Updated Theme/Sidecar for v${targetVersion}. Set Equicord Folder in Settings to enable auto-rebuild.`
+            clientFlavor: detectClientFlavor(),
+            message: updatedTheme
+                ? `Synced v${targetVersion} themes. To rebuild plugin code automatically, set your Equicord/Vencord source directory.`
+                : "Downloaded release, but no client theme directory or mod source directory was found."
         };
     } catch (err) {
+        try { fs.rmSync(stageDir, { recursive: true, force: true }); } catch {}
         return {
             ok: false,
-            error: err instanceof Error ? err.message : String(err)
+            error: String(err)
         };
-    } finally {
-        await archiveExtractor?.close();
     }
 }

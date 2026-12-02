@@ -6,39 +6,60 @@
 
 import { CspPolicies, ImageMediaAndCssSrc } from "@main/csp";
 import { dialog, type IpcMainInvokeEvent } from "electron";
+import path from "node:path";
 import { getAudioSyncStatus, setAudioSyncEnabled, triggerMediaControl } from "./audioSidecar";
-import { clearMediaServerCaches, ensureStreamServer } from "./mediaServer";
+import { buildClientRuntimeInfo } from "./clientPaths";
+import { buildStreamUrl, clearMediaServerCaches, ensureStreamServer, registerAllowedRoots } from "./mediaServer";
 import { clearPkgReaderCaches } from "./pkgReader";
-import type {
-    SmtcMediaResult,
-    SteamCmdStatusResult,
-    SteamWorkshopBrowseResult,
-    SteamWorkshopDownloadResult,
-    SteamWorkshopItem,
-    SteamWorkshopSort,
-    UpdateCheckResult,
-    UpdateInstallResult,
-    UpdateReleaseEntry,
-    UpdateReleasesListResult,
-    WallpaperEngineActiveResult,
-    WallpaperEngineImportedSettings,
-    WallpaperEngineItem,
-    WallpaperEngineLibraryResult,
-    WeLibraryScanOptions,
-    WePropertyDescriptor,
-    WePropertyOption
-} from "./nativeTypes";
-import { checkLatestRelease, installReleaseUpdate, listAvailableReleases } from "./updaterBridge";
 import {
+    applyCustomSplash,
+    getCustomSplashStatus,
+    restoreCustomSplash
+} from "./splashBridge";
+import {
+    IMAGE_EXTS,
+    VIDEO_EXTS,
+    type ClientRuntimeInfo,
+    type SmtcMediaResult,
+    type SplashApplyResult,
+    type SplashStatusResult,
+    type SplashThemeId,
+    type SteamCmdStatusResult,
+    type SteamWorkshopBrowseResult,
+    type SteamWorkshopDownloadResult,
+    type SteamWorkshopItem,
+    type SteamWorkshopSort,
+    type UpdateCheckResult,
+    type UpdateInstallResult,
+    type UpdateReleaseEntry,
+    type UpdateReleasesListResult,
+    type WallpaperEngineActiveResult,
+    type WallpaperEngineImportedSettings,
+    type WallpaperEngineItem,
+    type WallpaperEngineLibraryResult,
+    type WeLibraryScanOptions,
+    type WePropertyDescriptor,
+    type WePropertyOption
+} from "./nativeTypes";
+import {
+    checkVideoWallpaperUpdate as checkLatestRelease,
+    installVideoWallpaperUpdate as installReleaseUpdate,
+    listVideoWallpaperReleases as listAvailableReleases
+} from "./updaterBridge";
+import {
+    cancelDepotQrLogin,
     checkSteamWorkshopDownloadStatus,
     deleteManagedWorkshopItem,
     downloadSteamWorkshopItem,
+    getDepotQrStatus,
     getManagedWorkshopStats,
     getSteamCmdStatus,
     loginSteamCmdAccount,
     logoutSteamCmdAccount,
     searchSteamWorkshopOnline,
-    setupHeadlessSteamCmd
+    setupHeadlessSteamCmd,
+    startDepotQrLogin,
+    type DepotQrState
 } from "./workshopBridge";
 import { pollSmtcNowPlaying, stopSmtcWorker } from "./smtcBridge";
 import {
@@ -62,13 +83,24 @@ import {
     resolveWeMediaByPath
 } from "./weDiscovery";
 
-// Allow local loopback streaming for Wallpaper Engine MP4/WebM/PNG/GIF videos, images, Web HTML frames, WASAPI audio, and Steam Workshop thumbnails.
-CspPolicies["http://127.0.0.1:*"] = [...ImageMediaAndCssSrc, "frame-src", "connect-src"];
-CspPolicies["https://images.steamusercontent.com"] = ImageMediaAndCssSrc;
-CspPolicies["https://steamuserimages-a.akamaihd.net"] = ImageMediaAndCssSrc;
+// Allow local loopback streaming for Wallpaper Engine MP4/WebM/PNG/GIF videos, images, Web HTML frames, audio, and Steam Workshop thumbnails.
+try {
+    if (CspPolicies) {
+        CspPolicies["http://127.0.0.1:*"] = [...ImageMediaAndCssSrc, "frame-src", "connect-src"];
+        CspPolicies["https://images.steamusercontent.com"] = ImageMediaAndCssSrc;
+        CspPolicies["https://steamuserimages-a.akamaihd.net"] = ImageMediaAndCssSrc;
+    }
+} catch {
+    // Web / unsupported main CSP builds continue cleanly.
+}
 
 export type {
+    ClientRuntimeInfo,
+    DepotQrState,
     SmtcMediaResult,
+    SplashApplyResult,
+    SplashStatusResult,
+    SplashThemeId,
     SteamCmdStatusResult,
     SteamWorkshopBrowseResult,
     SteamWorkshopDownloadResult,
@@ -299,4 +331,74 @@ export async function installVideoWallpaperUpdate(
     targetTag?: string
 ): Promise<UpdateInstallResult> {
     return installReleaseUpdate(currentVersion, explicitEquicordDir, targetTag);
+}
+
+export async function getVideoWallpaperClientInfo(
+    _: IpcMainInvokeEvent,
+    explicitEquicordDir?: string
+): Promise<ClientRuntimeInfo> {
+    const info = buildClientRuntimeInfo(explicitEquicordDir);
+    const splash = await getCustomSplashStatus().catch(() => null);
+    if (splash) {
+        info.hasCustomSplash = splash.patchedCount > 0;
+        info.activeSplashTheme = splash.activeTheme;
+    }
+    return info;
+}
+
+export async function getCustomDiscordSplashStatus(_?: IpcMainInvokeEvent): Promise<SplashStatusResult> {
+    return getCustomSplashStatus();
+}
+
+export async function applyCustomDiscordSplash(
+    _: IpcMainInvokeEvent,
+    themeId: SplashThemeId = "obsidian-prism",
+    customTitle = "Discord",
+    customSubtitle = "Liquid Glass+ Edition"
+): Promise<SplashApplyResult> {
+    return applyCustomSplash(themeId, customTitle, customSubtitle);
+}
+
+export async function restoreCustomDiscordSplash(_?: IpcMainInvokeEvent): Promise<SplashApplyResult> {
+    return restoreCustomSplash();
+}
+
+export async function startSteamWorkshopQrLogin(_?: IpcMainInvokeEvent): Promise<DepotQrState> {
+    return startDepotQrLogin();
+}
+
+export async function getSteamWorkshopQrLoginStatus(_?: IpcMainInvokeEvent): Promise<DepotQrState> {
+    return getDepotQrStatus();
+}
+
+export async function cancelSteamWorkshopQrLogin(_?: IpcMainInvokeEvent): Promise<DepotQrState> {
+    return cancelDepotQrLogin();
+}
+
+export async function pickLocalWallpaperFile(_?: IpcMainInvokeEvent): Promise<{
+    ok: boolean;
+    filePath?: string;
+    streamUrl?: string;
+    mediaKind?: "video" | "image";
+}> {
+    const res = await dialog.showOpenDialog({
+        title: "Select Local Video or Image Wallpaper",
+        properties: ["openFile"],
+        filters: [
+            { name: "Wallpapers (Video & Image)", extensions: ["mp4", "webm", "mov", "m4v", "mkv", "gif", "webp", "png", "jpg", "jpeg", "avif"] },
+            { name: "All Files", extensions: ["*"] }
+        ]
+    });
+    if (res.canceled || !res.filePaths[0]) return { ok: false };
+    const picked = res.filePaths[0];
+    registerAllowedRoots([path.dirname(picked)]);
+    const port = await ensureStreamServer();
+    const ext = path.extname(picked).toLowerCase();
+    const mediaKind = VIDEO_EXTS.has(ext) ? "video" : IMAGE_EXTS.has(ext) ? "image" : "video";
+    return {
+        ok: true,
+        filePath: picked,
+        streamUrl: buildStreamUrl(port, picked),
+        mediaKind
+    };
 }

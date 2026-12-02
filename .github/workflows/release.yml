@@ -1,0 +1,326 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (must point to the workflow commit)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify release source
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.release-meta.outputs.tag }}
+      title: ${{ steps.release-meta.outputs.title }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate tag and source commit
+        id: release-meta
+        env:
+          REQUESTED_TAG: ${{ github.event.inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${REQUESTED_TAG:-$GITHUB_REF_NAME}"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Expected a vX.Y.Z release tag; got '$tag'." >&2
+            exit 1
+          fi
+          git fetch --tags --force
+          tag_commit="$(git rev-parse "$tag^{commit}")"
+          if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
+            echo "Tag $tag points to $tag_commit, not this workflow commit $GITHUB_SHA." >&2
+            exit 1
+          fi
+          title="$(python3 - "$tag" <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          tag = sys.argv[1]
+          text = Path("CHANGELOG.md").read_text(encoding="utf-8")
+          match = re.search(r"^##\s+" + re.escape(tag) + r"(?:\s|$).*$", text, re.MULTILINE)
+          if not match:
+              raise SystemExit(f"No CHANGELOG.md section found for {tag}.")
+          print(match.group(0).removeprefix("## ").strip())
+          PY
+          )"
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+          printf 'title=%s\n' "$title" >> "$GITHUB_OUTPUT"
+
+      - name: Check pure-ASCII source
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import sys
+
+          roots = [pathlib.Path("plugins/VideoWallpaper"), pathlib.Path("scripts")]
+          exts = {".ts", ".tsx", ".js", ".rs", ".ps1", ".sh", ".css", ".html", ".toml"}
+          bad = []
+          for root in roots:
+              for path in root.rglob("*"):
+                  if not path.is_file() or path.name == "webwallgl.global.min.js" or "target" in path.parts:
+                      continue
+                  if path.suffix.lower() in exts:
+                      count = sum(byte > 127 for byte in path.read_bytes())
+                      if count:
+                          bad.append((str(path), count))
+          if bad:
+              print("Non-ASCII source bytes found:", bad)
+              sys.exit(1)
+          print("All checked plugin and script sources are ASCII.")
+          PY
+
+      - name: Check installer syntax and theme sync
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n scripts/install.sh
+          python3 - <<'PY'
+          from pathlib import Path
+          import sys
+
+          paths = [Path("themes/LiquidGlass-Plus.theme.css"), Path("themes/QuickCSS-Snippet.css"), Path("plugins/VideoWallpaper/styles.css")]
+          for path in paths:
+              text = path.read_text(encoding="utf-8")
+              opens, closes = text.count("{"), text.count("}")
+              print(f"{path}: {{={opens} }}={closes}")
+              if not opens or opens != closes:
+                  sys.exit(f"Unbalanced CSS braces in {path}")
+          if paths[0].read_bytes() != paths[1].read_bytes():
+              sys.exit("LiquidGlass-Plus.theme.css and QuickCSS-Snippet.css differ")
+          print("CSS brace balance and theme byte-sync verified.")
+          PY
+
+  build-wasm:
+    name: Build WASM
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Build texture decoder
+        run: cargo build --manifest-path plugins/VideoWallpaper/rust-wasm/Cargo.toml --target wasm32-unknown-unknown --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wasm
+          path: plugins/VideoWallpaper/rust-wasm/target/wasm32-unknown-unknown/release/vw_tex_wasm.wasm
+          if-no-files-found: error
+
+  build-windows-audio:
+    name: Build Windows audio sidecar
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build sidecar
+        run: cargo build --manifest-path plugins/VideoWallpaper/rust-audio/Cargo.toml --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-audio
+          path: plugins/VideoWallpaper/rust-audio/target/release/vw-audio-sidecar.exe
+          if-no-files-found: error
+
+  build-linux-audio:
+    name: Build Linux audio sidecar
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build sidecar
+        run: cargo build --manifest-path plugins/VideoWallpaper/rust-audio/Cargo.toml --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-audio
+          path: plugins/VideoWallpaper/rust-audio/target/release/vw-audio-sidecar
+          if-no-files-found: error
+
+  build-macos-audio:
+    name: Build macOS universal audio sidecar
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Build arm64 and x64 sidecars
+        shell: bash
+        run: |
+          set -euo pipefail
+          manifest=plugins/VideoWallpaper/rust-audio/Cargo.toml
+          cargo build --manifest-path "$manifest" --release --target aarch64-apple-darwin
+          cargo build --manifest-path "$manifest" --release --target x86_64-apple-darwin
+          mkdir -p release-audio
+          cp plugins/VideoWallpaper/rust-audio/target/aarch64-apple-darwin/release/vw-audio-sidecar release-audio/vw-audio-sidecar-arm64
+          cp plugins/VideoWallpaper/rust-audio/target/x86_64-apple-darwin/release/vw-audio-sidecar release-audio/vw-audio-sidecar-x64
+          lipo -create release-audio/vw-audio-sidecar-arm64 release-audio/vw-audio-sidecar-x64 -output release-audio/vw-audio-sidecar
+          chmod +x release-audio/vw-audio-sidecar release-audio/vw-audio-sidecar-arm64 release-audio/vw-audio-sidecar-x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-audio
+          path: release-audio/*
+          if-no-files-found: error
+
+  release:
+    name: Package and publish release
+    needs: [verify, build-wasm, build-windows-audio, build-linux-audio, build-macos-audio]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: wasm
+          path: release-assets/wasm
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-audio
+          path: release-assets/windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-audio
+          path: release-assets/linux
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-audio
+          path: release-assets/macos
+
+      - name: Package release archives
+        id: package
+        env:
+          TAG: ${{ needs.verify.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp release-assets/wasm/vw_tex_wasm.wasm plugins/VideoWallpaper/texDecoder.wasm
+          python3 - <<'PY'
+          import os
+          import stat
+          import zipfile
+          from pathlib import Path
+
+          root = Path.cwd()
+          tag = os.environ["TAG"]
+          assets = root / "release-assets"
+          plugin = root / "plugins/VideoWallpaper"
+          win = assets / "windows/vw-audio-sidecar.exe"
+          linux = assets / "linux/vw-audio-sidecar"
+          mac = assets / "macos/vw-audio-sidecar"
+          mac_arm = assets / "macos/vw-audio-sidecar-arm64"
+          mac_x64 = assets / "macos/vw-audio-sidecar-x64"
+          for path in (win, linux, mac, mac_arm, mac_x64):
+              if not path.is_file():
+                  raise SystemExit(f"Required build artifact is missing: {path}")
+
+          def add_tree(archive, source, archive_root):
+              source = Path(source)
+              for path in sorted(source.rglob("*")):
+                  if not path.is_file():
+                      continue
+                  relative = path.relative_to(source)
+                  if ".git" in relative.parts or "target" in relative.parts:
+                      continue
+                  archive.write(path, (Path(archive_root) / relative).as_posix())
+
+          def add_file(archive, source, archive_name, executable=False):
+              source = Path(source)
+              info = zipfile.ZipInfo(archive_name)
+              info.compress_type = zipfile.ZIP_DEFLATED
+              mode = 0o100755 if executable else 0o100644
+              info.external_attr = mode << 16
+              archive.writestr(info, source.read_bytes())
+
+          def add_top_level_plugin(archive, sidecar=None):
+              for path in sorted(plugin.iterdir()):
+                  if path.is_file():
+                      archive.write(path, f"VideoWallpaper/{path.name}")
+              if sidecar:
+                  add_file(archive, sidecar, "VideoWallpaper/vw-audio-sidecar", executable=True)
+
+          with zipfile.ZipFile(f"LiquidGlass-Plus-{tag}.zip", "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+              for folder in ("docs", "plugins/VideoWallpaper", "scripts", "themes"):
+                  add_tree(archive, root / folder, folder)
+              for name in ("CHANGELOG.md", "CHANGELOG.vi.md", "LICENSE", "README.md", "README.vi.md"):
+                  archive.write(root / name, name)
+              add_file(archive, win, "bin/vw-audio-sidecar.exe")
+              add_file(archive, linux, "bin/vw-audio-sidecar-linux-x64", executable=True)
+              add_file(archive, mac, "bin/vw-audio-sidecar-macos-universal", executable=True)
+
+          for archive_name, sidecar in (
+              (f"VideoWallpaper-Win64-{tag}.zip", win),
+              (f"VideoWallpaper-Linux-x64-{tag}.zip", linux),
+              (f"VideoWallpaper-macOS-{tag}.zip", mac),
+          ):
+              with zipfile.ZipFile(archive_name, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+                  for path in sorted((root / "themes").glob("*.css")):
+                      archive.write(path, f"themes/{path.name}")
+                  add_top_level_plugin(archive, sidecar if sidecar != win else None)
+                  if sidecar == win:
+                      add_file(archive, win, "VideoWallpaper/vw-audio-sidecar.exe")
+                      add_file(archive, win, "bin/vw-audio-sidecar.exe")
+                  if sidecar == mac:
+                      add_file(archive, mac_arm, "VideoWallpaper/vw-audio-sidecar-arm64", executable=True)
+                      add_file(archive, mac_x64, "VideoWallpaper/vw-audio-sidecar-x64", executable=True)
+
+          print("Created release archives:")
+          for path in sorted(root.glob(f"*{tag}.zip")):
+              print(f"{path.name}: {path.stat().st_size} bytes")
+          PY
+
+          python3 - "$TAG" <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          tag = sys.argv[1]
+          lines = Path("CHANGELOG.md").read_text(encoding="utf-8").splitlines()
+          start = next((i for i, line in enumerate(lines) if re.match(r"^##\s+" + re.escape(tag) + r"(?:\s|$)", line)), None)
+          if start is None:
+              raise SystemExit(f"No changelog notes found for {tag}.")
+          end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+          notes = "\n".join(lines[start:end]).strip()
+          Path("release-notes.md").write_text(notes + "\n", encoding="utf-8")
+          print(f"Extracted release notes for {tag}.")
+          PY
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.verify.outputs.tag }}
+          TITLE: ${{ needs.verify.outputs.title }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          archives=(LiquidGlass-Plus-"$TAG".zip VideoWallpaper-Win64-"$TAG".zip VideoWallpaper-Linux-x64-"$TAG".zip VideoWallpaper-macOS-"$TAG".zip)
+          if [[ ${#archives[@]} -ne 4 ]]; then
+            echo "Expected four release archives for $TAG; found ${#archives[@]}." >&2
+            exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${archives[@]}" --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes-file release-notes.md
+          else
+            gh release create "$TAG" "${archives[@]}" --title "$TITLE" --notes-file release-notes.md --verify-tag
+          fi

@@ -1602,8 +1602,28 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
                 <input ref={fileInputRef} className="vc-vw-hidden-input" type="file" accept="video/*,image/*,.mp4,.webm,.mov,.m4v,.mkv,.ogv,.ts,.m2ts,.wmv,.avi,.flv,.jpg,.jpeg,.jfif,.png,.apng,.webp,.gif,.avif,.bmp,.svg" onChange={e => void onFilePicked(e)} />
                 <input ref={importInputRef} className="vc-vw-hidden-input" type="file" accept="application/json,.json" onChange={e => void onImportPicked(e)} />
                 <div className="vc-vw-actions">
-                    <VwTipWrap text={t("Pick any local video (.mp4, .webm, .mov, .mkv) or image/GIF/WebP from your PC. Stored offline inside Discord.", "Ch\u1ECDn b\u1EA5t k\u1EF3 file video (.mp4, .webm, .mov, .mkv) ho\u1EB7c \u1EA3nh/GIF/WebP t\u1EEB m\u00E1y. L\u01B0u offline ngay trong Discord.")}>
-                        <Button variant={isSavingLocalVideo ? "secondary" : "primary"} size="xs" disabled={isSavingLocalVideo} onClick={() => fileInputRef.current?.click()}>
+                    <VwTipWrap text={t("Pick any local video (.mp4, .webm, .mov, .mkv) or image/GIF/WebP from your PC.", "Ch\u1ECDn b\u1EA5t k\u1EF3 file video (.mp4, .webm, .mov, .mkv) ho\u1EB7c \u1EA3nh/GIF/WebP t\u1EEB m\u00E1y.")}>
+                        <Button
+                            variant={isSavingLocalVideo ? "secondary" : "primary"}
+                            size="xs"
+                            disabled={isSavingLocalVideo}
+                            onClick={() => {
+                                if (Native?.pickLocalWallpaperFile) {
+                                    void Native.pickLocalWallpaperFile().then(res => {
+                                        if (res?.ok && res.streamUrl) {
+                                            void clearWeOverride(true);
+                                            settings.store.videoUrl = res.streamUrl;
+                                            showToast({
+                                                text: t("Loaded local wallpaper via zero-copy stream", "\u0110\u00E3 n\u1EA1p h\u00ECnh n\u1EC1n n\u1ED9i b\u1ED9 m\u01B0\u1EE3t m\u00E0"),
+                                                variant: "success"
+                                            });
+                                        }
+                                    }).catch(() => fileInputRef.current?.click());
+                                    return;
+                                }
+                                fileInputRef.current?.click();
+                            }}
+                        >
                             {isSavingLocalVideo
                                 ? `${t("Saving", "\u0110ang l\u01B0u")} (${formatBytes(savingLocalVideoSize)})...`
                                 : t("Local Media...", "Ch\u1ECDn Video / \u1EA2nh...")}
@@ -1675,14 +1695,16 @@ export function VideoWallpaperControlDeck({ studio = false }: { studio?: boolean
                         </button>
                     )}
                 </Tooltip>
-                <Tooltip text={t("Customize the active Wallpaper Engine wallpaper's own sliders, switches, colors, and dropdowns live inside Discord.", "Ch\u1EC9nh c\u00E1c thanh tr\u01B0\u1EE3t, c\u00F4ng t\u1EAFc, m\u00E0u s\u1EAFc v\u00E0 thu\u1ED9c t\u00EDnh ri\u00EAng c\u1EE7a Wallpaper Engine ngay trong Discord.")}>
-                    {tooltipProps => (
-                        <button {...tooltipProps} type="button" role="tab" className="vc-vw-tab" data-active={activeTab === "props"} aria-selected={activeTab === "props"} onClick={() => setActiveTab("props")}>
-                            <span>{t("Properties", "Thu\u1ED9c t\u00EDnh")}</span>
-                            {interactivePropsCount > 0 && <span className="vc-vw-tab-count">{interactivePropsCount}</span>}
-                        </button>
-                    )}
-                </Tooltip>
+                {(interactivePropsCount > 0 || activeTab === "props") && (
+                    <Tooltip text={t("Customize the active Wallpaper Engine wallpaper's own sliders, switches, colors, and dropdowns live inside Discord.", "Ch\u1EC9nh c\u00E1c thanh tr\u01B0\u1EE3t, c\u00F4ng t\u1EAFc, m\u00E0u s\u1EAFc v\u00E0 thu\u1ED9c t\u00EDnh ri\u00EAng c\u1EE7a Wallpaper Engine ngay trong Discord.")}>
+                        {tooltipProps => (
+                            <button {...tooltipProps} type="button" role="tab" className="vc-vw-tab" data-active={activeTab === "props"} aria-selected={activeTab === "props"} onClick={() => setActiveTab("props")}>
+                                <span>{t("Properties", "Thu\u1ED9c t\u00EDnh")}</span>
+                                {interactivePropsCount > 0 && <span className="vc-vw-tab-count">{interactivePropsCount}</span>}
+                            </button>
+                        )}
+                    </Tooltip>
+                )}
                 <Tooltip text={t("One-click optical Look Presets, WebGL FPS & Render Scale tuning, and personal preset save/export library.", "B\u1ED9 l\u1ECDc nhanh 1 ch\u1EA1m, tinh ch\u1EC9nh FPS & \u0111\u1ED9 ph\u00E2n gi\u1EA3i WebGL, v\u00E0 l\u01B0u/xu\u1EA5t th\u01B0 vi\u1EC7n preset c\u00E1 nh\u00E2n.")}>
                     {tooltipProps => (
                         <button {...tooltipProps} type="button" role="tab" className="vc-vw-tab" data-active={activeTab === "looks"} aria-selected={activeTab === "looks"} onClick={() => setActiveTab("looks")}>

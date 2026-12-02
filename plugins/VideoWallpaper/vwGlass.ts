@@ -139,11 +139,6 @@ export function buildStandaloneStageCss(): string {
         "  border-radius: 16px !important;",
         "  overflow: hidden;",
         "}",
-        "html[data-vw-active='true'][data-vw-standalone='true'] [class*='sidebarList_'] [class*='scroller_'],",
-        "html[data-vw-active='true'][data-vw-standalone='true'] [class*='membersWrap_'] [class*='scroller_'] {",
-        "  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 10px, #000 calc(100% - 14px), transparent 100%);",
-        "  mask-image: linear-gradient(to bottom, transparent 0%, #000 10px, #000 calc(100% - 14px), transparent 100%);",
-        "}",
         "html[data-vw-active='true'][data-vw-standalone='true'] [class*='panels_'],",
         "html[data-vw-active='true'][data-vw-standalone='true'] [class*='channelTextArea_'],",
         "html[data-vw-active='true'][data-vw-standalone='true'] [role='menu'],",
@@ -163,12 +158,14 @@ export function buildStandaloneStageCss(): string {
         "  pointer-events: none;",
         "  z-index: 6;",
         "  opacity: 0;",
+        "  transform: translateZ(0);",
+        "  will-change: opacity;",
         "  background: radial-gradient(220px circle at var(--vw-px, 50%) var(--vw-py, 50%), rgba(255, 255, 255, 0.90) 0%, color-mix(in srgb, var(--lg-accent, #0071e3) 82%, #0071e3) 28%, #9b72cb 56%, #d96570 80%, transparent 100%);",
         "  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);",
         "  -webkit-mask-composite: xor;",
         "  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);",
         "  mask-composite: exclude;",
-        "  transition: opacity 220ms ease;",
+        "  transition: opacity 200ms ease;",
         "}",
         "html[data-vw-active='true'][data-vw-standalone='true'] [class*='channelTextArea_']:hover::before,",
         "html[data-vw-active='true'][data-vw-standalone='true'] [class*='channelTextArea_']:focus-within::before { opacity: 0.78; }",
@@ -250,49 +247,33 @@ export function buildStandaloneStageCss(): string {
         "  0% { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.955); }",
         "  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }",
         "}",
-        "@keyframes lg-msg-glide {",
-        "  0% { opacity: 0; transform: translate3d(-10px, 0, 0); }",
-        "  100% { opacity: 1; transform: translate3d(0, 0, 0); }",
-        "}",
         "@keyframes lg-badge-pop {",
         "  0% { transform: scale(0.7); }",
         "  65% { transform: scale(1.12); }",
         "  100% { transform: scale(1); }",
         "}",
-        "div[class*='appAsidePanelWrapper_'] div[class*='notAppAsidePanel_'] > div[class*='app_'] {",
-        "  transition: transform 360ms var(--lg-curve-bounce);",
-        "  transform-origin: center center;",
-        "}",
-        "div[class*='appAsidePanelWrapper_'] div[class*='notAppAsidePanel_']:not(:has(div[id^='popout_'])):has(div[class*='layerContainer_'] div[aria-modal='true']) > div[class*='app_'],",
-        "div[class*='appAsidePanelWrapper_'] div[class*='notAppAsidePanel_']:has(div[class*='layerContainer_'] div[class*='carouselModal_']) > div[class*='app_'] {",
-        "  transform: scale(0.982);",
-        "}",
         "[class*='layers_'] > [class*='layer_']:not([class*='baseLayer_']) {",
-        "  animation: lg-layer-pop 280ms var(--lg-curve-snappy);",
+        "  animation: lg-layer-pop 260ms var(--lg-curve-snappy);",
         "  transform-origin: center center;",
         "}",
         "[data-mana-component$='modal'],",
         ".vc-notification-root,",
         "[class*='toast_'],",
         "[class*='quickswitcher_'] {",
-        "  animation: lg-sheet-spring 260ms var(--lg-curve-snappy);",
+        "  animation: lg-sheet-spring 240ms var(--lg-curve-snappy);",
         "}",
         "[role='menu'], [role='tooltip'] {",
-        "  animation: lg-fade-in 150ms var(--lg-curve-snappy);",
+        "  animation: lg-fade-in 140ms var(--lg-curve-snappy);",
         "}",
-        "[data-list-id='chat-messages'] > [class*='messageListItem_']:has([class*='isSending_']) {",
-        "  transform: translate3d(-10px, 0, 0);",
+        "[data-list-id='chat-messages'] [class*='isSending_'] {",
         "  opacity: 0.72;",
-        "  transition: transform 220ms var(--lg-curve-snappy), opacity 220ms ease;",
+        "  transition: opacity 180ms ease;",
         "}",
-        "[data-list-id='chat-messages'] > [class*='messageListItem_']:not(:has([class*='isSending_'])) {",
-        "  animation: lg-msg-glide 190ms var(--lg-curve-snappy);",
-        "}",
-        "[class*='numberBadge_'], [class*='mentionsBar_'] { animation: lg-badge-pop 240ms var(--lg-spring-indicator); }",
+        "[class*='numberBadge_'], [class*='mentionsBar_'] { animation: lg-badge-pop 220ms var(--lg-spring-indicator); }",
         "[class*='containerDefault_'] [class*='link_'], [class*='member_'], [class*='reaction_'], [class*='reactionInner_'] {",
-        "  transition: transform 180ms var(--lg-curve-snappy), background-color 140ms var(--lg-curve-slash), border-color 140ms ease;",
+        "  transition: transform 160ms var(--lg-curve-snappy), background-color 120ms var(--lg-curve-slash), border-color 120ms ease;",
         "}",
-        "[class*='reaction_']:hover, [class*='reactionInner_']:hover { transform: translateY(-1px) scale(1.04); }",
+        "[class*='reaction_']:hover, [class*='reactionInner_']:hover { transform: translate3d(0, -1px, 0) scale(1.04); }",
         "[class*='reaction_']:active, [class*='reactionInner_']:active,",
         "[class*='containerDefault_'] [class*='link_']:active, [class*='member_']:active {",
         "  transform: scale(0.972);",
@@ -300,11 +281,9 @@ export function buildStandaloneStageCss(): string {
         "}",
         "@media (prefers-reduced-motion: reduce) {",
         "  #equicord-video-wallpaper-image.vw-living-drift { animation: none !important; }",
-        "  div[class*='appAsidePanelWrapper_'] div[class*='notAppAsidePanel_'] > div[class*='app_'] { transform: none !important; }",
         "  * { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }",
         "}",
         "html.reduce-motion #equicord-video-wallpaper-image.vw-living-drift { animation: none !important; }",
-        "html.reduce-motion div[class*='appAsidePanelWrapper_'] div[class*='notAppAsidePanel_'] > div[class*='app_'] { transform: none !important; }",
         "html.reduce-motion * { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }"
     ].join("\n");
 }
@@ -379,12 +358,12 @@ export function restoreGlassMaterialVars() {
 }
 
 /** Update luminance hysteresis (0.45 / 0.60) and light direction vector from Rust WASM analysis. */
-export function updateBackdropLuminanceHysteresis(luma: number, lightAngle?: number) {
+export function updateBackdropLuminanceHysteresis(luma: number, lightAngle?: number): boolean {
     let changed = false;
     if (Number.isFinite(lightAngle)) {
-        const nextAngle = Math.round(Number(lightAngle)) % 360;
+        const nextAngle = ((Math.round(Number(lightAngle)) % 360) + 360) % 360;
         if (Math.abs(nextAngle - vwState.activeLightAngle) >= 4) {
-            vwState.activeLightAngle = (nextAngle + 360) % 360;
+            vwState.activeLightAngle = nextAngle;
             changed = true;
         }
     }
@@ -398,6 +377,7 @@ export function updateBackdropLuminanceHysteresis(luma: number, lightAngle?: num
         }
     }
     if (changed) syncGlassMaterialVars();
+    return changed;
 }
 
 export async function ensureSdfSvgLenses() {
@@ -477,6 +457,33 @@ export function removeSdfSvgLenses() {
     syncGlassMaterialVars();
 }
 
+const COLD_BOOT_ACCENT_KEY = "lg_vw_cold_v1";
+
+export function primeColdBootSurface() {
+    try {
+        const raw = localStorage.getItem(COLD_BOOT_ACCENT_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as { accent?: string; light?: boolean; };
+        if (parsed?.accent && /^#[0-9a-f]{6}$/i.test(parsed.accent)) {
+            vwState.activeAccentColor = parsed.accent;
+            vwState.extractedDominantColor = parsed.accent;
+            const styleEl = (document.getElementById(ACCENT_STYLE_ID) as HTMLStyleElement | null) || (() => {
+                const el = document.createElement("style");
+                el.id = ACCENT_STYLE_ID;
+                document.head.appendChild(el);
+                return el;
+            })();
+            applyDynamicAccentCss(styleEl, parsed.accent);
+        }
+        if (typeof parsed?.light === "boolean") {
+            vwState.isOverLightBackdrop = parsed.light;
+            document.documentElement.toggleAttribute("data-lg-light-backdrop", parsed.light);
+        }
+    } catch {
+        // Ignore restricted storage on sandboxed environments.
+    }
+}
+
 export function syncDynamicAccent() {
     const overrides = getGlassStoreOverrides();
     const customAccent = overrides.glassAccentMode === "custom"
@@ -504,6 +511,14 @@ export function syncDynamicAccent() {
         return el;
     })();
     applyDynamicAccentCss(styleEl, vwState.activeAccentColor);
+    try {
+        localStorage.setItem(COLD_BOOT_ACCENT_KEY, JSON.stringify({
+            accent: vwState.activeAccentColor,
+            light: Boolean(vwState.isOverLightBackdrop)
+        }));
+    } catch {
+        // Ignore quota errors.
+    }
 }
 
 function applyDynamicAccentCss(styleEl: HTMLStyleElement, accent: string) {
@@ -543,11 +558,9 @@ export async function analyzeAndCacheMediaFrame(
             64
         );
         if (vwState.isPluginRunning && res?.ok && vwState.analyzedColorKey === colorKey) {
-            updateBackdropLuminanceHysteresis(res.luma, res.lightAngle);
-            if (res.vivid) {
-                vwState.extractedDominantColor = res.hex;
-                syncDynamicAccent();
-            }
+            if (res.vivid) vwState.extractedDominantColor = res.hex;
+            const synced = updateBackdropLuminanceHysteresis(res.luma, res.lightAngle);
+            if (res.vivid && !synced) syncDynamicAccent();
         }
         if (snapshotKey && Native?.saveWallpaperSnapshot && sourceEl instanceof HTMLVideoElement) {
             const w = 320;

@@ -2,14 +2,14 @@
 
 # Liquid Glass+ & VideoWallpaper
 
-**Theme macOS Liquid Glass+ đầy cảm giác chạm, kết hợp cầu nối Wallpaper Engine (Rust WASM/WASAPI & WebWallGL) cho Equicord.**
+**Theme macOS Liquid Glass+ đầy cảm giác chạm, kết hợp cầu nối Wallpaper Engine (Rust WASM, âm thanh đa OS & WebWallGL) cho Equicord.**
 
 [English](README.md) • **Tiếng Việt**
 
 [![CI](https://img.shields.io/github/actions/workflow/status/Talya1412/liquid-glass-plus/ci.yml?branch=main&style=for-the-badge&label=CI)](https://github.com/Talya1412/liquid-glass-plus/actions)
 [![Release](https://img.shields.io/github/v/release/Talya1412/liquid-glass-plus?style=for-the-badge&color=0a84ff)](https://github.com/Talya1412/liquid-glass-plus/releases/latest)
 [![Engine](https://img.shields.io/badge/Engine-WebWallGL_v3.1.1-5e5ce6?style=for-the-badge)](plugins/VideoWallpaper/webwallgl.LICENSE.txt)
-[![Rust](https://img.shields.io/badge/Hybrid-Rust_WASM_%2B_WASAPI-dea584?style=for-the-badge)](docs/ARCHITECTURE.vi.md)
+[![Rust](https://img.shields.io/badge/Hybrid-Rust_WASM_%2B_Cross-OS_Audio-dea584?style=for-the-badge)](docs/ARCHITECTURE.vi.md)
 [![License](https://img.shields.io/badge/License-MIT_%2F_GPL--3.0-30d158?style=for-the-badge)](LICENSE)
 
 [Xem trước](#xem-trước) • [Tính năng](#tính-năng) • [Cài đặt nhanh](#cài-đặt-nhanh) • [Tinh chỉnh](#hiệu-năng--tinh-chỉnh-hình-ảnh) • [Lệnh Slash](#lệnh-slash) • [Kiến trúc](docs/ARCHITECTURE.vi.md) • [Nhật ký thay đổi](CHANGELOG.vi.md)
@@ -72,15 +72,15 @@
     <td width="50%" valign="top">
 
 ### Plugin VideoWallpaper (`plugins/VideoWallpaper/`)
-- **VideoWallpaper Studio, Đổi Mọi Phiên Bản & Trình Quét Đa Phương Tiện**: Tích hợp tab **VideoWallpaper** đồng nhất trong **Equicord Settings** với 5 tab: thư viện **Wallpaper Engine & User Media** (cache `mtimeMs`, nút **Cào Thư Mục User** + `+ Thư Mục` hỗ trợ cả video/ảnh rời `.mp4/.mkv/.mov/.ts/.wmv/.avi/.apng/.webp/.gif/.avif/.svg`, Lively/Sucrose, sao Yêu thích, lọc Nhạc, **Ra Desktop**), **Steam Workshop** (tải CDN hoặc **Headless SteamCMD** chạy ẩn không cần mở app Steam), **Thuộc tính** live, **Bộ lọc & Thư viện**, và **Cấu hình & Quang học** (Live Tuner `--lg-accent`/`--lg-gap`/`--lg-corners`, GPU Profile 1 chạm, Sao chép chẩn đoán & **Đổi Bất Kỳ Phiên Bản** nào từ GitHub Releases).
-- **Duyệt & Tải Steam Workshop Không Cần Mở Steam (App `431960`)**: Duyệt Steam Workshop (`Thịnh hành` / `Top đánh giá` / `Phổ biến` / `Mới nhất`) qua Chromium `net.fetch`. Tự tải thẳng HTTPS khi có `file_url`, tải ngầm item SteamPipe không mở cửa sổ Steam qua **Headless SteamCMD** (chỉ cần đăng nhập 1 lần vào token Valve `config.vdf`), hoặc mở `steam://` dự phòng.
+- **VideoWallpaper Studio, Đổi Mọi Phiên Bản & Trình Quét Đa Phương Tiện**: Tích hợp tab **VideoWallpaper** đồng nhất trong **Equicord Settings** với 5 tab: thư viện **Wallpaper Engine & User Media** (cache `mtimeMs`, nút **Cào Thư Mục User** + `+ Thư Mục` hỗ trợ cả video/ảnh rời `.mp4/.mkv/.mov/.ts/.wmv/.avi/.apng/.webp/.gif/.avif/.svg`, Lively/Sucrose, sao Yêu thích, lọc Nhạc, **Ra Desktop**), **Steam Workshop** (CDN, **DepotDownloader / Headless SteamCMD**, đăng nhập QR Steam), **Thuộc tính** live, **Bộ lọc & Thư viện**, và **Cấu hình & Quang học** (Live Tuner `--lg-accent`/`--lg-gap`/`--lg-corners`, GPU Profile 1 chạm, Sao chép chẩn đoán & **Đổi Bất Kỳ Phiên Bản** nào từ GitHub Releases; xem trước/tùy biến màn hình khởi động Discord).
+- **Duyệt & Tải Steam Workshop Không Cần Mở Steam (App `431960`)**: Duyệt Steam Workshop (`Thịnh hành` / `Top đánh giá` / `Phổ biến` / `Mới nhất`) qua Chromium `net.fetch`. Tự tải thẳng HTTPS khi có `file_url`, hỗ trợ đăng nhập QR Steam qua DepotDownloader, tải ngầm item SteamPipe không mở cửa sổ Steam qua **Headless SteamCMD** (chỉ cần đăng nhập 1 lần vào token Valve `config.vdf`), hoặc mở `steam://` dự phòng.
 - **Giữ Hình Nền Đóng Băng Khi Mất Focus & Chống Khựng GPU**: Cô lập `#equicord-video-wallpaper-stage`, tự chụp khung hình WebGL đóng băng đồng bộ khi cửa sổ mất focus (`pauseWhenUnfocused`) giúp hình nền đứng yên **hiển thị 100% ở mức 0% GPU** thay vì bị ẩn đen, kết hợp snapshot GPU tức thì và tự hạ `30`/`15 FPS` nếu WebGL phần mềm.
 - **Scene Live WebGL, Video, GIF & Web**: chạy tương tác các hình nền Steam Wallpaper Engine `scene.pkg` / `scene.json` qua **WebWallGL v3.1.1**, giữ nguyên xung click (`>= 20ms`), cuộn chuột và cơ chế trả focus thông minh.
 - **Lõi Rust kết hợp**:
-  - [`texDecoder.wasm`](plugins/VideoWallpaper/rust-wasm/src/lib.rs) (`17.4 KB`, `#![no_std]` + WASM `simd128`): tăng tốc giải mã `LZ4` theo khối + lõi `DXT1`/`DXT3`/`DXT5`/`RGBA`/`RG88`/`R8`, thu nhỏ SIMD128 2×, trích màu chủ đạo 4096 bucket + độ sáng + góc sáng, đạo hàm giải tích thấu kính SDF $p=4$ liên tục $G^2$ và CRC32.
-  - [`vw-audio-sidecar.exe`](plugins/VideoWallpaper/rust-audio/src/main.rs): bắt âm thanh loopback `WASAPI` theo sự kiện (`CreateEventW` + `SetEventHandle`), trả snapshot `try_lock` không chặn + FFT Hann 1024 điểm (`bass`/`mid`/`treble`/`beat`) và điều khiển `VK_MEDIA_*`.
+  - [`texDecoder.wasm`](plugins/VideoWallpaper/rust-wasm/src/lib.rs) (`26.1 KB`, `#![no_std]` + WASM `simd128`): tăng tốc giải mã `LZ4` theo khối + lõi `DXT1`/`DXT3`/`DXT5`/`RGBA`/`RG88`/`R8`, thu nhỏ SIMD128 2×, trích màu chủ đạo 4096 bucket + độ sáng + góc sáng, đạo hàm giải tích thấu kính SDF $p=4$ liên tục $G^2$ và CRC32.
+  - [`vw-audio-sidecar`](plugins/VideoWallpaper/rust-audio/src/main.rs): FFT Hann 1024 điểm dùng chung (`bass`/`mid`/`treble`/`beat`); loopback Windows bằng `WASAPI` + `VK_MEDIA_*`, Linux qua `parec` / `pw-record` + `playerctl` / MPRIS, và điều khiển media Spotify/Music trên macOS bằng `osascript` (macOS chưa có loopback capture).
 - **Runtime ưu tiên GPU & điều khiển**: nền ambient `contain` kích thước `48x27` ngoài màn hình (`filter: none` trong DOM), siết ngân sách WebGL Auto `DPR × TexScale`, `liveUiGuard` theo LongTask, giảm tải khi có modal che, chuyển video không reset kép, thuộc tính WE cache LRU (`weCond.ts`) và lệnh `/wallpaper`.
-- **Liquid Glass+ Độc Lập 100% & Hỗ trợ truy cập**: cả theme [`themes/LiquidGlass-Plus.theme.css`](themes/LiquidGlass-Plus.theme.css) (`@version 3.1.0`, không phụ thuộc bất kỳ theme ngoài nào) lẫn **Kính Độc Lập** tích hợp sẵn trong `VideoWallpaper` đều dùng hệ biến `--lg-*` (`--lg-accent`, `--lg-gap`, `--lg-corners`, `--lg-light-angle`), viền specular hai cực, làm mờ dần mép cuộn, tự giảm chói chế độ `Clear` và fallback cho `prefers-reduced-transparency` / `prefers-reduced-motion`. Setting `standaloneGlassShell`: `auto` (mặc định) / `on` / `off`.
+- **Liquid Glass+ Độc Lập 100% & Hỗ trợ truy cập**: cả theme [`themes/LiquidGlass-Plus.theme.css`](themes/LiquidGlass-Plus.theme.css) (`@version 3.2.0`, không phụ thuộc bất kỳ theme ngoài nào) lẫn **Kính Độc Lập** tích hợp sẵn trong `VideoWallpaper` đều dùng hệ biến `--lg-*` (`--lg-accent`, `--lg-gap`, `--lg-corners`, `--lg-light-angle`), viền specular hai cực, làm mờ dần mép cuộn, tự giảm chói chế độ `Clear` và fallback cho `prefers-reduced-transparency` / `prefers-reduced-motion`. Setting `standaloneGlassShell`: `auto` (mặc định) / `on` / `off`.
 - **Hướng dẫn khi trỏ chuột & giao diện Tiếng Việt**: mọi nút, chế độ, look preset và mục trong Control Deck đều có tooltip giải thích. Đổi nhanh **EN / VI** ngay trên header Control Deck (setting `uiLanguage`: `auto` / `en` / `vi`). Mô tả các setting, Settings Studio, menu toolbox, lệnh `/wallpaper`, thông báo toast và trạng thái đều có Tiếng Việt.
 
     </td>
@@ -101,13 +101,19 @@ Tải **`VideoWallpaper-Win64-vX.Y.Z.zip`** (hoặc bản đầy đủ **`Liquid
    powershell -ExecutionPolicy Bypass -File .\scripts\install-sf-fonts.ps1
    ```
 
-### 3. Cài plugin `VideoWallpaper` (từ mã nguồn)
-```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\install-plugin.ps1 -EquicordDir "C:\duong\dan\toi\Equicord"
-```
-Discord / Equicord sẽ **tự động khởi động lại** ngay sau khi `pnpm build` xong (thêm `-SkipRestart` nếu muốn tắt). Sau đó bật **`VideoWallpaper`** tại **Settings -> Plugins -> VideoWallpaper**, hoặc mở thẳng **Equicord Settings -> VideoWallpaper** để dùng Studio & tính năng **Tự động cập nhật**!
+### 3. Cài plugin `VideoWallpaper` (từ mã nguồn — Windows / macOS / Linux)
+- **Windows (PowerShell — Equicord / Vencord):**
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\scripts\install-plugin.ps1 -EquicordDir "C:\duong\dan\toi\Equicord"
+  ```
+- **macOS / Linux (Bash — Equicord / Vencord / Vesktop / Equibop):**
+  ```bash
+  chmod +x ./scripts/install.sh
+  ./scripts/install.sh --client-dir ~/Equicord
+  ```
+Trên Windows, Discord sẽ **tự động khởi động lại** ngay sau khi `pnpm build` xong (thêm `-SkipRestart` nếu muốn tắt). Sau đó bật **`VideoWallpaper`** tại **Settings -> Plugins -> VideoWallpaper**, hoặc mở thẳng **Cài đặt Equicord / Vencord -> VideoWallpaper** để dùng Studio, **Tùy Biến Màn Hình Khởi Động Discord**, **Steam Workshop + Quét Mã QR**, và **Đổi Phiên Bản**!
 
-> **Lưu ý:** [`scripts/install-plugin.ps1`](scripts/install-plugin.ps1) tự dựng `texDecoder.wasm` và `vw-audio-sidecar.exe` khi máy có `cargo` + toolchain `wasm32-unknown-unknown` / Windows GNU. Nếu không có Cargo, bạn vẫn dùng được bản dựng sẵn từ Releases, hoặc plugin chạy ở chế độ dự phòng bình thường.
+> **Lưu ý:** Cả [`scripts/install-plugin.ps1`](scripts/install-plugin.ps1) lẫn [`scripts/install.sh`](scripts/install.sh) đều tự đồng bộ theme sang Equicord, Vencord, Vesktop, Equibop, Legcord và dựng `texDecoder.wasm` / `vw-audio-sidecar` khi có Rust `cargo`.
 
 ### 4. Đổi ngôn ngữ sang Tiếng Việt
 Mở **Settings -> Plugins -> VideoWallpaper**, bấm **VI** ở góc trên Control Deck (hoặc đặt `uiLanguage` = `Tiếng Việt`). Mặc định `Auto` sẽ tự theo ngôn ngữ Discord / hệ thống.
@@ -134,7 +140,7 @@ Mở **Settings -> Plugins -> VideoWallpaper**, bấm **VI** ở góc trên Cont
 
 | Lệnh | Tác dụng |
 | --- | --- |
-| `/wallpaper action:Status` | Hiện hình nền đang dùng, độ phân giải, FPS thực và trạng thái âm thanh WASAPI |
+| `/wallpaper action:Status` | Hiện hình nền đang dùng, độ phân giải, FPS thực và trạng thái audio sidecar |
 | `/wallpaper action:Pause` / `Resume` | Tạm dừng / phát tiếp hình nền ngay lập tức |
 | `/wallpaper action:Sync Wallpaper Engine` | Đồng bộ lại từ màn hình Steam Wallpaper Engine đang chạy |
 | `/wallpaper action:Next Wallpaper` | Chuyển (hoặc xáo trộn) sang scene/preset Wallpaper Engine kế tiếp |
@@ -155,11 +161,11 @@ liquid-glass-plus/
 ├── docs/
 │   ├── ARCHITECTURE.md                # Luồng dữ liệu runtime & sơ đồ Mermaid (English)
 │   ├── ARCHITECTURE.vi.md             # Bản Tiếng Việt
-│   └── preview-*.jpg                  # Ảnh minh họa
+│   └── preview-*.*                    # Ảnh chụp và GIF minh họa
 ├── plugins/
 │   └── VideoWallpaper/
 │       ├── index.tsx                  # Điểm vào plugin, lệnh slash /wallpaper & menu toolbox
-│       ├── vwControlDeck.tsx          # Control Deck Liquid Glass 3 tab dạng module
+│       ├── vwControlDeck.tsx          # Control Deck Liquid Glass 5 tab dạng module
 │       ├── vwStage.ts                 # Vòng đời phát 2 lớp, nền ambient & reveal gate
 │       ├── vwGlass.ts                 # Quang học Regular/Clear, độ trễ độ sáng, SDF & Kính Độc Lập
 │       ├── vwMediaBridge.ts           # Đồng bộ audio sidecar, Now Playing Spotify/SMTC & occlusion
@@ -167,10 +173,11 @@ liquid-glass-plus/
 │       ├── vwWeManager.ts             # Đồng bộ Wallpaper Engine, thuộc tính live, xoay vòng & preset
 │       ├── vwSettings.ts / vwState.ts / vwPresets.ts / vwI18n.ts / vwTypes.ts
 │       ├── native.ts                  # Đầu mối IPC Electron ủy quyền cho các module native
-│       ├── texCodec.ts / pkgReader.ts / mediaServer.ts / weDiscovery.ts / smtcBridge.ts / audioSidecar.ts / nativeTypes.ts
-│       ├── texDecoder.wasm            # Module Rust #![no_std] WASM dựng sẵn (17.4 KB, SIMD128)
+│       ├── clientPaths.ts / splashBridge.ts / depotDownloader.ts / zipExtract.ts / updaterBridge.ts
+│       ├── texCodec.ts / pkgReader.ts / mediaServer.ts / weDiscovery.ts / workshopBridge.ts / smtcBridge.ts / audioSidecar.ts / nativeTypes.ts
+│       ├── texDecoder.wasm            # Module Rust #![no_std] WASM dựng sẵn (26.1 KB, SIMD128)
 │       ├── rust-wasm/                 # Crate Rust wasm32-unknown-unknown
-│       ├── rust-audio/                # Sidecar Rust WASAPI loopback FFT + VK_MEDIA cho Windows
+│       ├── rust-audio/                # Sidecar đa OS: Windows WASAPI, Linux parec/pw-record + MPRIS, macOS osascript media controls
 │       ├── sceneLive.html             # Host scene WebWallGL trong sandbox
 │       ├── sceneRunner.js             # Bộ chuyển WebWallGL (audio, media, wheel, pointer, guard)
 │       ├── mp4Vfs.ts                  # Dựng range MP4 faststart không sao chép
@@ -181,7 +188,8 @@ liquid-glass-plus/
 │       ├── webwallgl.LICENSE.txt
 │       └── styles.css                 # Style Liquid Glass cho Control Deck
 ├── scripts/
-│   ├── install-plugin.ps1             # Cài vào Equicord + dựng Rust WASM/WASAPI
+│   ├── install-plugin.ps1             # Cài Equicord trên Windows + dựng Rust WASM/WASAPI
+│   ├── install.sh                     # Cài Equicord/Vencord trên Linux/macOS + dựng Rust
 │   └── install-sf-fonts.ps1           # Cài SF Pro / SF Mono cho Windows
 ├── themes/
 │   ├── LiquidGlass-Plus.theme.css     # Theme đầy đủ cho Equicord / Vencord / BetterDiscord
@@ -197,6 +205,6 @@ liquid-glass-plus/
 
 ## Ghi công & giấy phép
 
-- **Theme UI & cầu nối Equicord**: `Talya1412` ([MIT / GPL-3.0](LICENSE))
+- **Theme UI & cầu nối đa Client**: `Talya1412` ([MIT / GPL-3.0](LICENSE))
 - **Engine scene trực tiếp**: [`oneincase/webwallgl`](https://github.com/oneincase/webwallgl) ([MIT](plugins/VideoWallpaper/webwallgl.LICENSE.txt))
-- **Cảm hứng kiến trúc**: [`elysia395/dsh-wallpaper-engine`](https://github.com/elysia395/dsh-wallpaper-engine)
+- **Cảm hứng Workshop & giao diện quang học**: [`elysia395/dsh-wallpaper-engine`](https://github.com/elysia395/dsh-wallpaper-engine) & [`RMvdesi/obsidian-prism`](https://github.com/RMvdesi/obsidian-prism)

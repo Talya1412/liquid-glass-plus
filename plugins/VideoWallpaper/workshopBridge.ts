@@ -11,6 +11,19 @@ import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
+import { getPluginDataDir } from "./clientPaths";
+import {
+    cancelDepotQrLogin,
+    downloadViaDepotDownloader,
+    findDepotDownloaderExe,
+    getDepotQrStatus,
+    getDepotStatus,
+    loginDepotAccount,
+    logoutDepotAccount,
+    setupDepotDownloader,
+    startDepotQrLogin,
+    type DepotQrState
+} from "./depotDownloader";
 import type {
     SteamCmdStatusResult,
     SteamWorkshopBrowseResult,
@@ -19,6 +32,9 @@ import type {
     SteamWorkshopSort
 } from "./nativeTypes";
 import { discoverPaths, invalidateDiscoveryCache, registerExternalRoot } from "./weDiscovery";
+import { extractZipFileToDir } from "./zipExtract";
+
+export { cancelDepotQrLogin, getDepotQrStatus, startDepotQrLogin, type DepotQrState };
 
 const execFileAsync = promisify(execFile);
 
@@ -56,8 +72,7 @@ function emitDownloadProgress(progress: {
 }
 
 export function getManagedWorkshopDir(): string {
-    const appData = process.env.APPDATA || process.env.HOME || process.cwd();
-    return path.join(appData, "Equicord", "VideoWallpaper", "workshop");
+    return getPluginDataDir("workshop");
 }
 
 function installedFolderMapKey(projectDirs: string[]): string {
@@ -358,7 +373,12 @@ async function fetchSteamWorkshopSearch(
             url.searchParams.set("browsesort", sort);
             url.searchParams.set("actualsort", sort);
             url.searchParams.set("section", "readytouseitems");
-            if (tag) url.searchParams.append("requiredtags[]", tag);
+            if (tag) {
+                for (const piece of tag.split(",")) {
+                    const clean = piece.trim();
+                    if (clean) url.searchParams.append("requiredtags[]", clean);
+                }
+            }
             url.searchParams.set("p", String(page));
             const res = await workshopFetch(url.toString(), {
                 headers: {
@@ -445,15 +465,7 @@ async function downloadDirectWorkshopAsset(
             await fs.promises.rename(tempPath, zipPath);
             try {
                 emitDownloadProgress({ phase: "extract", source: "workshop", itemId, completed: false });
-                await execFileAsync(
-                    "powershell.exe",
-                    [
-                        "-NoProfile",
-                        "-Command",
-                        `Expand-Archive -LiteralPath '${zipPath.replace(/'/g, "''")}' -DestinationPath '${targetDir.replace(/'/g, "''")}' -Force`
-                    ],
-                    { windowsHide: true, timeout: 60_000 }
-                );
+                extractZipFileToDir(zipPath, targetDir);
                 emitDownloadProgress({ phase: "extract", source: "workshop", itemId, completed: true });
             } finally {
                 await fs.promises.rm(zipPath, { force: true });
@@ -517,8 +529,7 @@ async function downloadDirectWorkshopAsset(
 }
 
 export function getManagedSteamCmdDir(): string {
-    const appData = process.env.APPDATA || process.env.HOME || process.cwd();
-    return path.join(appData, "Equicord", "VideoWallpaper", "steamcmd");
+    return getPluginDataDir("steamcmd");
 }
 
 function getSteamCmdMetaPath(): string {
@@ -574,73 +585,39 @@ function detectCachedSteamCmdToken(steamCmdDir: string): boolean {
 }
 
 export async function getSteamCmdStatus(): Promise<SteamCmdStatusResult> {
+    const depot = await getDepotStatus();
+    if (depot.installed || process.platform !== "win32") {
+        return depot;
+    }
     const exePath = findSteamCmdExe();
     const cachedUser = readSavedSteamCmdUser();
     const hasToken = exePath ? detectCachedSteamCmdToken(path.dirname(exePath)) : false;
-    return {
-        ok: true,
-        installed: Boolean(exePath),
-        exePath,
-        cachedUser,
-        hasCachedLogin: Boolean(cachedUser && hasToken)
-    };
+    if (exePath) {
+        return {
+            ok: true,
+            installed: true,
+            exePath,
+            cachedUser,
+            hasCachedLogin: Boolean(cachedUser && hasToken),
+            backend: "steamcmd",
+            supported: true
+        };
+    }
+    return depot;
 }
 
 export async function setupHeadlessSteamCmd(): Promise<SteamCmdStatusResult> {
-    const existing = findSteamCmdExe();
-    if (existing) return getSteamCmdStatus();
-
-    const dir = getManagedSteamCmdDir();
-    const zipPath = path.join(dir, "steamcmd.zip");
-    try {
-        await fs.promises.mkdir(dir, { recursive: true });
-        emitDownloadProgress({ phase: "download", source: "workshop", itemId: "steamcmd", receivedBytes: 0 });
-        const res = await workshopFetch(STEAMCMD_ZIP_URL, { signal: AbortSignal.timeout(60_000) });
-        if (!res.ok || !res.body) throw new Error(`SteamCMD download failed: HTTP ${res.status}`);
-        await pipeline(Readable.fromWeb(res.body as any), fs.createWriteStream(zipPath));
-
-        const handle = await fs.promises.open(zipPath, "r");
-        try {
-            const head = Buffer.allocUnsafe(2);
-            const { bytesRead } = await handle.read(head, 0, 2, 0);
-            if (bytesRead !== 2 || head[0] !== 0x50 || head[1] !== 0x4b) {
-                throw new Error("Downloaded steamcmd.zip is invalid.");
-            }
-        } finally {
-            await handle.close();
-        }
-
-        emitDownloadProgress({ phase: "extract", source: "workshop", itemId: "steamcmd", completed: false });
-        await execFileAsync(
-            "powershell.exe",
-            [
-                "-NoProfile",
-                "-Command",
-                `Expand-Archive -LiteralPath '${zipPath.replace(/'/g, "''")}' -DestinationPath '${dir.replace(/'/g, "''")}' -Force`
-            ],
-            { windowsHide: true, timeout: 60_000 }
-        );
-        await fs.promises.rm(zipPath, { force: true });
-
-        const exePath = path.join(dir, "steamcmd.exe");
-        if (!fs.existsSync(exePath)) {
-            throw new Error("steamcmd.exe missing after extraction.");
-        }
-        // Self-update Valve steamcmd runtime once silently so future downloads start fast.
-        await execFileAsync(exePath, ["+quit"], { cwd: dir, windowsHide: true, timeout: 90_000 }).catch(() => {});
-        emitDownloadProgress({ phase: "extract", source: "workshop", itemId: "steamcmd", completed: true });
-        return getSteamCmdStatus();
-    } catch (err) {
-        await fs.promises.rm(zipPath, { force: true }).catch(() => {});
-        return {
-            ok: false,
-            installed: false,
-            exePath: "",
-            cachedUser: readSavedSteamCmdUser(),
-            hasCachedLogin: false,
-            error: err instanceof Error ? err.message : String(err)
-        };
-    }
+    // Prefer cross-platform SHA-256 verified DepotDownloader across Windows, macOS, and Linux.
+    return setupDepotDownloader(info => {
+        emitDownloadProgress({
+            phase: info.phase,
+            source: "workshop",
+            itemId: "depotdownloader",
+            receivedBytes: info.receivedBytes,
+            totalBytes: info.totalBytes,
+            completed: info.completed
+        });
+    });
 }
 
 export async function loginSteamCmdAccount(
@@ -648,6 +625,10 @@ export async function loginSteamCmdAccount(
     rawPassword?: string,
     rawGuardCode?: string
 ): Promise<SteamCmdStatusResult> {
+    if (findDepotDownloaderExe() || !findSteamCmdExe() || process.platform !== "win32") {
+        return loginDepotAccount(rawUser, rawPassword, rawGuardCode);
+    }
+    // Keep legacy SteamCMD branch reachable if user explicitly already has steamcmd.exe configured on Windows.
     const user = String(rawUser || "").trim();
     const pass = String(rawPassword || "");
     const guard = String(rawGuardCode || "").trim();
@@ -737,6 +718,7 @@ export async function loginSteamCmdAccount(
 }
 
 export async function logoutSteamCmdAccount(): Promise<SteamCmdStatusResult> {
+    await logoutDepotAccount();
     saveSteamCmdUser("");
     const exePath = findSteamCmdExe();
     if (exePath) {
@@ -885,25 +867,35 @@ async function performDownloadSteamWorkshopItem(
         }
 
         if (mode !== "steam") {
-            let exePath = findSteamCmdExe();
-            if (!exePath && mode === "steamcmd") {
-                const setup = await setupHeadlessSteamCmd();
-                if (!setup.ok || !setup.exePath) {
-                    return { ok: false, status: "error", method: "steamcmd", error: setup.error || "Failed to setup SteamCMD." };
-                }
-                exePath = setup.exePath;
-            }
-            if (exePath) {
-                const cmdRes = await downloadViaHeadlessSteamCmd(exePath, id, destDir);
-                if (cmdRes.ok) {
+            const depotExe = findDepotDownloaderExe();
+            if (depotExe || mode === "steamcmd") {
+                const depotRes = await downloadViaDepotDownloader(id, destDir);
+                if (depotRes.ok) {
                     registerExternalRoot(destDir);
                     invalidateDiscoveryCache();
                     invalidateWorkshopCaches();
                     await getManagedWorkshopStatsAsync();
-                    return cmdRes;
+                    return depotRes;
                 }
-                if (mode === "steamcmd" || cmdRes.status === "needs_login") {
-                    return cmdRes;
+                if (depotRes.status === "needs_login") {
+                    return depotRes;
+                }
+            }
+
+            if (process.platform === "win32") {
+                const exePath = findSteamCmdExe();
+                if (exePath) {
+                    const cmdRes = await downloadViaHeadlessSteamCmd(exePath, id, destDir);
+                    if (cmdRes.ok) {
+                        registerExternalRoot(destDir);
+                        invalidateDiscoveryCache();
+                        invalidateWorkshopCaches();
+                        await getManagedWorkshopStatsAsync();
+                        return cmdRes;
+                    }
+                    if (mode === "steamcmd" || cmdRes.status === "needs_login") {
+                        return cmdRes;
+                    }
                 }
             }
         }

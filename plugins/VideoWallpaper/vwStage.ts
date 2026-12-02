@@ -437,8 +437,10 @@ function captureOutgoingFrame(source: HTMLImageElement | HTMLVideoElement) {
     const stageHost = document.getElementById(STAGE_HOST_ID);
     if (!stageHost) return;
     const computed = window.getComputedStyle(source);
-    const screenPixels = Math.max(1, window.innerWidth * window.innerHeight * 2.25);
-    const scale = Math.min(1, Math.sqrt(Math.min(12_000_000, screenPixels) / (width * height)));
+    const vw = vwState.cachedVw || window.innerWidth || 1;
+    const vh = vwState.cachedVh || window.innerHeight || 1;
+    const screenPixels = Math.max(1, vw * vh);
+    const scale = Math.min(1, Math.sqrt(Math.min(2_073_600, screenPixels) / (width * height)));
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(width * scale));
     canvas.height = Math.max(1, Math.round(height * scale));
@@ -463,7 +465,7 @@ function captureOutgoingFrame(source: HTMLImageElement | HTMLVideoElement) {
         contain: "strict"
     });
     try {
-        const context = canvas.getContext("2d");
+        const context = canvas.getContext("2d", { alpha: false });
         if (!context) return;
         context.drawImage(source, 0, 0, canvas.width, canvas.height);
         outgoingFrame = canvas;
@@ -1042,7 +1044,7 @@ export function apply() {
     const filterCss = buildFilterCss();
     const transformCss = buildTransformCss();
     const transitionCss = settings.store.fadeTransition
-        ? "opacity 520ms cubic-bezier(0.22, 1, 0.36, 1), filter 240ms cubic-bezier(0.22, 1, 0.36, 1), transform 260ms cubic-bezier(0.05, 0.9, 0.1, 1.05)"
+        ? "opacity 520ms cubic-bezier(0.22, 1, 0.36, 1), transform 220ms cubic-bezier(0.05, 0.9, 0.1, 1.05)"
         : "none";
 
     vwState.isLivingDriftActive = Boolean(target.livingDrift);
@@ -1252,11 +1254,9 @@ export function handleWebFrameMessage(ev: MessageEvent) {
                 vwState.analyzedColorKey = colorKey;
                 void Native.analyzeRgbaDominantColor(rgba64, 64, 64).then(res => {
                     if (vwState.isPluginRunning && res?.ok && vwState.analyzedColorKey === colorKey) {
-                        updateBackdropLuminanceHysteresis(res.luma, res.lightAngle);
-                        if (res.vivid) {
-                            vwState.extractedDominantColor = res.hex;
-                            syncDynamicAccent();
-                        }
+                        if (res.vivid) vwState.extractedDominantColor = res.hex;
+                        const synced = updateBackdropLuminanceHysteresis(res.luma, res.lightAngle);
+                        if (res.vivid && !synced) syncDynamicAccent();
                     }
                 }).catch(() => undefined);
             }
